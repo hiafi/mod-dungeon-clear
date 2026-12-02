@@ -1827,6 +1827,19 @@ namespace DungeonClearMath
         return !pullTargetAlive && !inCombat;
     }
 
+    // ...unless the stall's pull IS the objective's own fight: the target is the
+    // creature the active event step waits to engage, or a roster boss. Then the
+    // stall is resolved the moment the pull starts, and the reason must not stand
+    // through the whole encounter (tr-20261127-114119-5: the fallback pulled
+    // Velratha, the reason stood through her and Gahz'rilla, and the 120s stall
+    // watchdog ended the run mid-fight). Trash keeps StallPullIsDone above.
+    inline bool StallPullResolvesStall(uint32 targetEntry, uint32 activeEngageEntry, bool targetIsRosterBoss)
+    {
+        if (targetIsRosterBoss)
+            return true;
+        return activeEngageEntry != 0 && targetEntry == activeEngageEntry;
+    }
+
     // Advance's per-point MoveTo fallback: does this refused move count toward
     // DC_STUCK_LIMIT? Not when the movement arbiter only deferred it — an
     // equal-or-higher priority move still holds, which is a wait, not a shut way.

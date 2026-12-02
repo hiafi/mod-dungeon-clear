@@ -645,7 +645,9 @@ def render_bosses(rec, live_rec):
     out = []
     roster = rec.get("bossRoster") or []
     timeline = rec.get("bossTimeline") or []
-    killed = {b.get("name"): b for b in timeline}
+    # A "mask-unowned" entry is a completed slot no roster ref owns: shown as
+    # information, never as a kill.
+    killed = {b.get("name"): b for b in timeline if b.get("via") != "mask-unowned"}
     total = rec.get("bossesTotal", (live_rec or {}).get("bossesTotal", 0))
     got = rec.get("bossesKilled", (live_rec or {}).get("bossesKilled", 0))
     out.append(f"  {got}/{total} killed")
@@ -657,7 +659,8 @@ def render_bosses(rec, live_rec):
                      (k or {}).get("entry", "")])
     for k in timeline:
         if k.get("name") not in roster:
-            rows.append(["✓", k.get("name", "?"), mmss(k.get("t")), k.get("via", ""), k.get("entry", "")])
+            mark = "i" if k.get("via") == "mask-unowned" else "✓"
+            rows.append([mark, k.get("name", "?"), mmss(k.get("t")), k.get("via", ""), k.get("entry", "")])
     out += table(rows, ["", "boss", "at", "via", "entry"])
     # Objective-driven dungeons record an empty bossRoster and a generic
     # "objective" timeline entry; the diag roster is the only place the real

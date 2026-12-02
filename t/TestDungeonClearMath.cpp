@@ -3555,6 +3555,25 @@ TEST(DungeonClearStallTest, TheStallEndsWithItsPull)
     EXPECT_FALSE(DungeonClearMath::StallPullIsDone(true, true));
 }
 
+// tr-20261127-114119-5: the fallback pulled Velratha (the pool objective's step 0
+// creature) and the reason stood through her and Gahz'rilla until the 120s stall
+// watchdog ended the run mid-fight. The objective's own fight resolves the stall.
+TEST(DungeonClearStallTest, TheObjectivesOwnFightResolvesTheStall)
+{
+    uint32 const velratha = 7795;
+    uint32 const trash = 7246;
+    // The active engage step's creature.
+    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(velratha, velratha, false));
+    // A roster boss, with or without an active engage step.
+    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(7267, velratha, true));
+    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(7267, 0, true));
+    // Ordinary trash keeps the stall until its pull is done.
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(trash, velratha, false));
+    // No active engage step: an entry of 0 never matches.
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(trash, 0, false));
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(0, 0, false));
+}
+
 TEST(DungeonClearStallTest, AnArbiterDeferralIsNotStuck)
 {
     // A refused move counts toward DC_STUCK_LIMIT...

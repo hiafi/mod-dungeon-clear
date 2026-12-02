@@ -275,7 +275,7 @@ void RegisterZulFarrakEvents(std::vector<DungeonEvent>& out)
     // the roster patch drops her row, so this is her only anchor). At 30% she
     // runs to the gong and strikes it; the instance summons
     // Gahz'rilla, who cannot be selected until he is ashore at (1677, 1167), 15s
-    // at most. This objective, last in the order and anchored on the gong's bank,
+    // at most. This objective, last in the order and anchored at her spawn,
     // finishes him: Velratha first if a pool wipe brought her back, then wait
     // until he can be attacked, kill him, and hold until slot 1 reads DONE. A pool
     // wipe (slot 1 back to NOT_STARTED; he despawns, she is respawned) rewinds to
@@ -436,11 +436,12 @@ void RegisterZulFarrakRoster(std::vector<BossRosterPatch>& t)
     crew.doneInstanceDataId = static_cast<int32>(Z::DATA_END_DOOR);
     crew.doneInstanceDataValue = Z::END_DOOR_BLOWN;
 
-    // The pool, last and optional: on the gong's bank, where Velratha fights on
-    // after 30%. Skipped by default, so the run is complete at Ukorz.
+    // The pool, last and optional: at Velratha's spawn, where step 0 pulls her
+    // (the bank is only the post-gong hold). Skipped by default, so the run is
+    // complete at Ukorz.
     DungeonBossInfo pool = MakeObjective(OBJ(Z::OBJ_POOL), /*encounterIndex*/ Z::SLOT_GAHZRILLA, Z::MAP_ID,
-                                         "The pool (Velratha and Gahz'rilla)", Z::POOL_BANK_X, Z::POOL_BANK_Y,
-                                         Z::POOL_BANK_Z,
+                                         "The pool (Velratha and Gahz'rilla)", Z::POOL_ANCHOR_X, Z::POOL_ANCHOR_Y,
+                                         Z::POOL_ANCHOR_Z,
                                          Z::POOL_ARRIVE_RADIUS, /*gateEntry*/ 0, /*hook*/ 0, Z::EVENT_POOL,
                                          Z::ORDER_POOL);
     pool.doneBossStateIndex = static_cast<int32>(Z::SLOT_GAHZRILLA);

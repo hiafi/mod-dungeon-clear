@@ -51,6 +51,7 @@
 #include "Ai/Dungeon/DungeonClear/DcPullContext.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcBossStandDown.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRunWing.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
@@ -2138,8 +2139,14 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
                         if (ref.isBoss)
                             break;
                     }
+                // A bit no roster ref owns is information, not a kill (Zul'Farrak's
+                // Velratha slot 0 while the pool objective owns slot 1): it stays
+                // in the timeline but CountedKills skips it.
                 if (kill.name.empty())
-                    kill.name = "encounter #" + std::to_string(bit);
+                {
+                    kill.name = "slot " + std::to_string(bit) + " done (not in the roster)";
+                    kill.via = std::string(DcTestRunRecord::kViaMaskUnowned);
+                }
                 _record.bossTimeline.push_back(kill);
                 progressed = true;
             }
@@ -2159,9 +2166,7 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
             progressed = true;
         }
         if (progressed)
-            _record.bossesKilled =
-                std::min<uint32>(static_cast<uint32>(_record.bossTimeline.size()),
-                                 _record.bossesTotal);
+            _record.bossesKilled = DcTestRunRecord::CountedKills(_record.bossTimeline, _record.bossesTotal);
 
         // A kill is not the only evidence a run is alive. Keyed on kills alone
         // the watchdog fails runs that are working perfectly: a party can
@@ -2319,10 +2324,21 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
         obs.wipedForMs = _wipedForMs;
 
         stallReason = ctx->GetValue<std::string&>(DcKey::StallReason)->Get();
-        if (!stallReason.empty())
-            _stalledForMs += dt;
-        else
+        // The stall clock holds (no accrual, no reset) while the active objective's
+        // own encounter is live, its slot IN_PROGRESS: a stall reason left standing
+        // into the fight is not a wedge (tr-20261127-114119-5 timed out mid-fight
+        // on Gahz'rilla). One boss-state read; the fallback's own ClearStall covers
+        // the pull before the slot goes live (CLEAR-2 DIAG 3.3).
+        bool objectiveFightLive = false;
+        if (!stallReason.empty() && next.has_value() && next->doneBossStateIndex >= 0)
+            if (InstanceScript const* const inst = DcTargeting::GetInstanceScript(tank))
+                objectiveFightLive = DcBossStandDown::ObjectiveEncounterLive(
+                    next->kind == DungeonAnchorKind::Objective, next->doneBossStateIndex,
+                    uint32(inst->GetBossState(uint32(next->doneBossStateIndex))));
+        if (stallReason.empty())
             _stalledForMs = 0;
+        else if (!objectiveFightLive)
+            _stalledForMs += dt;
         obs.stalled = !stallReason.empty();
         obs.stalledForMs = _stalledForMs;
 
