@@ -854,6 +854,7 @@ namespace
             RegisterBlackrockSpireHooks(t);
             RegisterBlackfathomDeepsHooks(t);
             RegisterZulFarrakHooks(t);
+            RegisterUldamanHooks(t);
             return t;
         }();
         return kHooks;

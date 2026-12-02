@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "Ai/Dungeon/DungeonClear/Data/DcEventDoorRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Data/DcNeverTargetRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/FightInPlaceRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
@@ -830,6 +831,138 @@ TEST(DungeonEventGnomeregan, PummelersPocketIsFoughtInPlace)
     EXPECT_FALSE(FightInPlaceRegistry::IsNoPullZone(G::MAP_ID, -756.67f, 224.55f));
     // Another map at the same coordinates is never vetoed.
     EXPECT_FALSE(FightInPlaceRegistry::IsNoPullZone(91, G::PUMMELER_FIGHT_X, G::PUMMELER_FIGHT_Y));
+}
+
+// --- Uldaman (70), the rework (UldamanEvents.cpp) ---------------------------
+
+// Five events: the Seal (conditional), the two altars and the Lost Dwarves
+// (anchored on objectives), the room pre-clear gate.
+TEST(DungeonEventUldaman, FiveEvents)
+{
+    namespace U = DcUldaman;
+    std::size_t count = 0;
+    for (DungeonEvent const& e : DungeonEventRegistry::AllEvents())
+        if (e.mapId == U::MAP_ID)
+            ++count;
+    EXPECT_EQ(count, 5u);
+    DungeonEvent const* room = DungeonEventRegistry::Find(U::MAP_ID, U::EVENT_ROOM_AGGRO);
+    ASSERT_NE(room, nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*room));
+}
+
+// The Lost Dwarves (D2): the leader stacks the party within 6yd at the dish
+// (pack leash, a persistent anchored event: followers cancel a nudge), talks to
+// Baelog (by entry, never Eric or Olaf) for his start option 0, then holds the
+// fight; a refused start or a wipe reads NOT_STARTED and rewinds to talk again.
+TEST(DungeonEventUldaman, TheLostDwarvesStackThenBaelogsGossip)
+{
+    namespace U = DcUldaman;
+    DungeonEvent const* e = DungeonEventRegistry::Find(U::MAP_ID, U::EVENT_LOST_DWARVES);
+    ASSERT_NE(e, nullptr);
+    EXPECT_EQ(e->activation, EventActivation::Anchored);
+    EXPECT_EQ(e->orderIndex, static_cast<uint32>(U::ORDER_DWARVES));
+    EXPECT_TRUE(e->required);
+    EXPECT_TRUE(e->persistent);
+    EXPECT_EQ(e->gate, DcDifficultyGate::Any);
+    EXPECT_EQ(e->panelTeam, TEAM_NEUTRAL);          // both factions (the faction-122 flyby is gone)
+    EXPECT_FLOAT_EQ(e->packLeash, 6.0f);
+    ASSERT_EQ(e->steps.size(), 4u);
+
+    EventStep const& stand = e->steps[0];
+    EXPECT_EQ(stand.kind, EventStepKind::MoveTo);
+    EXPECT_NEAR(stand.x, -355.5f, 0.01f);
+    EXPECT_NEAR(stand.y, 121.0f, 0.01f);
+    EXPECT_EQ(stand.bossStateId, -1);               // a plain hop
+
+    EventStep const& talk = e->steps[1];
+    EXPECT_EQ(talk.kind, EventStepKind::Gossip);
+    EXPECT_EQ(talk.creatureEntry, U::NPC_BAELOG);   // the picker talks to Baelog, never Eric or Olaf
+    EXPECT_EQ(talk.gossipOption, 0);                // "We came for that Medallion." (menu 5300023)
+    EXPECT_TRUE(talk.waitForStill);                 // a wipe walks him home first
+    EXPECT_GT(talk.timeoutMs, 0u);
+
+    uint32 const reset = DcBossStateBit(U::STATE_NOT_STARTED) | DcBossStateBit(U::STATE_FAIL);
+    EventStep const& started = e->steps[2];
+    EXPECT_EQ(started.bossStateId, static_cast<int32>(U::SLOT_LOST_DWARVES));
+    EXPECT_EQ(started.bossStateClearMask, DcBossStateBit(U::STATE_IN_PROGRESS) | DcBossStateBit(U::STATE_DONE));
+    EXPECT_EQ(started.restartOnBossStateMask, reset);
+    EventStep const& fight = e->steps[3];
+    EXPECT_EQ(fight.bossStateId, static_cast<int32>(U::SLOT_LOST_DWARVES));
+    EXPECT_EQ(fight.bossStateClearMask, DcBossStateBit(U::STATE_DONE));
+    EXPECT_EQ(fight.restartOnBossStateMask, reset);
+    EXPECT_GE(fight.timeoutMs, 300000u);
+
+    // The stack spot: Baelog within talking reach of the leader's walk, Olaf (the
+    // one the picker meets first) further than Baelog and the stack radius.
+    float const toBaelog = std::hypot(-353.01f - stand.x, 117.19f - stand.y);
+    float const toOlaf = std::hypot(-356.98f - stand.x, 132.09f - stand.y);
+    EXPECT_LT(toBaelog, 5.0f);
+    EXPECT_GT(toOlaf, toBaelog);
+    EXPECT_GT(toOlaf, e->packLeash);
+}
+
+// The doors are the instance's: never the generic rung's to click, never a
+// reason to park, as one cluster. The Seal stays an ordinary lock-free door
+// (only the Keystone opens it), the Keystone an ordinary event target.
+TEST(DungeonEventUldaman, DoorRules)
+{
+    namespace U = DcUldaman;
+    for (uint32 go : { U::GO_ECHOMOK_DOOR, U::GO_TEMPLE_DOOR_WEST, U::GO_TEMPLE_DOOR_EAST, U::GO_TEMPLE_DOOR_LOWER,
+                       U::GO_ANCIENT_VAULT })
+    {
+        EXPECT_TRUE(DcEventDoorRegistry::IsScriptOnly(go)) << go;
+        EXPECT_TRUE(DcEventDoorRegistry::IsNavigationIgnored(go)) << go;
+        EXPECT_FALSE(DcEventDoorRegistry::IsKeyExempt(go)) << go;
+    }
+    for (uint32 go : { U::GO_SEAL, U::GO_KEYSTONE })
+    {
+        EXPECT_FALSE(DcEventDoorRegistry::IsScriptOnly(go)) << go;
+        EXPECT_FALSE(DcEventDoorRegistry::IsNavigationIgnored(go)) << go;
+        EXPECT_FALSE(DcEventDoorRegistry::IsKeyExempt(go)) << go;
+    }
+}
+
+// Never touched: no event step names the Vault, the hard mode's Conduit, the
+// chests or the altars' GOs (the altars are cast, not clicked); the only object
+// a step names is the Keystone (its gossip) and the two doors it waits on; the
+// only gossip is Baelog's. The Conduit is never one of the clear's targets.
+TEST(DungeonEventUldaman, NothingButTheKeystoneIsEverClickedAndTheConduitIsNeverHunted)
+{
+    namespace U = DcUldaman;
+    for (DungeonEvent const& e : DungeonEventRegistry::AllEvents())
+    {
+        if (e.mapId != U::MAP_ID)
+            continue;
+        for (EventStep const& step : e.steps)
+        {
+            EXPECT_TRUE(step.goEntry == 0 || step.goEntry == U::GO_KEYSTONE || step.goEntry == U::GO_SEAL ||
+                        step.goEntry == U::GO_TEMPLE_DOOR_EAST) << e.id << " " << step.goEntry;
+            if (step.kind == EventStepKind::UseGameObject)
+            {
+                EXPECT_EQ(step.goEntry, U::GO_KEYSTONE) << e.id;
+            }
+            if (step.kind == EventStepKind::Gossip)
+            {
+                EXPECT_EQ(step.creatureEntry, U::NPC_BAELOG) << e.id;
+            }
+            EXPECT_NE(step.creatureEntry, U::NPC_KEEPERS_CONDUIT) << e.id;
+            if (step.kind == EventStepKind::CastSpell)
+            {
+                EXPECT_TRUE(step.spellId == U::SPELL_AWAKEN_KEEPERS || step.spellId == U::SPELL_AWAKEN_ARCHAEDAS)
+                    << e.id << " " << step.spellId;
+            }
+        }
+    }
+    EXPECT_TRUE(DcNeverTargetRegistry::IsNeverTarget(U::MAP_ID, U::NPC_KEEPERS_CONDUIT));
+    EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(U::MAP_ID + 1, U::NPC_KEEPERS_CONDUIT));
+    for (uint32 boss : { U::NPC_IRONAYA, U::NPC_ARCHAEDAS, U::NPC_KEEPER, U::NPC_GRIMLOKS_BASILISK })
+        EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(U::MAP_ID, boss)) << boss;
+    for (uint32 go : { U::GO_ALTAR_KEEPERS, U::GO_ALTAR_ARCHAEDAS, U::GO_BAELOGS_CHEST, U::GO_KEEPERS_CHEST,
+                       U::GO_KEEPERS_CHEST_HEROIC })
+    {
+        EXPECT_FALSE(DcEventDoorRegistry::IsScriptOnly(go)) << go;
+        EXPECT_FALSE(DcEventDoorRegistry::IsNavigationIgnored(go)) << go;
+    }
 }
 
 // Blackrock Depths Ring of Law (map 230): a PERSISTENT anchored event that walks
@@ -1909,37 +2042,40 @@ TEST(DungeonEventConditional, StratholmeZigguratAcolyteEvents)
     EXPECT_FALSE(DungeonEventRegistry::HasRoomAggroEvent(329));
 }
 
-// Uldaman (70): the Ironaya seal — a conditional event that clears the
-// antechamber, uses the keystone, then waits for the Seal of Khaz'Mul to open.
+// Uldaman (70): the Ironaya seal: a conditional event that clears the Keystone
+// hall, uses the Keystone, then waits for the Seal of Khaz'Mul to open. Ironaya
+// fights in her chamber now (s7 #13 B): the event ends at the open Seal and the
+// boss rung walks in to her (a conditional event is driven only while due).
 TEST(DungeonEventConditional, UldamanIronayaSeal)
 {
-    DungeonEvent const* e = DungeonEventRegistry::Find(70, 1);
+    namespace U = DcUldaman;
+    DungeonEvent const* e = DungeonEventRegistry::Find(U::MAP_ID, U::EVENT_SEAL);
     ASSERT_NE(e, nullptr);
     EXPECT_EQ(e->activation, EventActivation::Conditional);
     EXPECT_TRUE(static_cast<bool>(e->condition));
     EXPECT_TRUE(e->required);
     EXPECT_FALSE(e->repeatable);
+    EXPECT_EQ(e->panelGatesBossEntry, U::NPC_IRONAYA);
 
     ASSERT_EQ(e->steps.size(), 4u);
     EXPECT_EQ(e->steps[0].kind, EventStepKind::ClearRadius);
     EXPECT_TRUE(e->steps[0].engage);
+    EXPECT_FLOAT_EQ(e->steps[0].radius, 55.0f);
+    // The hall's clear stays short of her chamber (she stands 61.6yd from its center).
+    EXPECT_GT(std::hypot(U::IRONAYA_X - e->steps[0].x, U::IRONAYA_Y - e->steps[0].y), e->steps[0].radius);
     EXPECT_EQ(e->steps[1].kind, EventStepKind::MoveTo);
     EXPECT_EQ(e->steps[2].kind, EventStepKind::UseGameObject);
     EXPECT_EQ(e->steps[2].goEntry, 124371u);            // the Keystone
     EXPECT_EQ(e->steps[3].kind, EventStepKind::WaitForGameObjectState);
     EXPECT_EQ(e->steps[3].goEntry, 124372u);            // the Seal of Khaz'Mul
     EXPECT_EQ(e->steps[3].wantState, 0u);               // GO_STATE_ACTIVE (open)
+    EXPECT_GE(e->steps[3].timeoutMs, 27000u + 10000u);  // the Keystone's 27s timer, with margin
 
-    // Uldaman has ONE conditional event (the Ironaya seal — its antechamber has
-    // live Stonevault trash whose ClearRadius seek walks the tank in). The Altar
-    // of the Keepers and Altar of Archaedas are ANCHORED events on roster
-    // objectives instead (the halls are dormant immune statues with nothing to
-    // seek, so a conditional gate can't navigate the tank in). NO room-aggro
-    // pre-clear (the seal is a multi-step ClearRadius, not the lone
-    // KillCreature(0) shape).
-    EXPECT_EQ(DungeonEventRegistry::Conditional(70).size(), 1u);
+    // Two conditional events on the map: the Seal and the room pre-clear gate.
+    // The two altars and the Lost Dwarves are anchored events on objectives.
+    EXPECT_EQ(DungeonEventRegistry::Conditional(U::MAP_ID).size(), 2u);
     EXPECT_FALSE(DungeonEventRegistry::IsRoomAggroPreClear(*e));
-    EXPECT_FALSE(DungeonEventRegistry::HasRoomAggroEvent(70));
+    EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(U::MAP_ID));
 }
 
 // Hellfire Ramparts (543): the "Approach Vazruden" event — a CONDITIONAL +
@@ -2007,47 +2143,101 @@ TEST(DungeonEventConditional, BloodFurnaceBroggokCellDoor)
     EXPECT_FALSE(DungeonEventRegistry::IsRoomAggroPreClear(*hold));
 }
 
-// Uldaman (70): the Altar of the Keepers — an ANCHORED event on roster objective
+// Uldaman (70): the Altar of the Keepers, an ANCHORED event on roster objective
 // OBJ(1). Boss-nav delivers the tank into the hall; the event clears the live
-// trash (Stewards / Earthen), centres on the altar, fires the SEND_EVENT to
-// awaken the 4 stoned keepers, kills them, then waits for the temple door.
-// Persistent so the multi-keeper fight can't rewind it.
+// trash, steps onto the altar, casts its SEND_EVENT to wake the nearest Keeper,
+// holds the trial to slot 8 DONE (rewinding when the trial reads dormant again:
+// a wipe), then the kill gate and the Keepers' door. Persistent.
 TEST(DungeonEventAnchored, UldamanStoneKeepers)
 {
-    DungeonEvent const* e = DungeonEventRegistry::Find(70, 2);
+    namespace U = DcUldaman;
+    DungeonEvent const* e = DungeonEventRegistry::Find(U::MAP_ID, U::EVENT_KEEPERS_ALTAR);
     ASSERT_NE(e, nullptr);
     EXPECT_EQ(e->activation, EventActivation::Anchored);
+    EXPECT_EQ(e->orderIndex, static_cast<uint32>(U::ORDER_KEEPERS_ALTAR));
+    EXPECT_TRUE(e->required);
+    EXPECT_TRUE(e->persistent);
+    EXPECT_EQ(e->gate, DcDifficultyGate::Any);
+
+    ASSERT_EQ(e->steps.size(), 6u);
+    EXPECT_EQ(e->steps[0].kind, EventStepKind::ClearRadius);  // clear live hall trash
+    EXPECT_TRUE(e->steps[0].engage);
+    EXPECT_FLOAT_EQ(e->steps[0].radius, 40.0f);
+    EXPECT_FLOAT_EQ(e->steps[0].zBand, 15.0f);               // Archaedas's floor 25yd below stays out
+    EXPECT_EQ(e->steps[1].kind, EventStepKind::MoveTo);
+    EXPECT_EQ(e->steps[2].kind, EventStepKind::CastSpell);
+    EXPECT_EQ(e->steps[2].spellId, 11568u);                  // Altar of The Keepers SEND_EVENT
+
+    EventStep const& hold = e->steps[3];
+    EXPECT_EQ(hold.kind, EventStepKind::MoveTo);
+    EXPECT_EQ(hold.bossStateId, static_cast<int32>(U::SLOT_KEEPERS));
+    EXPECT_EQ(hold.bossStateClearMask, DcBossStateBit(U::STATE_DONE));
+    EXPECT_EQ(hold.restartOnBossStateMask, 0u);               // slot 8 never reads anything but DONE / NOT_STARTED
+    EXPECT_EQ(hold.hookId, U::HOOK_KEEPERS_REARM);           // the rewind rides the trial state instead
+    EXPECT_GE(hold.radius, 15.0f);                           // the Keepers stand 13.7-14.4yd out: no tug mid-trial
+    EXPECT_TRUE(ObjectiveHookRegistry::Has(U::HOOK_KEEPERS_REARM));
+
+    EXPECT_EQ(e->steps[4].kind, EventStepKind::KillCreature);
+    EXPECT_EQ(e->steps[4].creatureEntry, 4857u);              // Stone Keeper
+    EXPECT_EQ(e->steps[4].count, 4u);
+    EXPECT_FALSE(e->steps[4].engage);                         // plain gate
+    EXPECT_EQ(e->steps[5].kind, EventStepKind::WaitForGameObjectState);
+    EXPECT_EQ(e->steps[5].goEntry, 124367u);                  // the Keepers' door
+    EXPECT_EQ(e->steps[5].wantState, 0u);                     // GO_STATE_ACTIVE (open)
+
+    // The rewind rule: only a dormant trial (before the altar, after a wipe).
+    EXPECT_TRUE(U::KeepersTrialReset(U::TRIAL_DORMANT));
+    EXPECT_FALSE(U::KeepersTrialReset(U::TRIAL_RUNNING));
+    EXPECT_FALSE(U::KeepersTrialReset(U::TRIAL_DONE));
+}
+
+// Uldaman (70): the Altar of Archaedas, an ANCHORED event on roster objective
+// OBJ(2). It clears the pocket past the lower Temple Door, steps onto the altar,
+// fires its SEND_EVENT, and holds his whole fight: slot 7 back to NOT_STARTED
+// (a wipe, or nobody on his floor at the wake) rewinds it to cast again.
+TEST(DungeonEventAnchored, UldamanArchaedasAltar)
+{
+    namespace U = DcUldaman;
+    DungeonEvent const* e = DungeonEventRegistry::Find(U::MAP_ID, U::EVENT_ARCH_ALTAR);
+    ASSERT_NE(e, nullptr);
+    EXPECT_EQ(e->activation, EventActivation::Anchored);
+    EXPECT_EQ(e->orderIndex, static_cast<uint32>(U::ORDER_ARCH_ALTAR));
     EXPECT_TRUE(e->required);
     EXPECT_TRUE(e->persistent);
 
     ASSERT_EQ(e->steps.size(), 5u);
-    EXPECT_EQ(e->steps[0].kind, EventStepKind::ClearRadius);  // clear live hall trash
-    EXPECT_TRUE(e->steps[0].engage);
+    EventStep const& pocket = e->steps[0];
+    EXPECT_EQ(pocket.kind, EventStepKind::ClearRadius);
+    EXPECT_FLOAT_EQ(pocket.zBand, U::POCKET_ZBAND);
+    EXPECT_LT(pocket.zBand, 25.0f);                          // the Keepers' floor overhead stays out
+    // The pocket's pack (Stonebreakers 33505-33508, Stonecarvers 33509 / 33510,
+    // Steward 33511; live spawns), each with its 2yd wander.
+    struct P { float x, y; };
+    for (P const& p : { P{ 48.82f, 260.62f }, P{ 65.10f, 251.42f }, P{ 59.65f, 247.48f }, P{ 55.03f, 254.90f },
+                        P{ 61.98f, 247.81f }, P{ 58.40f, 254.44f }, P{ 61.62f, 238.02f } })
+        EXPECT_LT(std::hypot(p.x - pocket.x, p.y - pocket.y) + 2.0f, pocket.radius) << p.x;
+    // Archaedas himself (37yd east, through the door) is far outside it.
+    EXPECT_GT(std::hypot(U::ARCHAEDAS_X - pocket.x, U::ARCHAEDAS_Y - pocket.y), pocket.radius + 15.0f);
+
     EXPECT_EQ(e->steps[1].kind, EventStepKind::MoveTo);
     EXPECT_EQ(e->steps[2].kind, EventStepKind::CastSpell);
-    EXPECT_EQ(e->steps[2].spellId, 11568u);              // Altar of The Keepers SEND_EVENT
-    EXPECT_EQ(e->steps[3].kind, EventStepKind::KillCreature);
-    EXPECT_EQ(e->steps[3].creatureEntry, 4857u);         // Stone Keeper
-    EXPECT_FALSE(e->steps[3].engage);                    // plain gate (party auto-aggros)
-    EXPECT_EQ(e->steps[4].kind, EventStepKind::WaitForGameObjectState);
-    EXPECT_EQ(e->steps[4].goEntry, 124367u);             // temple door
-    EXPECT_EQ(e->steps[4].wantState, 0u);                // GO_STATE_ACTIVE (open)
-}
+    EXPECT_EQ(e->steps[2].spellId, 10340u);                  // Altar of Archaedas SEND_EVENT
 
-// Uldaman (70): the Altar of Archaedas — an ANCHORED event on roster objective
-// OBJ(2). Boss-nav delivers the tank onto the altar, this fires its SEND_EVENT to
-// wake the stoned final boss, and the boss pull then kills him.
-TEST(DungeonEventAnchored, UldamanArchaedasAltar)
-{
-    DungeonEvent const* e = DungeonEventRegistry::Find(70, 3);
-    ASSERT_NE(e, nullptr);
-    EXPECT_EQ(e->activation, EventActivation::Anchored);
-    EXPECT_TRUE(e->required);
-
-    ASSERT_EQ(e->steps.size(), 2u);
-    EXPECT_EQ(e->steps[0].kind, EventStepKind::MoveTo);
-    EXPECT_EQ(e->steps[1].kind, EventStepKind::CastSpell);
-    EXPECT_EQ(e->steps[1].spellId, 10340u);             // Altar of Archaedas SEND_EVENT
+    uint32 const reset = DcBossStateBit(U::STATE_NOT_STARTED) | DcBossStateBit(U::STATE_FAIL);
+    EventStep const& woke = e->steps[3];
+    EXPECT_EQ(woke.bossStateId, static_cast<int32>(U::SLOT_ARCHAEDAS));
+    EXPECT_EQ(woke.bossStateClearMask, DcBossStateBit(U::STATE_IN_PROGRESS) | DcBossStateBit(U::STATE_DONE));
+    EXPECT_EQ(woke.restartOnBossStateMask, reset);
+    EventStep const& fight = e->steps[4];
+    EXPECT_EQ(fight.bossStateId, static_cast<int32>(U::SLOT_ARCHAEDAS));
+    EXPECT_EQ(fight.bossStateClearMask, DcBossStateBit(U::STATE_DONE));
+    EXPECT_EQ(fight.restartOnBossStateMask, reset);
+    EXPECT_EQ(DecideBossStateGate(U::STATE_IN_PROGRESS, fight.bossStateClearMask, fight.restartOnBossStateMask),
+              BossStateGateVerdict::Hold);
+    EXPECT_EQ(DecideBossStateGate(U::STATE_NOT_STARTED, fight.bossStateClearMask, fight.restartOnBossStateMask),
+              BossStateGateVerdict::Restart);
+    // The hold covers his chamber (the leash is 35yd round him; the altar is 8.5yd off him).
+    EXPECT_GE(fight.radius, 35.0f - 8.5f);
 }
 
 // Garrison MoveTo (MoveToHoldUntilSpawn): a MoveTo step carrying a spawn-gate

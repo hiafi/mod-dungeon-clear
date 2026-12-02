@@ -7,10 +7,14 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
 
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
+#include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Overrides/ObjectiveHookRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "AiObjectContext.h"
 #include "Creature.h"
 #include "GameObject.h"
 #include "GameObjectData.h"
+#include "InstanceScript.h"
 #include "Log.h"
 #include "Player.h"
 #include "Playerbots.h"
@@ -18,294 +22,401 @@
 
 #include <atomic>
 #include <optional>
+#include <unordered_map>
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 
-// --- Uldaman (map 70) — the Ironaya seal, CONDITIONAL --------------------
-// Ironaya (creature 7228, DungeonEncounter bit 2) sits behind the Seal of
-// Khaz'Mul (GO 124372, lockId 0), which is opened only by interacting with the
-// Keystone (GO 124371). Verified mechanic (DB + DBC + core, 2026-06-17):
+// --- Uldaman (map 70), the rework -------------------------------------------
 //
-//   * The keystone's Lock.dbc lock 359 = ITEM slot, item 7733 "Staff of
-//     Prehistoria" — the player normally clicks the keystone holding the staff.
-//   * The keystone runs SmartAI on SMART_EVENT_GOSSIP_HELLO (smart_scripts,
-//     source_type 1, entry 124371): it opens the seal (124372 -> GO_STATE_ACTIVE),
-//     sets DATA_IRONAYA_DOORS=DONE, and STRIPS Ironaya's unit_flags 33554434
-//     (UNIT_FLAG_NON_ATTACKABLE | bit25) so she becomes attackable and walks out.
-//   * GameObject::Use(bot) fires that GOSSIP_HELLO chain server-side with NO lock
-//     check (the gossip-hello path runs before the type switch), so a plain
-//     UseGO(124371) triggers everything — the staff is not functionally required.
-//   * The seal (124372) is already excluded from BotCanOpenDoorLikePlayer's
-//     force-open (lock-free, not allowlisted in DcEventDoorRegistry), so only
-//     this event opens it.
+// Nine encounters (mod-dungeon-bosses src/Uldaman; UldamanRework.h holds the
+// instance contract this file reads, mirrored in DcUldaman). Three Finder
+// sections and a full clear, each its own run wing (uldaman-s1, uldaman-s2,
+// uldaman-s3, uldaman):
 //
-// Anchored ordering can't slot this (it must run between DBC bits 1 and 2, with
-// no integer order between them), so it is CONDITIONAL like Shadowfang Keep's
-// courtyard door: relevance-31 DcRunEventAction preempts the boss pull and the
-// door-blocked stall. The conditional driver drives the ClearRadius engage
-// pipeline then Drive()s the keystone/wait steps. Required — Ironaya is a
-// mandatory spine boss, so a non-firing seal should stall for the human rather
-// than silently skip into a dead-end at the shut door.
+//   Section 1 (LFG 22, heroic 325), from the entrance (area trigger 286):
+//     1. Revelosh          a plain pull in his hall; the hall's Oracles and
+//                          Rockchewers are cleared first (RoomAggroRegistry).
+//     2. The Lost Dwarves  friendly (faction 35) to both factions until Baelog's
+//                          gossip starts the fight (event 4, below).
+//     3. Ironaya           behind the Seal of Khaz'Mul; the Keystone's gossip
+//                          opens it 27s later (event 1) and she fights in her
+//                          own chamber (s7 #13 B). The section ends here.
+//   Section 2 (LFG 323, heroic 326), from the back door (area trigger 902):
+//     4. The Obsidian Sentinel  his dig camp first (RoomAggroRegistry); the
+//                          Echomok Door between him and the back door is open
+//                          from the load on (s7 #15 A).
+//     5. The Ancient Stone Keeper  his hall's Earthen first.
+//     6. Galgann Firehammer  his two Geologists and the camp first (STAGE-D6).
+//     7. Grimlok           his Brawler, Geomancer and warren first; his
+//                          basilisk comes with him. The section ends here.
+//   Section 3 (LFG 324, heroic 327), from the West Temple Door:
+//     8. The Stone Keepers  the altar's trial (event 2).
+//     9. Archaedas         the altar wakes him (event 3). The section ends here.
+//   The full clear (the default wing) runs all nine in this order: from
+//   Ironaya by the front route to the Sentinel (no gate), then on.
+//
+// The doors are all the instance's (UldamanRework.h DoorShouldBeOpen): the
+// Echomok Door and the West Temple Door are open from the load on; the Keepers'
+// door 124367 opens at the fourth Keeper's death; the lower Temple Door 141869
+// shuts only while Archaedas fights; the Vault opens at his death. The navmesh
+// knows no objects and routes through them shut, so all five are
+// navigation-ignored and script-only (DcEventDoorRegistry). The Seal is not:
+// only the Keystone opens it, and a run held at it shut is a real stall.
+//
+// What the clear must NOT do here: open the Keystone by the staff's lock (event
+// 1 fires its gossip, the stock no-lock path), touch the Keeper's Conduit in
+// Ironaya's chamber (the hard mode's trigger, a human's call: no step names it
+// and DcNeverTargetRegistry keeps the clear's scans off it), open the Vault or
+// click the Discs. No event step names any of those, and bots never arm the
+// hard mode: its flag is committed only from the Conduit's latch.
 
 namespace
 {
-    constexpr uint32 ULD_KEYSTONE  = 124371;
-    constexpr uint32 ULD_SEAL_DOOR = 124372;
-    constexpr uint32 ULD_IRONAYA   = 7228;
-    // Proximity gate to the antechamber; the GO/creature are co-loaded so this
-    // doubles as a grid-safety check.
-    constexpr float  ULD_SCAN      = 120.0f;
+    namespace U = DcUldaman;
 
-    // The Ironaya antechamber's clear centre — between the south entry ramp
-    // (y ~198) and the seal (y ~295). Radius covers all Stonevault trash
-    // (x -267..-210, y 198..286) and stays SHORT of the sealed Ironaya
-    // (-235.7, 309.6, 61yd from centre) so the sweep never targets her.
-    constexpr float  ULD_ROOM_X      = -235.0f;
-    constexpr float  ULD_ROOM_Y      = 248.0f;
-    constexpr float  ULD_ROOM_Z      = -48.0f;
-    constexpr float  ULD_ROOM_RADIUS = 55.0f;
-    constexpr float  ULD_ROOM_ZBAND  = 20.0f;
-    constexpr uint32 ULD_ROOM_TIMEOUT = 120000;  // give-up valve on the pre-clear
-
-    // --- Altar of the Keepers + Altar of Archaedas (both summoning rituals) --
-    // Both altars are GAMEOBJECT_TYPE_SUMMONING_RITUAL whose completion casts a
-    // SEND_EVENT spell (gameobject_template Data1) on the ritual owner. The
-    // single-participant ritual would otherwise have the bot channel an anim
-    // spell for ~5s; instead each event CASTS that same SEND_EVENT spell on self
-    // (triggered), reproducing the ritual's own completion cast verbatim
-    // (GameObject::Use -> Update: spellCaster->CastSpell(spellCaster, spellId,
-    // true)). Both SEND_EVENT scripts are idempotent and only read the caster's
-    // proximity to the target / the instance state, so the direct cast is safe.
-    constexpr uint32 ULD_STONE_KEEPER       = 4857;    // 4 ring the Keepers altar
-    constexpr uint32 ULD_TEMPLE_DOOR        = 124367;  // Hall of the Keepers exit
-    constexpr uint32 SPELL_AWAKEN_KEEPERS   = 11568;   // Altar of The Keepers (GO 130511)
-    constexpr uint32 SPELL_AWAKEN_ARCHAEDAS = 10340;   // Altar of Archaedas  (GO 133234)
-
-    // Altar of The Keepers (GO 130511) at the Hall-of-the-Keepers centre. The
-    // roster delivers the tank here (objective OBJ(1), ordered after Grimlok /
-    // before Archaedas — see BossRosterRegistry). The hall holds LIVE trash
-    // (Stone Stewards 4860, Earthen Stonebreakers 7396 / Stonecarvers 7397 — they
-    // cast combat abilities, no stoned aura) that the first ClearRadius step
-    // clears before the altar is fired; only the 4 Stone Keepers (4857) are stoned
-    // statues (immune -> ignored by the clear, woken+killed after the altar).
-    // Radius spans the keeper ring plus trash up to the temple door (~36yd); zBand
-    // keeps the lower Archaedas level (z ~-52) out.
-    constexpr float  ULD_KEEPER_X       = 104.85f;
-    constexpr float  ULD_KEEPER_Y       = 272.45f;
-    constexpr float  ULD_KEEPER_Z       = -26.53f;
-    constexpr float  ULD_KEEPER_RADIUS  = 40.0f;
-    constexpr float  ULD_KEEPER_ZBAND   = 15.0f;
-    constexpr uint32 ULD_KEEPER_TIMEOUT = 120000;
-
-    // Altar of Archaedas (GO 133234), in the Temple of the Stars below the hall.
-    constexpr float  ULD_ARCH_ALTAR_X = 96.48f;
-    constexpr float  ULD_ARCH_ALTAR_Y = 269.05f;
-    constexpr float  ULD_ARCH_ALTAR_Z = -52.15f;
-
-    // Activation: due while the party is near the still-shut seal and Ironaya is
-    // present (always spawned, just sealed). Latches DONE on completion, and also
-    // reads false the instant the seal opens, so it fires exactly once.
+    // --- 1. The Seal: due while Ironaya is next and the Seal still reads shut -
+    // Proximity gate to the Keystone hall; the GO and creature are co-loaded, so
+    // this doubles as a grid-safety check. The ordering guard keeps it off the
+    // earlier legs: the shut Seal sits within SEAL_SCAN of the Revelosh and Lost
+    // Dwarves approaches, and the hall's ClearRadius must not fire before
+    // Ironaya is the next anchor. Reads false the instant the Seal opens (its GO
+    // state, or the instance's latch after a reload), so it fires once.
     bool UldamanIronayaSeal(Player* bot, AiObjectContext* context)
     {
-        // Ordering guard. The seal antechamber's ClearRadius must not fire until
-        // Ironaya is the NEXT boss: the still-shut seal sits within ULD_SCAN
-        // (120yd) of the earlier Revelosh / Lost-Dwarves approaches, so the
-        // proximity scan alone flickers true and the antechamber seek drags the
-        // tank at trash it can't reach cleanly (the witnessed early-Ironaya fire).
-        // The DB encounter order puts Ironaya at slot 3 (after Revelosh and the
-        // Lost Dwarves), so gate on her being current. (This event stays
-        // CONDITIONAL — unlike the keeper/Archaedas altars it has LIVE Stonevault
-        // trash whose ClearRadius seek walks the tank in; see the altar note below
-        // for why those two are anchored objectives instead.)
         std::optional<DungeonBossInfo> const next =
             context->GetValue<std::optional<DungeonBossInfo>>(DcKey::NextDungeonBoss)->Get();
-        bool const ironayaIsNext = next.has_value() && next->entry == ULD_IRONAYA;
+        bool const ironayaIsNext = next.has_value() && next->entry == U::NPC_IRONAYA;
 
-        GameObject* seal = bot->FindNearestGameObject(ULD_SEAL_DOOR, ULD_SCAN);
-        Creature* ironaya = bot->FindNearestCreature(ULD_IRONAYA, ULD_SCAN, /*alive*/ true);
+        GameObject* seal = bot->FindNearestGameObject(U::GO_SEAL, U::SEAL_SCAN);
+        Creature* ironaya = bot->FindNearestCreature(U::NPC_IRONAYA, U::SEAL_SCAN, /*alive*/ true);
+        InstanceScript* inst = DcTargeting::GetInstanceScript(bot);
+        bool const sealLatched = inst && inst->GetData(U::DATA_SEAL_OPEN) != 0;
 
         // Throttled diagnostic: one line / 5s so a live run shows WHY the event
-        // is/isn't due. Lands in DungeonClear.log. atomic because bot AI ticks run
-        // on the MapUpdate.Threads pool — the throttle stamp is read/written from
-        // multiple map threads (the check-then-set race is benign).
+        // is or is not due. atomic because bot AI ticks run on the
+        // MapUpdate.Threads pool (the check-then-set race is benign).
         static std::atomic<uint32> lastLog{0};
         uint32 const now = getMSTime();
         if (getMSTimeDiff(lastLog, now) >= 5000)
         {
             lastLog = now;
             LOG_DEBUG("playerbots.dungeonclear",
-                      "[DC:{}] Uldaman Ironaya seal cond: seal={} state={} ironaya={} nextBoss={} ({})",
-                      bot->GetName(), seal ? "found" : "MISSING",
-                      seal ? static_cast<int>(seal->GetGoState()) : -1,
-                      ironaya ? "present" : "no",
-                      next.has_value() ? next->entry : 0,
+                      "[DC:{}] Uldaman Ironaya seal cond: seal={} state={} latched={} ironaya={} nextBoss={} ({})",
+                      bot->GetName(), seal ? "found" : "MISSING", seal ? static_cast<int>(seal->GetGoState()) : -1,
+                      sealLatched ? 1 : 0, ironaya ? "present" : "no", next.has_value() ? next->entry : 0,
                       ironayaIsNext ? "her turn" : "not yet");
         }
 
-        if (!ironayaIsNext)
-            return false;                            // earlier bosses still up
+        if (!ironayaIsNext || sealLatched)
+            return false;                            // earlier bosses still up, or the Seal is open for good
         if (!seal)
-            return false;                            // not near the chamber yet
-        if (seal->GetGoState() != GO_STATE_READY)
-            return false;                            // already open -> done
+            return false;                            // not near the hall yet
+        if (seal->GetGoState() != U::GO_STATE_READY)
+            return false;                            // already open
         return ironaya != nullptr;
     }
 
-    // --- Why the two altars below are ANCHORED, not CONDITIONAL --------------
-    // The Hall of the Keepers and the Temple of the Stars are FAR from where a
-    // conditional gate could fire: the keeper altar (104.8, 272.5, -26.5) sits
-    // ~36yd past the temple door, and Archaedas's altar (96.5, 269, -52.1) is a
-    // full floor below it. A conditional event has NO long-range navigation — it
-    // only HopTo's (raw MovePoint, 74-node capped) and preempts the boss-nav from
-    // up to ULD_SCAN (120yd) away. The keeper event's first step CLEARS the hall
-    // (live Stewards / Earthen), but a conditional gate fires that ClearRadius
-    // from 120yd out, where the trash fails the bounded reachability probe — so it
-    // reports "clear" at once and the event runs the altar with all the trash
-    // still up (the live wipe), or the bare follow-up MoveTo can't cross the gap
-    // and never clicks the altar. Archaedas sitting directly below the keeper
-    // altar makes it worse: the boss-nav pulls the tank DOWN to him while the gate
-    // yanks it UP to the keepers.
-    //
-    // So both altars are travel OBJECTIVES (BossRosterRegistry, map 70) ordered
-    // after Grimlok and before Archaedas, each wired to an ANCHORED event here:
-    // the boss-nav LongRangePathfinder delivers the tank INTO the hall first,
-    // where the trash IS reachable, so the ClearRadius step engages it properly
-    // and holds until the room is clear before the altar fires. Exactly the
-    // Stratholme Slaughterhouse / Dire Maul Conservatory-Door pattern. No
-    // conditional predicate is needed for either.
+    // --- 2. The Keepers' trial reset under the party --------------------------
+    // Run every tick while the trial's hold waits for slot 8 DONE. The trial
+    // reads dormant before the altar and after a wipe (the awake Keeper evaded:
+    // everything is stone again and the dead respawn), and only then: the
+    // altar's cast sets it running at once (the spell script wakes the nearest
+    // Keeper synchronously). Dormant rewinds the event to its first step: the
+    // hall is checked again, the leader steps onto the altar and casts it again.
+    ObjectiveArriveResult KeepersRearm(Player* bot, AiObjectContext* /*context*/, DungeonBossInfo const& /*info*/)
+    {
+        InstanceScript* inst = DcTargeting::GetInstanceScript(bot);
+        if (!inst)
+            return ObjectiveArriveResult::Running;
+        if (!U::KeepersTrialReset(inst->GetData(U::DATA_TRIAL_STATE)))
+            return ObjectiveArriveResult::Running;
+        LOG_INFO("playerbots.dungeonclear",
+                 "DungeonClear: Uldaman: the Keepers' trial reads dormant (a wipe, or the altar did not take): "
+                 "{} casts the altar again", bot->GetName());
+        return ObjectiveArriveResult::Restart;
+    }
 }
 
-namespace
+void RegisterUldamanHooks(ObjectiveHookRegistry::HookTable& out)
 {
-    bool UldamanIronayaSeal(Player* bot, AiObjectContext* context);
+    ObjectiveHookRegistry::AddHook(out, U::HOOK_KEEPERS_REARM, &KeepersRearm);
 }
 
 void RegisterUldamanEvents(std::vector<DungeonEvent>& out)
 {
-    out.push_back(EventBuilder(70, 1, "Unseal Ironaya (Seal of Khaz'Mul)")
-                      .Conditional(&UldamanIronayaSeal)
-                      // Render in the panel just before Ironaya (cosmetic; does not
-                      // affect engine ordering — the seal is opened on her gate).
-                      .PanelBeforeBoss(ULD_IRONAYA)
-                      // 1) clear the antechamber (sealed Ironaya is out of range).
-                      .ClearRadius(ULD_ROOM_X, ULD_ROOM_Y, ULD_ROOM_Z,
-                                   ULD_ROOM_RADIUS, ULD_ROOM_ZBAND)
-                      .Timeout(ULD_ROOM_TIMEOUT)
-                      // 2) step onto the keystone (a short hop south of the room).
-                      .MoveTo(-234.69f, 239.62f, -50.91f, /*radius*/ 5.0f)
-                      // 3) use the keystone -> SmartAI opens the seal + unseals
-                      //    Ironaya. UseGO is idempotent (skips an already-used GO),
-                      //    so a combat tick-gap re-running the step list is safe.
-                      .UseGO(ULD_KEYSTONE, /*searchRadius*/ 10.0f)
-                      // 4) wait for the seal to open. The keystone's SmartAI opens
-                      //    it on a 27s CREATE_TIMED_EVENT (the door "rumbles open"
-                      //    delay), NOT synchronously on the click — so the timeout
-                      //    must clear 27s with margin (live-verified: a 10s timeout
-                      //    spuriously "stalled" until Ironaya unsealed at +27s).
-                      .WaitForGOState(ULD_SEAL_DOOR, /*GO_STATE_ACTIVE*/ 0,
-                                      /*timeout*/ 45000)
-                      .Build());
-
-    // --- Altar of the Keepers (Stone Keepers) — ANCHORED -------------------
-    // Anchored at OBJ(1) (BossRosterRegistry map 70), ordered after Grimlok and
-    // before Archaedas: boss-nav delivers the tank into the hall, this clears the
-    // live trash, then fires the altar to awaken the keepers and kills all four;
-    // their deaths open the temple door (124367) onward to the Archaedas descent.
+    // --- 1. The Seal of Khaz'Mul (Ironaya), CONDITIONAL ---------------------
+    // Anchored ordering cannot slot this (it runs between Baelog and Ironaya
+    // with the Seal in the way), so it is conditional like Shadowfang Keep's
+    // courtyard door: the conditional driver preempts the boss pull and the
+    // door-blocked stall, clears the hall, then drives the Keystone and the wait.
     //
-    // Persistent so the multi-keeper fight (each death chain-wakes the next and
-    // re-enters combat, leaving a >1s drive gap) can't rewind to step 0 and
-    // re-cast the altar / re-walk the approach.
-    out.push_back(EventBuilder(70, 2, "Awaken the Stone Keepers (Altar of the Keepers)")
-                      .Anchored(/*orderIndex, doc-only*/ 7)
-                      // 1) clear the hall's LIVE trash (Stewards / Earthen) first.
-                      //    The boss-nav delivered the tank into the hall, so the
-                      //    trash is reachable and the seek engages it; the 4 stoned
-                      //    Stone Keepers are immune and ignored here. Held until the
-                      //    room is clear so the altar never fires with trash up.
-                      .ClearRadius(ULD_KEEPER_X, ULD_KEEPER_Y, ULD_KEEPER_Z,
-                                   ULD_KEEPER_RADIUS, ULD_KEEPER_ZBAND)
-                      .Timeout(ULD_KEEPER_TIMEOUT)
-                      // 2) centre on the altar (close the last few yards).
-                      .MoveTo(ULD_KEEPER_X, ULD_KEEPER_Y, ULD_KEEPER_Z, /*radius*/ 6.0f)
-                      // 3) fire the altar's ritual SEND_EVENT (11568): wakes the
-                      //    nearest keeper, which "enters combat with the zone" and
-                      //    pulls the party (see the altar comment above for why a
-                      //    direct CastSpell is used instead of UseGO on the ritual).
-                      .CastSpell(SPELL_AWAKEN_KEEPERS)
-                      // 4) kill all four. Each keeper's death chain-wakes the next
-                      //    (SmartAI SetData) and re-pulls the zone, so a plain-gate
-                      //    KillCreature (party auto-aggros; no .engage onto the
-                      //    still-stoned/immune statues) holds the party here until
-                      //    none remain alive.
-                      .KillCreature(ULD_STONE_KEEPER, /*count*/ 4, /*searchRadius*/ 50.0f)
-                      // 5) confirm the temple door has rumbled open before the
-                      //    clear advances (search wide — it sits ~36yd off centre).
-                      .WaitForGOState(ULD_TEMPLE_DOOR, /*GO_STATE_ACTIVE*/ 0,
-                                      /*timeout*/ 60000, /*searchRadius*/ 70.0f)
-                      .Persistent()
+    // The Keystone (lock 359: the Staff of Prehistoria) runs SmartAI on its
+    // GOSSIP_HELLO: GameObject::Use(bot) fires that chain with no lock check
+    // (the gossip path runs before the type switch), so a plain UseGO triggers
+    // it without the staff. Its row 2 sets DATA_IRONAYA_DOORS, its 27s timer
+    // opens the Seal and frees Ironaya; the S0 rev dropped row 6, so she stays
+    // in her chamber (s7 #13 B). The event ends the moment the Seal reads open
+    // (the condition goes false and the sweep latches it), and Ironaya is the
+    // next anchor at her spawn inside the chamber: the boss rung walks the party
+    // through the Seal and pulls her there (nothing hostile stands in it). No
+    // step after the wait could run: a conditional event is driven only while
+    // its condition holds.
+    //
+    // Required: Ironaya is section 1's last boss, so a Seal that never opens
+    // stalls for the human rather than walking into a dead end at the shut Seal.
+    out.push_back(EventBuilder(U::MAP_ID, U::EVENT_SEAL, "Unseal Ironaya (the Keystone, the Seal of Khaz'Mul)")
+                      .Conditional(&UldamanIronayaSeal)
+                      // Render in the panel just before Ironaya (cosmetic).
+                      .PanelBeforeBoss(U::NPC_IRONAYA)
+                      // 1) clear the Keystone hall (her chamber is past the radius).
+                      .ClearRadius(U::KEYSTONE_HALL_X, U::KEYSTONE_HALL_Y, U::KEYSTONE_HALL_Z,
+                                   U::KEYSTONE_HALL_RADIUS, U::KEYSTONE_HALL_ZBAND)
+                          .Timeout(120000)
+                      // 2) step onto the Keystone (a short hop south of the hall's middle).
+                      .MoveTo(U::KEYSTONE_X, U::KEYSTONE_Y, U::KEYSTONE_Z, /*radius*/ 5.0f)
+                      // 3) its gossip opens the Seal on the timer. UseGO skips an
+                      //    already-used GO, so a combat gap re-running the list is safe.
+                      .UseGO(U::GO_KEYSTONE, /*searchRadius*/ 10.0f)
+                      // 4) the Seal opens 27s after the click: the timeout clears it
+                      //    with margin (a 10s timeout used to stall spuriously).
+                      .WaitForGOState(U::GO_SEAL, U::GO_STATE_ACTIVE, /*timeoutMs*/ 45000)
                       .Build());
 
-    // --- Altar of Archaedas (final-boss summon) — ANCHORED -----------------
-    // Anchored at OBJ(2) (ordered after the keeper altar, before Archaedas the
-    // boss). Archaedas is a roster encounter but spawns stoned/non-attackable;
-    // boss-nav delivers the tank onto the altar, this wakes him, the objective
-    // latches, and the normal boss pull then fights and kills him.
-    out.push_back(EventBuilder(70, 3, "Summon Archaedas (Altar of Archaedas)")
-                      .Anchored(/*orderIndex, doc-only*/ 8)
-                      // 1) step onto the Altar of Archaedas in his chamber.
-                      .MoveTo(ULD_ARCH_ALTAR_X, ULD_ARCH_ALTAR_Y, ULD_ARCH_ALTAR_Z,
-                              /*radius*/ 6.0f)
-                      // 2) fire the altar's ritual SEND_EVENT (10340): sets
-                      //    DATA_ARCHAEDAS=IN_PROGRESS and wakes the stoned boss.
-                      .CastSpell(SPELL_AWAKEN_ARCHAEDAS)
+    // --- 2. The Altar of the Keepers (the Stone Keepers), ANCHORED ----------
+    // Anchored at OBJ(1), ordered after Grimlok and before the Archaedas altar:
+    // boss-nav delivers the tank into the hall, this clears its live trash
+    // (Stewards, Stonebreakers, Stonecarvers; the four Keepers are stone and
+    // immune, so the clear passes them), steps onto the altar and casts its
+    // ritual's SEND_EVENT (11568) on the leader, as the ritual's own completion
+    // does: the spell script wakes the Keeper nearest the caster and the trial
+    // starts (D8: one Keeper awake at a time, the heir wakes 6s after each death).
+    //
+    // The hold waits for slot 8 DONE (the fourth death) wherever the fight
+    // carries the tank within 30yd of the altar, and its rearm hook rewinds the
+    // event when the trial reads dormant again (a wipe: stone again, the dead
+    // back), so the altar is cast again. Then the kill gate (all four dead by
+    // now) and the door, which the instance opens at the fourth death.
+    // PERSISTENT: four kills with 6s gaps; the objective also finishes on slot 8
+    // reading DONE, so a re-entered instance never runs it again.
+    out.push_back(EventBuilder(U::MAP_ID, U::EVENT_KEEPERS_ALTAR, "Awaken the Stone Keepers (Altar of the Keepers)")
+                      .Anchored(U::ORDER_KEEPERS_ALTAR)
+                      .Persistent()
+                      // 1) clear the hall's live trash before the altar.
+                      .ClearRadius(U::KEEPERS_ALTAR_X, U::KEEPERS_ALTAR_Y, U::KEEPERS_ALTAR_Z,
+                                   U::KEEPERS_HALL_RADIUS, U::KEEPERS_HALL_ZBAND)
+                          .Timeout(120000)
+                      // 2) onto the altar.
+                      .MoveTo(U::KEEPERS_ALTAR_X, U::KEEPERS_ALTAR_Y, U::KEEPERS_ALTAR_Z, /*radius*/ 6.0f)
+                      // 3) the ritual's SEND_EVENT: wakes the nearest Keeper.
+                      .CastSpell(U::SPELL_AWAKEN_KEEPERS)
+                      // 4) the trial, to the fourth death; a reset rewinds to 1).
+                      .MoveToHoldUntilBossState(U::KEEPERS_ALTAR_X, U::KEEPERS_ALTAR_Y, U::KEEPERS_ALTAR_Z,
+                                                U::KEEPERS_HOLD_RADIUS, U::SLOT_KEEPERS,
+                                                DcBossStateBit(U::STATE_DONE))
+                          .WhileHolding(U::HOOK_KEEPERS_REARM)
+                          .Timeout(900000)
+                      // 5) all four dead (a plain gate: they died in the trial).
+                      .KillCreature(U::NPC_KEEPER, /*count*/ 4, U::KEEPERS_SCAN)
+                      // 6) the Keepers' door has opened (it stands ~36yd off the altar).
+                      .WaitForGOState(U::GO_TEMPLE_DOOR_EAST, U::GO_STATE_ACTIVE, /*timeoutMs*/ 60000,
+                                      U::KEEPERS_DOOR_SEARCH)
+                      .Build());
+
+    // --- 3. The Altar of Archaedas (the last boss), ANCHORED ----------------
+    // Anchored at OBJ(2), after the Keepers' altar and before Archaedas the
+    // boss. First the pocket past the lower Temple Door (the floor's only live
+    // pack, where the End NPC will stand), then the altar: its SEND_EVENT
+    // (10340) sets slot 7 IN_PROGRESS (the instance shuts 141869) and wakes him
+    // 4s later on the closest player on his floor (D9). His fight runs inside
+    // the event's last hold, as Zul'Farrak's crew does: a wipe (or nobody on his
+    // floor 4s after the altar) puts him back to stone and slot 7 to NOT_STARTED,
+    // and the hold rewinds the event, so the altar is cast again. The stock
+    // #8024 guard refuses a ritual while he fights or once he is dead.
+    // PERSISTENT; the objective also finishes on slot 7 reading DONE.
+    out.push_back(EventBuilder(U::MAP_ID, U::EVENT_ARCH_ALTAR, "Summon Archaedas (Altar of Archaedas)")
+                      .Anchored(U::ORDER_ARCH_ALTAR)
+                      .Persistent()
+                      // 1) the pocket past 141869 (the upper floor kept out).
+                      .ClearRadius(U::POCKET_X, U::POCKET_Y, U::POCKET_Z, U::POCKET_RADIUS, U::POCKET_ZBAND)
+                          .Timeout(120000)
+                      // 2) onto the altar in his chamber.
+                      .MoveTo(U::ARCH_ALTAR_X, U::ARCH_ALTAR_Y, U::ARCH_ALTAR_Z, U::ARCH_ALTAR_RADIUS)
+                      // 3) the ritual's SEND_EVENT.
+                      .CastSpell(U::SPELL_AWAKEN_ARCHAEDAS)
+                      // 4) the cast took: slot 7 IN_PROGRESS (or DONE); a cast that
+                      //    did not take reads NOT_STARTED and casts again.
+                      .MoveToHoldUntilBossState(U::ARCH_ALTAR_X, U::ARCH_ALTAR_Y, U::ARCH_ALTAR_Z,
+                                                U::ARCH_HOLD_RADIUS, U::SLOT_ARCHAEDAS,
+                                                DcBossStateBit(U::STATE_IN_PROGRESS) |
+                                                    DcBossStateBit(U::STATE_DONE))
+                          .RestartOnBossState(DcBossStateBit(U::STATE_NOT_STARTED) |
+                                              DcBossStateBit(U::STATE_FAIL))
+                          .Timeout(20000)
+                      // 5) his fight, to his death; a wipe or a re-stone rewinds to 1).
+                      .MoveToHoldUntilBossState(U::ARCH_ALTAR_X, U::ARCH_ALTAR_Y, U::ARCH_ALTAR_Z,
+                                                U::ARCH_HOLD_RADIUS, U::SLOT_ARCHAEDAS,
+                                                DcBossStateBit(U::STATE_DONE))
+                          .RestartOnBossState(DcBossStateBit(U::STATE_NOT_STARTED) |
+                                              DcBossStateBit(U::STATE_FAIL))
+                          .Timeout(900000)
+                      .Build());
+
+    // --- 4. The Lost Dwarves (Baelog's gossip), ANCHORED --------------------
+    // The three stand friendly (faction 35) to both factions until a player
+    // picks Baelog's "We came for that Medallion." (menu 5300023, option 0):
+    // all three turn hostile and engage every player within 60yd, Olaf first,
+    // with 1 threat seeded on the picker (D2). So the LEADER (the tank) picks
+    // it, and only once the party has stacked within 6yd of it at the dish:
+    // the pack leash holds every step until the party is in (followers cancel
+    // a MovePoint nudge, so the stack is the persistent anchored event's, not a
+    // nudge). The gossip step talks to Baelog by entry (never Eric, who stands
+    // nearer the stack, nor Olaf) and waits for him to stand still (a wipe walks
+    // all three home).
+    //
+    // Then the fight: the first hold waits for slot 1 to read IN_PROGRESS (the
+    // start can be refused while a dwarf is still walking home after a wipe: it
+    // then reads NOT_STARTED and the event rewinds to talk again); the second
+    // holds to DONE (the pool kills all three in one tick, Baelog last) and
+    // rewinds on a wipe (all three friendly at their spots again, the gossip
+    // back). PERSISTENT; the objective also finishes on slot 1 reading DONE.
+    out.push_back(EventBuilder(U::MAP_ID, U::EVENT_LOST_DWARVES, "The Lost Dwarves (Baelog's gossip)")
+                      .Anchored(U::ORDER_DWARVES)
+                      .Persistent()
+                      .PackLeash(U::DWARVES_STACK_RADIUS)
+                      // 1) the stack spot at the dish.
+                      .MoveTo(U::DWARVES_X, U::DWARVES_Y, U::DWARVES_Z, U::DWARVES_STAND_RADIUS)
+                      // 2) Baelog's start option (the leash has the party within 6yd).
+                      .Gossip(U::NPC_BAELOG, U::GOSSIP_OPTION_DWARVES, U::DWARVES_GOSSIP_SEARCH)
+                          .Timeout(60000)
+                          .WaitTargetStill()
+                      // 3) the start took: slot 1 IN_PROGRESS (or DONE).
+                      .MoveToHoldUntilBossState(U::DWARVES_X, U::DWARVES_Y, U::DWARVES_Z, U::DWARVES_HOLD_RADIUS,
+                                                U::SLOT_LOST_DWARVES,
+                                                DcBossStateBit(U::STATE_IN_PROGRESS) |
+                                                    DcBossStateBit(U::STATE_DONE))
+                          .RestartOnBossState(DcBossStateBit(U::STATE_NOT_STARTED) |
+                                              DcBossStateBit(U::STATE_FAIL))
+                          .Timeout(20000)
+                      // 4) the fight, to the pool's last tick; a wipe rewinds to 1).
+                      .MoveToHoldUntilBossState(U::DWARVES_X, U::DWARVES_Y, U::DWARVES_Z, U::DWARVES_HOLD_RADIUS,
+                                                U::SLOT_LOST_DWARVES, DcBossStateBit(U::STATE_DONE))
+                          .RestartOnBossState(DcBossStateBit(U::STATE_NOT_STARTED) |
+                                              DcBossStateBit(U::STATE_FAIL))
+                          .Timeout(900000)
+                      .Build());
+
+    // --- 5. The room pre-clears ---------------------------------------------
+    // The Scarlet Monastery shape: one Conditional gate, never latched, that
+    // holds each room-aggro boss's pull until its room is empty (Revelosh, the
+    // Sentinel, the Ancient Stone Keeper, Galgann, Grimlok).
+    out.push_back(EventBuilder(U::MAP_ID, U::EVENT_ROOM_AGGRO, "Clear the room (room-aggro pre-clear)")
+                      .Conditional(&DcRoomAggroPreClearCondition)
+                      .KillCreature(/*room trash*/ 0)
                       .Build());
 }
 
-
-// --- roster patch (relocated from BossRosterRegistry) --------------------
+// --- roster patch ------------------------------------------------------------
 void RegisterUldamanRoster(std::vector<BossRosterPatch>& t)
 {
     using namespace DcRoster;
 
-    // --- Uldaman (map 70) — Altar of the Keepers + Altar of Archaedas ---
-    // The path to Archaedas runs through two GAMEOBJECT summoning rituals:
-    // the Altar of the Keepers (wake + kill the 4 Stone Keepers to open the
-    // temple door) and the Altar of Archaedas (wake the stoned final boss).
-    // Both altars are FAR from any conditional gate and surrounded only by
-    // dormant, immune statues — so a conditional event (HopTo-only, no
-    // long-range nav) fires the instant the tank nears the room and then
-    // can't reach the altar (the live "never clicks the altar" bug). Make
-    // them travel OBJECTIVES so the boss-nav LongRangePathfinder delivers
-    // the tank ONTO each altar first; the anchored events (UldamanEvents
-    // 70/2 and 70/3) then fire the rituals. Mirrors Dire Maul's Ironbark
-    // and Stratholme's Slaughterhouse.
+    // ORDER. The eight kill-credit bosses keep their DBC bits (slot = bit:
+    // Revelosh 0 to Archaedas 7) and take the ruled order's keys. The Keepers'
+    // trial (bit 8) is a cast-spell credit, so BossSpawnIndex never lists it:
+    // its altar objective stands for it. Archaedas sorts after both altars.
     //
-    // Encounter order is Grimlok (bit 6) -> Archaedas (bit 7) with no
-    // integer slot between them, so bump Archaedas's clear ORDER to 10
-    // (his real DBC kill-bit 7 is untouched — completion keys on
-    // encounterIndex, never on the order override) and slot the keeper
-    // altar at 8, the Archaedas altar at 9. The keeper altar sits a full
-    // floor ABOVE Archaedas (z -26.5 vs -51.7) at nearly the same x/y, so
-    // visiting it as an explicit waypoint also stops the boss-nav from
-    // dragging the tank straight down to the stoned boss below.
-    {
-        BossRosterPatch p;
-        p.mapId = 70;
-        p.reorder = { { 2748, 10 } };  // Archaedas — order only, bit 7 kept
-        p.add = {
-            // arriveRadius 30 so the tank "arrives" on reaching the hall
-            // and the event's ClearRadius (r40) drives the trash clear from
-            // the entrance inward, rather than shoving to the altar first.
-            MakeObjective(OBJ(1), /*encounterIndex*/ 7, 70,
-                          "Altar of the Keepers",
-                          104.85f, 272.45f, -26.53f, /*arriveRadius*/ 30.0f,
-                          /*gateEntry*/ 0, /*hook*/ 0, /*eventId*/ 2,
-                          /*orderOverride*/ 8),
-            MakeObjective(OBJ(2), /*encounterIndex*/ 7, 70,
-                          "Altar of Archaedas",
-                          96.48f, 269.05f, -52.15f, /*arriveRadius*/ 10.0f,
-                          /*gateEntry*/ 0, /*hook*/ 0, /*eventId*/ 3,
-                          /*orderOverride*/ 9),
-        };
-        t.push_back(std::move(p));
-    }
+    // THE OBJECTIVES. Each names the slot that finishes it, read live: a
+    // re-entered instance never replays a won fight, and while the slot reads
+    // IN_PROGRESS the stuck-combat breaker stands down
+    // (DcBossStandDown::ObjectiveEncounterLive).
+    //   * The Lost Dwarves' gossip (event 4) at the stack spot, on Baelog's key:
+    //     an objective sorts before a boss at the same key. Slot 1.
+    //   * The Altar of the Keepers (event 2), arrive radius 30 so the hall's
+    //     clear drives from its entrance inward. Slot 8.
+    //   * The Altar of Archaedas (event 3). The Keepers' altar stands a full
+    //     floor above him at nearly the same x/y, so visiting it first also stops
+    //     the boss-nav dragging the tank straight down to him. Slot 7.
+    DungeonBossInfo dwarves = MakeObjective(OBJ(U::OBJ_LOST_DWARVES), /*encounterIndex*/ U::SLOT_LOST_DWARVES,
+                                            U::MAP_ID, "The Lost Dwarves (Baelog's gossip)", U::DWARVES_X,
+                                            U::DWARVES_Y, U::DWARVES_Z, U::DWARVES_ARRIVE_RADIUS, /*gateEntry*/ 0,
+                                            /*hook*/ 0, U::EVENT_LOST_DWARVES, U::ORDER_DWARVES);
+    dwarves.doneBossStateIndex = static_cast<int32>(U::SLOT_LOST_DWARVES);
+
+    DungeonBossInfo keepers = MakeObjective(OBJ(U::OBJ_KEEPERS_ALTAR), /*encounterIndex*/ U::SLOT_KEEPERS, U::MAP_ID,
+                                            "Altar of the Keepers", U::KEEPERS_ALTAR_X, U::KEEPERS_ALTAR_Y,
+                                            U::KEEPERS_ALTAR_Z, U::KEEPERS_ARRIVE_RADIUS, /*gateEntry*/ 0,
+                                            /*hook*/ 0, U::EVENT_KEEPERS_ALTAR, U::ORDER_KEEPERS_ALTAR);
+    keepers.doneBossStateIndex = static_cast<int32>(U::SLOT_KEEPERS);
+
+    DungeonBossInfo altar = MakeObjective(OBJ(U::OBJ_ARCH_ALTAR), /*encounterIndex*/ U::SLOT_ARCHAEDAS, U::MAP_ID,
+                                          "Altar of Archaedas", U::ARCH_ALTAR_X, U::ARCH_ALTAR_Y, U::ARCH_ALTAR_Z,
+                                          U::ARCH_ARRIVE_RADIUS, /*gateEntry*/ 0, /*hook*/ 0, U::EVENT_ARCH_ALTAR,
+                                          U::ORDER_ARCH_ALTAR);
+    altar.doneBossStateIndex = static_cast<int32>(U::SLOT_ARCHAEDAS);
+
+    BossRosterPatch p;
+    p.mapId = U::MAP_ID;
+    p.reorder = {
+        { U::NPC_REVELOSH, U::ORDER_REVELOSH },
+        { U::NPC_BAELOG, U::ORDER_DWARVES },
+        { U::NPC_IRONAYA, U::ORDER_IRONAYA },
+        { U::NPC_SENTINEL, U::ORDER_SENTINEL },
+        { U::NPC_STONE_KEEPER, U::ORDER_STONE_KEEPER },
+        { U::NPC_GALGANN, U::ORDER_GALGANN },
+        { U::NPC_GRIMLOK, U::ORDER_GRIMLOK },
+        { U::NPC_ARCHAEDAS, U::ORDER_ARCHAEDAS },
+    };
+    p.add = { dwarves, keepers, altar };
+    t.push_back(std::move(p));
+}
+
+// --- wing layout -------------------------------------------------------------
+void RegisterUldamanWings(std::unordered_map<uint32, DungeonWingLayout>& store)
+{
+    // One connected interior queued as three Finder sections (the doors between
+    // them are open from the load on, s7 #15 A, #16 A). The wing is chosen per
+    // RUN (WingSelect::Explicit, see DcRunWing): the queue-fill latches the LFG
+    // dungeon's section (the instance's DATA_SECTION follows the same first LFG
+    // group), a test row or `dc on <wing>` picks one by hand. Anything else runs
+    // the whole dungeon, the default wing, which sits last so WingOf / WingName
+    // still label each boss with its section. No wing region: every start
+    // reaches every boss, so a walk-in anywhere can run the whole dungeon.
+    //
+    // Each section ends on its last boss (Ironaya, Grimlok, Archaedas). The full
+    // clear has no terminal boss: it is complete when its list is.
+    using DcRoster::OBJ;
+    store[U::MAP_ID] = {true, {
+        {"Uldaman (The Excavation)", {
+            U::NPC_REVELOSH,
+            OBJ(U::OBJ_LOST_DWARVES),   // Baelog's gossip (event 4)
+            U::NPC_BAELOG,
+            U::NPC_IRONAYA,
+        }, "uldaman-s1", U::LFG_SECTION_1, /*terminalBossEntry*/ U::NPC_IRONAYA, U::SECTION_1_ENCOUNTER_MASK,
+           U::LFG_SECTION_1_HEROIC},
+        {"Uldaman (Stonevault)", {
+            U::NPC_SENTINEL,
+            U::NPC_STONE_KEEPER,
+            U::NPC_GALGANN,
+            U::NPC_GRIMLOK,
+        }, "uldaman-s2", U::LFG_SECTION_2, /*terminalBossEntry*/ U::NPC_GRIMLOK, U::SECTION_2_ENCOUNTER_MASK,
+           U::LFG_SECTION_2_HEROIC},
+        {"Uldaman (Temple of the Keepers)", {
+            OBJ(U::OBJ_KEEPERS_ALTAR),  // the Stone Keepers' trial (event 2)
+            OBJ(U::OBJ_ARCH_ALTAR),     // Archaedas's wake and fight (event 3)
+            U::NPC_ARCHAEDAS,
+        }, "uldaman-s3", U::LFG_SECTION_3, /*terminalBossEntry*/ U::NPC_ARCHAEDAS, U::SECTION_3_ENCOUNTER_MASK,
+           U::LFG_SECTION_3_HEROIC},
+        {"Uldaman", {
+            U::NPC_REVELOSH,
+            OBJ(U::OBJ_LOST_DWARVES),
+            U::NPC_BAELOG,
+            U::NPC_IRONAYA,
+            U::NPC_SENTINEL,
+            U::NPC_STONE_KEEPER,
+            U::NPC_GALGANN,
+            U::NPC_GRIMLOK,
+            OBJ(U::OBJ_KEEPERS_ALTAR),
+            OBJ(U::OBJ_ARCH_ALTAR),
+            U::NPC_ARCHAEDAS,
+        }, "uldaman"},
+    }, WingSelect::Explicit, /*defaultWing*/ "uldaman"};
 }

@@ -191,7 +191,7 @@ TEST(DcRunWingTest, EveryIsolatedWingTokenHasACatalogueRowOnItsMap)
     // Rez recovery regroups a wiped party at the row whose token is the run's
     // wing token, and the test harness picks the run wing by the row's token —
     // so the two vocabularies must be one.
-    for (uint32 map : { 229u, 230u, 349u, 429u, 189u, 90u })
+    for (uint32 map : { 229u, 230u, 349u, 429u, 189u, 90u, 70u })
     {
         DungeonWingLayout const* layout = DungeonWingRegistry::Get(map);
         ASSERT_NE(layout, nullptr);
@@ -1445,5 +1445,201 @@ TEST(DcRunWingTest, GnomereganDepotSideFallsBackToSectionTwo)
             EXPECT_FALSE(DcNavPenaltyRegistry::IsInsideRegion(G::MAP_ID, s.x, s.y, s.z, run))
                 << run << " at " << s.what;
         }
+    }
+}
+
+// ---- Uldaman (map 70): three Finder sections and the full clear ----------------
+
+namespace
+{
+    namespace U = DcUldaman;
+
+    // What BossSpawnIndex yields for 70 on the reworked server (WP-H: 1114 adds
+    // the Sentinel at bit 3; the Keepers' 1115 is a spell credit, never listed),
+    // in DBC-bit order, at the live spawns.
+    std::vector<DungeonBossInfo> UldamanSpawnIndex()
+    {
+        return {
+            Boss(U::NPC_REVELOSH,     U::SLOT_REVELOSH,     -225.60f, 161.22f, -44.55f, U::MAP_ID),
+            Boss(U::NPC_BAELOG,       U::SLOT_LOST_DWARVES, -353.01f, 117.19f, -44.37f, U::MAP_ID),
+            Boss(U::NPC_IRONAYA,      U::SLOT_IRONAYA,      U::IRONAYA_X, U::IRONAYA_Y, U::IRONAYA_Z, U::MAP_ID),
+            Boss(U::NPC_SENTINEL,     U::SLOT_SENTINEL,     U::SENTINEL_X, U::SENTINEL_Y, U::SENTINEL_Z, U::MAP_ID),
+            Boss(U::NPC_STONE_KEEPER, U::SLOT_STONE_KEEPER, U::STONE_KEEPER_X, U::STONE_KEEPER_Y, U::STONE_KEEPER_Z,
+                 U::MAP_ID),
+            Boss(U::NPC_GALGANN,      U::SLOT_GALGANN,      U::GALGANN_X, U::GALGANN_Y, U::GALGANN_Z, U::MAP_ID),
+            Boss(U::NPC_GRIMLOK,      U::SLOT_GRIMLOK,      U::GRIMLOK_X, U::GRIMLOK_Y, U::GRIMLOK_Z, U::MAP_ID),
+            Boss(U::NPC_ARCHAEDAS,    U::SLOT_ARCHAEDAS,    U::ARCHAEDAS_X, U::ARCHAEDAS_Y, U::ARCHAEDAS_Z, U::MAP_ID),
+        };
+    }
+
+    std::vector<DungeonBossInfo> UldamanRoster(DcDiffKey key = DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL))
+    {
+        return BossRosterRegistry::Apply(U::MAP_ID, key, UldamanSpawnIndex());
+    }
+
+    DungeonWingLayout const& Uldaman()
+    {
+        DungeonWingLayout const* layout = DungeonWingRegistry::Get(U::MAP_ID);
+        EXPECT_NE(layout, nullptr);
+        return *layout;
+    }
+
+    std::vector<DungeonBossInfo> UldamanWing(char const* token,
+                                             DcDiffKey key = DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL))
+    {
+        DungeonWing const* wing = DungeonWingRegistry::FindWing(Uldaman(), token);
+        EXPECT_NE(wing, nullptr) << token;
+        return wing ? DcRunWing::FilterToWing(UldamanRoster(key), *wing) : std::vector<DungeonBossInfo>{};
+    }
+}
+
+TEST(DcRunWingTest, UldamanIsAnExplicitSectionLayoutWithAWholeDungeonDefault)
+{
+    DungeonWingLayout const& layout = Uldaman();
+    EXPECT_TRUE(layout.isolated);
+    EXPECT_EQ(layout.select, WingSelect::Explicit);
+    EXPECT_EQ(layout.defaultWing, "uldaman");
+    ASSERT_EQ(layout.wings.size(), 4u);
+    EXPECT_EQ(layout.wings.back().token, "uldaman");   // last, so WingOf names the section
+
+    DungeonWing const* s1 = DungeonWingRegistry::FindWing(layout, "uldaman-s1");
+    DungeonWing const* s2 = DungeonWingRegistry::FindWing(layout, "uldaman-s2");
+    DungeonWing const* s3 = DungeonWingRegistry::FindWing(layout, "uldaman-s3");
+    DungeonWing const* whole = DungeonWingRegistry::FindWing(layout, "uldaman");
+    ASSERT_NE(s1, nullptr);
+    ASSERT_NE(s2, nullptr);
+    ASSERT_NE(s3, nullptr);
+    ASSERT_NE(whole, nullptr);
+    EXPECT_EQ(s1->lfgDungeonId, 22u);
+    EXPECT_EQ(s1->lfgHeroicDungeonId, 325u);
+    EXPECT_EQ(s1->terminalBossEntry, U::NPC_IRONAYA);
+    EXPECT_EQ(s1->encounterMask, 0x007u);              // bits 0, 1, 2
+    EXPECT_EQ(s2->lfgDungeonId, 323u);
+    EXPECT_EQ(s2->lfgHeroicDungeonId, 326u);
+    EXPECT_EQ(s2->terminalBossEntry, U::NPC_GRIMLOK);
+    EXPECT_EQ(s2->encounterMask, 0x078u);              // bits 3, 4, 5, 6
+    EXPECT_EQ(s3->lfgDungeonId, 324u);
+    EXPECT_EQ(s3->lfgHeroicDungeonId, 327u);
+    EXPECT_EQ(s3->terminalBossEntry, U::NPC_ARCHAEDAS);
+    EXPECT_EQ(s3->encounterMask, 0x180u);              // bits 7 (Archaedas), 8 (the Keepers' spell credit)
+    EXPECT_EQ(s1->encounterMask & s2->encounterMask, 0u);
+    EXPECT_EQ(s2->encounterMask & s3->encounterMask, 0u);
+    EXPECT_EQ(s1->encounterMask & s3->encounterMask, 0u);
+    EXPECT_EQ(s1->encounterMask | s2->encounterMask | s3->encounterMask, 0x1FFu);   // nine; slot 9 has no bit
+    EXPECT_EQ(whole->lfgDungeonId, 0u);
+    EXPECT_EQ(whole->terminalBossEntry, 0u);
+    EXPECT_EQ(whole->encounterMask, 0u);
+
+    // Labels name the section.
+    EXPECT_EQ(DungeonWingRegistry::WingOf(U::MAP_ID, U::NPC_REVELOSH)->token, "uldaman-s1");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(U::MAP_ID, DcRoster::OBJ(U::OBJ_LOST_DWARVES))->token, "uldaman-s1");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(U::MAP_ID, U::NPC_SENTINEL)->token, "uldaman-s2");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(U::MAP_ID, U::NPC_GRIMLOK)->token, "uldaman-s2");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(U::MAP_ID, DcRoster::OBJ(U::OBJ_KEEPERS_ALTAR))->token, "uldaman-s3");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(U::MAP_ID, U::NPC_ARCHAEDAS)->token, "uldaman-s3");
+    // Eric and Olaf share Baelog's credit: no wing's boss.
+    EXPECT_EQ(DungeonWingRegistry::WingOf(U::MAP_ID, U::NPC_ERIC), nullptr);
+    EXPECT_EQ(DungeonWingRegistry::WingOf(U::MAP_ID, U::NPC_OLAF), nullptr);
+}
+
+// The queue-fill latches the LFG dungeon's section, the same rule the instance
+// uses for DATA_SECTION (UldamanRework.h SectionOfLfgDungeon).
+TEST(DcRunWingTest, UldamanLfgDungeonPicksTheSection)
+{
+    char const* const tokens[] = { "", "uldaman-s1", "uldaman-s2", "uldaman-s3" };
+    for (uint32 lfg : { 22u, 325u, 323u, 326u, 324u, 327u })
+    {
+        DungeonWing const* wing = DungeonWingRegistry::WingForLfgDungeon(U::MAP_ID, lfg);
+        ASSERT_NE(wing, nullptr) << lfg;
+        uint32 const section = U::SectionOfLfgDungeon(lfg);
+        ASSERT_GE(section, 1u) << lfg;
+        EXPECT_EQ(wing->token, tokens[section]) << lfg;
+    }
+    EXPECT_EQ(U::SectionOfLfgDungeon(22), 1u);
+    EXPECT_EQ(U::SectionOfLfgDungeon(326), 2u);
+    EXPECT_EQ(U::SectionOfLfgDungeon(327), 3u);
+    EXPECT_EQ(U::SectionOfLfgDungeon(0), 0u);
+    EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(U::MAP_ID, 0), nullptr);
+    EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(U::MAP_ID, 14), nullptr);   // Gnomeregan's
+}
+
+TEST(DcRunWingTest, UldamanSectionOneRunsReveloshTheDwarvesIronaya)
+{
+    std::vector<uint32> const want = { U::NPC_REVELOSH, DcRoster::OBJ(U::OBJ_LOST_DWARVES), U::NPC_BAELOG,
+                                       U::NPC_IRONAYA };
+    EXPECT_EQ(GnomerOrder(UldamanWing("uldaman-s1")), want);
+}
+
+TEST(DcRunWingTest, UldamanSectionTwoRunsTheSentinelTheKeeperGalgannGrimlok)
+{
+    std::vector<uint32> const want = { U::NPC_SENTINEL, U::NPC_STONE_KEEPER, U::NPC_GALGANN, U::NPC_GRIMLOK };
+    EXPECT_EQ(GnomerOrder(UldamanWing("uldaman-s2")), want);
+    for (DungeonBossInfo const& b : UldamanWing("uldaman-s2"))
+        EXPECT_NE(b.kind, DungeonAnchorKind::Objective) << b.name;
+}
+
+TEST(DcRunWingTest, UldamanSectionThreeRunsBothAltarsThenArchaedas)
+{
+    std::vector<uint32> const want = { DcRoster::OBJ(U::OBJ_KEEPERS_ALTAR), DcRoster::OBJ(U::OBJ_ARCH_ALTAR),
+                                       U::NPC_ARCHAEDAS };
+    EXPECT_EQ(GnomerOrder(UldamanWing("uldaman-s3")), want);
+}
+
+// The full clear: section 1, then the Sentinel by the front route (Ironaya ->
+// Sentinel -> Ancient Stone Keeper), section 2, section 3. Heroic runs the same
+// list (the patch is difficulty-agnostic).
+TEST(DcRunWingTest, UldamanFullClearRunsAllNineWithTheSentinelAfterIronaya)
+{
+    std::vector<uint32> const want = {
+        U::NPC_REVELOSH, DcRoster::OBJ(U::OBJ_LOST_DWARVES), U::NPC_BAELOG, U::NPC_IRONAYA, U::NPC_SENTINEL,
+        U::NPC_STONE_KEEPER, U::NPC_GALGANN, U::NPC_GRIMLOK, DcRoster::OBJ(U::OBJ_KEEPERS_ALTAR),
+        DcRoster::OBJ(U::OBJ_ARCH_ALTAR), U::NPC_ARCHAEDAS };
+    EXPECT_EQ(GnomerOrder(UldamanWing("uldaman")), want);
+    EXPECT_EQ(GnomerOrder(UldamanWing("uldaman", DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_HEROIC))), want);
+    // Nothing the roster holds is left out of the whole dungeon.
+    EXPECT_EQ(UldamanWing("uldaman").size(), UldamanRoster().size());
+}
+
+TEST(DcRunWingTest, EachUldamanSectionEndsOnItsOwnLastBoss)
+{
+    DungeonWing const& s1 = *DungeonWingRegistry::FindWing(Uldaman(), "uldaman-s1");
+    DungeonWing const& s2 = *DungeonWingRegistry::FindWing(Uldaman(), "uldaman-s2");
+    DungeonWing const& s3 = *DungeonWingRegistry::FindWing(Uldaman(), "uldaman-s3");
+    DungeonWing const& whole = *DungeonWingRegistry::FindWing(Uldaman(), "uldaman");
+    std::vector<DungeonBossInfo> const l1 = UldamanWing("uldaman-s1");
+    std::vector<DungeonBossInfo> const l2 = UldamanWing("uldaman-s2");
+    std::vector<DungeonBossInfo> const l3 = UldamanWing("uldaman-s3");
+    std::vector<DungeonBossInfo> const all = UldamanWing("uldaman");
+    EXPECT_TRUE(DcRunWing::TerminalDone(s1, l1, 1u << U::SLOT_IRONAYA, false));
+    EXPECT_FALSE(DcRunWing::TerminalDone(s1, l1, s1.encounterMask & ~(1u << U::SLOT_IRONAYA), false));
+    EXPECT_TRUE(DcRunWing::TerminalDone(s2, l2, 1u << U::SLOT_GRIMLOK, false));
+    EXPECT_FALSE(DcRunWing::TerminalDone(s2, l2, s2.encounterMask & ~(1u << U::SLOT_GRIMLOK), false));
+    EXPECT_TRUE(DcRunWing::TerminalDone(s3, l3, 1u << U::SLOT_ARCHAEDAS, false));
+    EXPECT_FALSE(DcRunWing::TerminalDone(s3, l3, 1u << U::SLOT_KEEPERS, false));   // the trial alone
+    // Another section's end never completes this one; the whole dungeon has no
+    // terminal boss (it ends when its list is clear, Archaedas last).
+    EXPECT_FALSE(DcRunWing::TerminalDone(s1, l1, 1u << U::SLOT_GRIMLOK, false));
+    EXPECT_FALSE(DcRunWing::TerminalDone(s2, l2, 1u << U::SLOT_IRONAYA, false));
+    EXPECT_FALSE(DcRunWing::TerminalDone(whole, all, 1u << U::SLOT_IRONAYA, false));
+    EXPECT_FALSE(DcRunWing::TerminalDone(whole, all, 1u << U::SLOT_ARCHAEDAS, false));
+}
+
+// No wing region on this map: every start reaches every boss (the doors between
+// the sections are open from the load on), so with no row and no LFG latch a run
+// is the whole dungeon wherever the party stands.
+TEST(DcRunWingTest, UldamanFallsBackToTheWholeDungeonEverywhere)
+{
+    struct Spot
+    {
+        float x, y, z;
+    };
+    for (Spot const& s : { Spot{ U::ENTRANCE_X, U::ENTRANCE_Y, U::ENTRANCE_Z },
+                           Spot{ U::S2_START_X, U::S2_START_Y, U::S2_START_Z },
+                           Spot{ U::S3_START_X, U::S3_START_Y, U::S3_START_Z },
+                           Spot{ U::ARCHAEDAS_X, U::ARCHAEDAS_Y, U::ARCHAEDAS_Z } })
+    {
+        char const* region = DcNavPenaltyRegistry::WingRegionAt(U::MAP_ID, s.x, s.y, s.z);
+        EXPECT_EQ(region, nullptr) << s.x;
+        EXPECT_EQ(DcRunWing::ResolveFallback(Uldaman(), region), "uldaman") << s.x;
     }
 }

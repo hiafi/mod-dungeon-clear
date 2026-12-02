@@ -6,6 +6,7 @@
 #include "RoomAggroRegistry.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 
@@ -139,6 +140,41 @@ namespace
         { DcGnomeregan::MAP_ID, DcGnomeregan::NPC_FALLOUT, DcGnomeregan::FALLOUT_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
           DcGnomeregan::FALLOUT_ROOM_PULLOUT },
         { DcGnomeregan::MAP_ID, DcGnomeregan::NPC_THERMAPLUGG, DcGnomeregan::THERMAPLUGG_ROOM_RADIUS, {} },
+
+        // Uldaman (70), the rework. Not script radii: no boss calls or answers
+        // assistance; the rows clear what five fights would run into (HANDOFF
+        // section 3.12, the boss WPs' DC contracts). The numbers and the units
+        // are DcUldaman::*_ROOM_*. Each pull-out sits under its room's nearest
+        // unit (spawn less wander), so none "comes with the boss" and all are
+        // dragged out (the advanced pull it forces); Grimlok's pull-out keeps his
+        // basilisk (3.5yd, part of his pull) and drags the rest.
+        //   Revelosh: his hall's Oracles and Rockchewers and the two Cave
+        //     Lurkers at the north end of his arena.
+        //   The Obsidian Sentinel: his dig camp (five Relic Hunters, a Geologist).
+        //   The Ancient Stone Keeper: his hall's Rocksmashers and Sculptors and
+        //     the south corridor's, round a fixed hall point (he patrols 17yd;
+        //     R-2-S2A m2: the live boss left the far west corner and the
+        //     corridor up beside the lees).
+        //   Galgann Firehammer: his two Geologists 3.8 / 4.1yd and the camp.
+        //   Grimlok: his Geomancer and Brawler, then the warren to its mouth.
+        // The rest need none: the Lost Dwarves are friendly until the gossip event
+        // (its stack spot has nothing on its floor within 21yd), Ironaya's chamber
+        // is empty (the Keystone hall is event 1's clear), and the Keepers' hall
+        // and Archaedas's pocket are their altar events' clears.
+        { DcUldaman::MAP_ID, DcUldaman::NPC_REVELOSH, DcUldaman::REVELOSH_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcUldaman::REVELOSH_ROOM_PULLOUT },
+        { DcUldaman::MAP_ID, DcUldaman::NPC_SENTINEL, DcUldaman::SENTINEL_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcUldaman::SENTINEL_ROOM_PULLOUT },
+        { DcUldaman::MAP_ID, DcUldaman::NPC_STONE_KEEPER, DcUldaman::STONE_KEEPER_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcUldaman::STONE_KEEPER_ROOM_PULLOUT, /*skirtRadius*/ 0.0f,
+          /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
+          /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
+          /*hasRoomCenter*/ true, DcUldaman::STONE_KEEPER_ROOM_X, DcUldaman::STONE_KEEPER_ROOM_Y,
+          DcUldaman::STONE_KEEPER_ROOM_Z },
+        { DcUldaman::MAP_ID, DcUldaman::NPC_GALGANN, DcUldaman::GALGANN_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcUldaman::GALGANN_ROOM_PULLOUT },
+        { DcUldaman::MAP_ID, DcUldaman::NPC_GRIMLOK, DcUldaman::GRIMLOK_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcUldaman::GRIMLOK_ROOM_PULLOUT },
 
         // Scholomance (289) has no row: the Marduk / Vectus students are
         // unattackable props now, so there is no room to clear (see
@@ -430,11 +466,33 @@ bool RoomAggroRegistry::InCampBox(RoomAggroBoss const& boss, float worldX, float
 bool RoomAggroRegistry::IsRoomTrash(RoomAggroBoss const& boss, uint32 entry,
                                     float distToBoss, float bossSafeRadius)
 {
+    return IsRoomTrashAt(boss, entry, distToBoss, distToBoss, bossSafeRadius);
+}
+
+bool RoomAggroRegistry::IsRoomTrashAt(RoomAggroBoss const& boss, uint32 entry,
+                                      float distToRoom, float distToBoss, float bossSafeRadius)
+{
     if (!IsMemberEntry(boss, entry))
         return false;
-    if (distToBoss > boss.radius)
+    if (distToRoom > boss.radius)
         return false;
     if (distToBoss <= bossSafeRadius)
         return false;
     return true;
+}
+
+float RoomAggroRegistry::RoomDistance(RoomAggroBoss const& boss, float bossX, float bossY, float bossZ,
+                                      float x, float y, float z)
+{
+    float const cx = boss.hasRoomCenter ? boss.roomCenterX : bossX;
+    float const cy = boss.hasRoomCenter ? boss.roomCenterY : bossY;
+    float const cz = boss.hasRoomCenter ? boss.roomCenterZ : bossZ;
+    return std::sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy) + (z - cz) * (z - cz));
+}
+
+float RoomAggroRegistry::ClearWindowRadius(RoomAggroBoss const& boss, float bossX, float bossY, float bossZ)
+{
+    if (!boss.hasRoomCenter)
+        return boss.radius;
+    return boss.radius + RoomDistance(boss, bossX, bossY, bossZ, bossX, bossY, bossZ);
 }

@@ -129,6 +129,22 @@ struct RoomAggroBoss
     // sk-20261019-003633 was a wake there with 16-21 balcony mobs still alive to
     // answer his CallForHelp. 0 (every other row) = no boss-side ordering.
     float  bossSideLastRadius{0.0f};
+
+    // Optional fixed room center (world XYZ). The room radius is measured from
+    // this point instead of the LIVE boss, for a boss whose patrol moves him
+    // away from part of his room. The boss-aggro exclusion (pullOutRadius or
+    // the computed sphere) stays on the live boss, and the room-clear window
+    // grows by the center's distance from him (ClearWindowRadius), so the
+    // driver never leaves the window on the way to a far pack. Uldaman's
+    // Ancient Stone Keeper is the case: he patrols x -55 to -38 with 40s stops,
+    // so 48yd round the live boss left the hall's far west corner and the south
+    // corridor (Sculptor 28373, Rocksmashers 28374, 29573, 29574, Stone Steward
+    // 27471) standing next to the lees his gales send bots to (R-2-S2A m2).
+    // hasRoomCenter == false (every other row) keeps the live-boss sphere.
+    bool   hasRoomCenter{false};
+    float  roomCenterX{0.0f};
+    float  roomCenterY{0.0f};
+    float  roomCenterZ{0.0f};
 };
 
 class RoomAggroRegistry
@@ -169,6 +185,23 @@ public:
     // the gate would livelock on a mob it can never separate.
     static bool IsRoomTrash(RoomAggroBoss const& boss, uint32 entry,
                             float distToBoss, float bossSafeRadius);
+
+    // The same predicate for a row with a fixed room center: the room radius is
+    // checked against `distToRoom` (from the room center), the boss-aggro
+    // exclusion against `distToBoss` (from the live boss). IsRoomTrash is this
+    // with both distances equal. Pure — unit-testable.
+    static bool IsRoomTrashAt(RoomAggroBoss const& boss, uint32 entry,
+                              float distToRoom, float distToBoss, float bossSafeRadius);
+
+    // Distance (3D) from the room's center to (x, y, z): the fixed center when
+    // the row has one, else the live boss at (bossX, bossY, bossZ). Pure.
+    static float RoomDistance(RoomAggroBoss const& boss, float bossX, float bossY, float bossZ,
+                              float x, float y, float z);
+
+    // The room radius seen from the live boss at (bossX, bossY, bossZ): the
+    // radius, plus the fixed center's distance from him when the row has one,
+    // so every unit of the room is inside it. Pure.
+    static float ClearWindowRadius(RoomAggroBoss const& boss, float bossX, float bossY, float bossZ);
 };
 
 #endif

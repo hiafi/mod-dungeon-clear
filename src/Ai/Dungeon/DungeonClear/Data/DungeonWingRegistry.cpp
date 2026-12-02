@@ -37,6 +37,7 @@ namespace
             RegisterBlackrockSpireWings(s);
             RegisterBlackrockDepthsWings(s);
             RegisterGnomereganWings(s);
+            RegisterUldamanWings(s);
             return s;
         }();
         return store;

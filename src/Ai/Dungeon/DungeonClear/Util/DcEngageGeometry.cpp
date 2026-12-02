@@ -1053,7 +1053,8 @@ bool DcEngageGeometry::WithinRoomClearWindow(Player* bot, AiObjectContext* ctx,
     // approach or a far-pack excursion.
     float const sphere = RoomAggroSphereRadius(bot, live);
     float const orbit = sphere + DcSettings::GetFloat(bot, "RoomAggroPartyMargin");
-    float const window = std::max(room->radius, orbit) + DC_ROOM_AGGRO_STANDOFF_BUFFER;
+    float const window = std::max(RoomAggroRegistry::ClearWindowRadius(*room, bx, by, bz), orbit) +
+                         DC_ROOM_AGGRO_STANDOFF_BUFFER;
     return WithinBossRangeOnFloor(bot, live, bx, by, bz, window);
 }
 
@@ -1076,7 +1077,8 @@ bool DcEngageGeometry::TankReachedRoomByPath(Player* bot, AiObjectContext* ctx,
     // "in the room".
     float const sphere = RoomAggroSphereRadius(bot, live);
     float const orbit = sphere + DcSettings::GetFloat(bot, "RoomAggroPartyMargin");
-    float const window = std::max(room->radius, orbit) + DC_ROOM_AGGRO_STANDOFF_BUFFER;
+    float const window = std::max(RoomAggroRegistry::ClearWindowRadius(*room, bx, by, bz), orbit) +
+                         DC_ROOM_AGGRO_STANDOFF_BUFFER;
 
     // Cheap straight-line reject first: clearly outside the window either way.
     if (bot->GetDistance(bx, by, bz) >= window)

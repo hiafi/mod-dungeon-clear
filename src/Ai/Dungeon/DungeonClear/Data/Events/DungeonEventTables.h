@@ -651,6 +651,317 @@ namespace DcGnomeregan
     }
 }
 
+// Uldaman (map 70), the rework: the clear order, the three Finder sections, the
+// Lost Dwarves' start, the Seal, the two altars, the room pre-clears and the
+// objects a bot never clicks, shared with the gtests. The reasoning is in
+// UldamanEvents.cpp. The instance contract is mod-dungeon-bosses'
+// UldamanRework.h (slots, data ids, door rules, sections, points): DC cannot
+// include it, so the numbers it reads are mirrored here and must move with it.
+// Distances are measured from the live spawns (SELECT 2026-11-27) and the
+// build's navmesh report.
+namespace DcUldaman
+{
+    constexpr uint32 MAP_ID = 70;
+
+    // The nine encounters' units. The kill-credit creatures (instance_encounters
+    // after WP-H: 1114 new for the Sentinel) plus the two dwarves that share
+    // Baelog's credit and the four Keepers of one entry (1115 is a spell credit,
+    // so BossSpawnIndex never lists them).
+    constexpr uint32 NPC_REVELOSH      = 6910;
+    constexpr uint32 NPC_BAELOG        = 6906;    // the Lost Dwarves' credit (548) and the start gossip
+    constexpr uint32 NPC_ERIC          = 6907;
+    constexpr uint32 NPC_OLAF          = 6908;
+    constexpr uint32 NPC_IRONAYA       = 7228;
+    constexpr uint32 NPC_SENTINEL      = 7023;    // the Obsidian Sentinel (1114), one spawn (guid 29650)
+    constexpr uint32 NPC_STONE_KEEPER  = 7206;    // the Ancient Stone Keeper (551)
+    constexpr uint32 NPC_GALGANN       = 7291;
+    constexpr uint32 NPC_GRIMLOK       = 4854;
+    constexpr uint32 NPC_ARCHAEDAS     = 2748;
+    constexpr uint32 NPC_KEEPER        = 4857;    // the Stone Keepers (1115, credit spell 215030), four spawns
+    constexpr uint32 NPC_GRIMLOKS_BASILISK = 301244;  // guid 27529 (D7): part of Grimlok's pull
+    // The hard mode's trigger (D3, heroic only): bots never go looking for it
+    // (DcNeverTargetRegistry); only a human's call makes it a target (BM).
+    constexpr uint32 NPC_KEEPERS_CONDUIT = 301220;
+
+    // DungeonEncounter bits = the rework instance's boss state slots (slot 9,
+    // the hard mode's kill, has no DBC row: bots never arm it).
+    constexpr uint32 SLOT_REVELOSH      = 0;
+    constexpr uint32 SLOT_LOST_DWARVES  = 1;
+    constexpr uint32 SLOT_IRONAYA       = 2;
+    constexpr uint32 SLOT_SENTINEL      = 3;
+    constexpr uint32 SLOT_STONE_KEEPER  = 4;
+    constexpr uint32 SLOT_GALGANN       = 5;
+    constexpr uint32 SLOT_GRIMLOK       = 6;
+    constexpr uint32 SLOT_ARCHAEDAS     = 7;
+    constexpr uint32 SLOT_KEEPERS       = 8;
+    constexpr uint32 SLOT_MAKERS_LIGHTS = 9;
+
+    // EncounterState (InstanceScript.h).
+    constexpr uint32 STATE_NOT_STARTED = 0;
+    constexpr uint32 STATE_IN_PROGRESS = 1;
+    constexpr uint32 STATE_FAIL        = 2;
+    constexpr uint32 STATE_DONE        = 3;
+
+    // Instance data (UldamanRework.h UldamanData). 0-2 keep their stock meanings.
+    constexpr uint32 DATA_IRONAYA_DOORS = 0;   // the Keystone was used (DONE 3)
+    constexpr uint32 DATA_STONE_KEEPERS = 1;   // DONE once slot 8 is
+    constexpr uint32 DATA_ARCHAEDAS     = 2;   // slot 7, read as the stock values 0 / 1 / 3
+    constexpr uint32 DATA_SECTION       = 10;  // 0 none, 1-3: the first entering LFG group's section
+    constexpr uint32 DATA_SEAL_OPEN     = 11;  // 1 once the Seal of Khaz'Mul is open (Ironaya released)
+    constexpr uint32 DATA_HARD_MODE     = 20;  // the committed hard mode flag: read only, never DC's
+    constexpr uint32 DATA_CONDUIT_LATCH = 23;  // the Conduit's per-pull latch: never DC's
+    constexpr uint32 DATA_TRIAL_STATE   = 30;  // the Keepers' trial, the states below
+    constexpr uint32 TRIAL_DORMANT = 0;        // all stone; the altar starts it (11568)
+    constexpr uint32 TRIAL_RUNNING = 1;        // one Keeper awake at a time
+    constexpr uint32 TRIAL_DONE    = 2;        // the fourth death: slot 8 DONE, the door 124367 opens
+
+    // The Keepers' trial reset under the party (a wipe: the awake Keeper evaded,
+    // everything is stone again, the dead respawn): the altar event rewinds and
+    // casts the altar again. Running, done and anything else hold.
+    constexpr bool KeepersTrialReset(uint32 trialState)
+    {
+        return trialState == TRIAL_DORMANT;
+    }
+
+    // The Finder sections (WP-H's rows): 22 / 325 end at Ironaya, 323 / 326
+    // start at the back door and end at Grimlok, 324 / 327 start at the West
+    // Temple Door and end at Archaedas. The masks are the sections'
+    // DungeonEncounter bits (the Keepers' bit 8 is set by their credit spell).
+    constexpr uint32 LFG_SECTION_1        = 22;
+    constexpr uint32 LFG_SECTION_1_HEROIC = 325;
+    constexpr uint32 LFG_SECTION_2        = 323;
+    constexpr uint32 LFG_SECTION_2_HEROIC = 326;
+    constexpr uint32 LFG_SECTION_3        = 324;
+    constexpr uint32 LFG_SECTION_3_HEROIC = 327;
+    constexpr uint32 SECTION_1_ENCOUNTER_MASK =
+        (1u << SLOT_REVELOSH) | (1u << SLOT_LOST_DWARVES) | (1u << SLOT_IRONAYA);
+    constexpr uint32 SECTION_2_ENCOUNTER_MASK =
+        (1u << SLOT_SENTINEL) | (1u << SLOT_STONE_KEEPER) | (1u << SLOT_GALGANN) | (1u << SLOT_GRIMLOK);
+    constexpr uint32 SECTION_3_ENCOUNTER_MASK = (1u << SLOT_ARCHAEDAS) | (1u << SLOT_KEEPERS);
+
+    // The section an LFG dungeon id runs: the instance's SectionOfLfgDungeon (0
+    // for none of Uldaman's).
+    constexpr uint32 SectionOfLfgDungeon(uint32 lfg)
+    {
+        if (lfg == LFG_SECTION_1 || lfg == LFG_SECTION_1_HEROIC)
+            return 1;
+        if (lfg == LFG_SECTION_2 || lfg == LFG_SECTION_2_HEROIC)
+            return 2;
+        if (lfg == LFG_SECTION_3 || lfg == LFG_SECTION_3_HEROIC)
+            return 3;
+        return 0;
+    }
+
+    // Clear order (HANDOFF section 3.12): Revelosh, the Lost Dwarves (the gossip
+    // objective shares Baelog's key and sorts first), Ironaya, the Sentinel (the
+    // full route runs Ironaya -> Sentinel -> Ancient Stone Keeper), the Ancient
+    // Stone Keeper, Galgann, Grimlok, the Keepers' altar, the Archaedas altar,
+    // Archaedas. The DBC bits already run 0-7 in this order; the keys pin it and
+    // slot the three objectives in.
+    constexpr int32 ORDER_REVELOSH      = 1;
+    constexpr int32 ORDER_DWARVES       = 2;
+    constexpr int32 ORDER_IRONAYA       = 3;
+    constexpr int32 ORDER_SENTINEL      = 4;
+    constexpr int32 ORDER_STONE_KEEPER  = 5;
+    constexpr int32 ORDER_GALGANN       = 6;
+    constexpr int32 ORDER_GRIMLOK       = 7;
+    constexpr int32 ORDER_KEEPERS_ALTAR = 8;
+    constexpr int32 ORDER_ARCH_ALTAR    = 9;
+    constexpr int32 ORDER_ARCHAEDAS     = 10;
+
+    // Events.
+    constexpr uint32 EVENT_SEAL          = 1;  // the Keystone, the Seal, then into Ironaya's chamber (conditional)
+    constexpr uint32 EVENT_KEEPERS_ALTAR = 2;  // the Keepers' hall, the altar (11568), the trial, the door
+    constexpr uint32 EVENT_ARCH_ALTAR    = 3;  // the pocket, the altar (10340), Archaedas's fight
+    constexpr uint32 EVENT_LOST_DWARVES  = 4;  // stack at the dish, Baelog's gossip, the dwarves' fight
+    constexpr uint32 EVENT_ROOM_AGGRO    = 5;  // the room pre-clears (RoomAggroRegistry rows)
+
+    // Objective anchors, OBJ(n). 1 and 2 keep their stock numbers.
+    constexpr uint32 OBJ_KEEPERS_ALTAR = 1;
+    constexpr uint32 OBJ_ARCH_ALTAR    = 2;
+    constexpr uint32 OBJ_LOST_DWARVES  = 3;
+
+    // Hook ids are one flat space across every dungeon; 71 is the next free one.
+    constexpr uint32 HOOK_KEEPERS_REARM = 71;
+
+    // Objects. The instance drives every door here (UldamanRework.h
+    // DoorShouldBeOpen): the Echomok Door and the West Temple Door are open from
+    // the load on, the lower Temple Door shuts only while Archaedas fights, the
+    // Keepers' door opens at the fourth Keeper's death, the Vault at Archaedas's.
+    // The Seal opens on the Keystone's timer (70/1's click).
+    constexpr uint32 GO_KEYSTONE         = 124371;  // guid 14393; 70/1 clicks it (its gossip, not the staff)
+    constexpr uint32 GO_SEAL             = 124372;  // guid 14394; the Keystone's timer opens it
+    constexpr uint32 GO_ECHOMOK_DOOR     = 124370;  // guid 33223; open from the load on (s7 #15 A)
+    constexpr uint32 GO_TEMPLE_DOOR_EAST = 124367;  // guid 14411; the Keepers' door, open at slot 8 DONE
+    constexpr uint32 GO_TEMPLE_DOOR_WEST = 124368;  // guid 14412; section 3's start, open from the load on
+    constexpr uint32 GO_TEMPLE_DOOR_LOWER = 141869; // guid 14441; Archaedas's door, shut while he fights
+    constexpr uint32 GO_ANCIENT_VAULT    = 124369;  // guid 14422; open at slot 7 DONE; never the clear's
+    constexpr uint32 GO_ALTAR_KEEPERS    = 130511;  // ritual 11568: the event casts it instead
+    constexpr uint32 GO_ALTAR_ARCHAEDAS  = 133234;  // ritual 10340: the event casts it instead
+    constexpr uint32 GO_BAELOGS_CHEST    = 123329;  // stock loot
+    constexpr uint32 GO_KEEPERS_CHEST    = 301400;  // D8's reward chest: ordinary loot
+    constexpr uint32 GO_KEEPERS_CHEST_HEROIC = 301401;
+    constexpr uint32 GO_STATE_ACTIVE = 0;           // open
+    constexpr uint32 GO_STATE_READY  = 1;           // shut
+
+    // The altars' SEND_EVENT spells, cast by the bot on itself (triggered), as
+    // the rituals' own completion does.
+    constexpr uint32 SPELL_AWAKEN_KEEPERS   = 11568;
+    constexpr uint32 SPELL_AWAKEN_ARCHAEDAS = 10340;
+
+    // The Lost Dwarves' start (D2): Baelog's gossip menu, option 0 "We came for
+    // that Medallion."; the active dwarf carries the marker aura (mirrored, BM's).
+    constexpr uint32 GOSSIP_MENU_DWARVES   = 5300023;
+    constexpr int32  GOSSIP_OPTION_DWARVES = 0;
+    constexpr uint32 SPELL_ACTIVE_DWARF    = 214780;
+
+    // The starts: section 1 and the full clear at area trigger 286's landing
+    // (Finder 22), section 2 at area trigger 902's (Finder 323, the back door),
+    // section 3 at the West Temple Door (Finder 324).
+    constexpr float ENTRANCE_X = -226.80f;
+    constexpr float ENTRANCE_Y = 49.09f;
+    constexpr float ENTRANCE_Z = -46.03f;
+    constexpr float ENTRANCE_O = 1.390f;
+    constexpr float S2_START_X = -214.02f;
+    constexpr float S2_START_Y = 383.607f;
+    constexpr float S2_START_Z = -38.769f;
+    constexpr float S2_START_O = 0.500f;
+    constexpr float S3_START_X = 50.04f;
+    constexpr float S3_START_Y = 247.25f;
+    constexpr float S3_START_Z = -26.52f;
+    constexpr float S3_START_O = 0.200f;
+
+    // 70/1: the Keystone hall's clear (the stock numbers: the 55yd round between
+    // the entry ramp and the Seal, short of her chamber), the Keystone, the Seal.
+    // Ironaya fights in her chamber now (s7 #13 B): once the Seal opens she is
+    // the next anchor at her spawn, 14.8yd past it, and the boss rung walks the
+    // party in. Her chamber holds nothing hostile.
+    constexpr float KEYSTONE_HALL_X = -235.0f;
+    constexpr float KEYSTONE_HALL_Y = 248.0f;
+    constexpr float KEYSTONE_HALL_Z = -48.0f;
+    constexpr float KEYSTONE_HALL_RADIUS = 55.0f;
+    constexpr float KEYSTONE_HALL_ZBAND = 20.0f;
+    constexpr float KEYSTONE_X = -234.69f;
+    constexpr float KEYSTONE_Y = 239.62f;
+    constexpr float KEYSTONE_Z = -50.91f;
+    constexpr float SEAL_X = -234.57f;
+    constexpr float SEAL_Y = 294.81f;
+    constexpr float SEAL_Z = -47.60f;
+    constexpr float IRONAYA_X = -235.67f;
+    constexpr float IRONAYA_Y = 309.64f;
+    constexpr float IRONAYA_Z = -47.60f;
+    constexpr float SEAL_SCAN = 120.0f;   // the conditional's proximity gate (the stock number)
+
+    // The Lost Dwarves: D2's stack spot at the dish, 4.6yd from Baelog and 11.2yd
+    // from Olaf (on the floor, 7yd clearance; NAVMESH dwarves.out). The party
+    // stacks within 6yd of the leader before it talks to Baelog; the holds keep
+    // the leader in the dish's room (22 by 42yd) between ticks.
+    constexpr float DWARVES_X = -355.5f;
+    constexpr float DWARVES_Y = 121.0f;
+    constexpr float DWARVES_Z = -45.0f;
+    constexpr float DWARVES_STAND_RADIUS = 2.0f;
+    constexpr float DWARVES_STACK_RADIUS = 6.0f;
+    constexpr float DWARVES_HOLD_RADIUS = 20.0f;
+    constexpr float DWARVES_GOSSIP_SEARCH = 20.0f;
+    constexpr float DWARVES_ARRIVE_RADIUS = 8.0f;
+
+    // The Keepers' hall (the stock numbers): the altar at the hall's middle,
+    // the four Keepers 13.7-14.4yd round it; the clear spans the hall to the
+    // doors (40yd) and keeps the floor below out (15yd band).
+    constexpr float KEEPERS_ALTAR_X = 104.85f;
+    constexpr float KEEPERS_ALTAR_Y = 272.45f;
+    constexpr float KEEPERS_ALTAR_Z = -26.53f;
+    constexpr float KEEPERS_HALL_RADIUS = 40.0f;
+    constexpr float KEEPERS_HALL_ZBAND = 15.0f;
+    constexpr float KEEPERS_ARRIVE_RADIUS = 30.0f;
+    constexpr float KEEPERS_HOLD_RADIUS = 30.0f;
+    constexpr float KEEPERS_SCAN = 50.0f;
+    constexpr float KEEPERS_DOOR_SEARCH = 70.0f;
+
+    // Archaedas's chamber: the altar 8.5yd from him on his floor; the leash is
+    // 35yd round him (UldamanRework.h kArchaedasChamberRadius). The pocket past
+    // the lower Temple Door (141869, 37yd west of him) holds the floor's only
+    // live pack: Stonebreakers 33505-33508, Stonecarvers 33509 / 33510 and
+    // Steward 33511, 3.4-13.6yd round (58, 251), wander 2; the End NPC stands
+    // there after the kill. Cleared before the altar, 8yd band (the Keepers'
+    // floor is 25yd above).
+    constexpr float ARCH_ALTAR_X = 96.48f;
+    constexpr float ARCH_ALTAR_Y = 269.05f;
+    constexpr float ARCH_ALTAR_Z = -52.15f;
+    constexpr float ARCH_ALTAR_RADIUS = 6.0f;
+    constexpr float ARCH_ARRIVE_RADIUS = 10.0f;
+    constexpr float ARCH_HOLD_RADIUS = 35.0f;
+    constexpr float ARCHAEDAS_X = 104.34f;
+    constexpr float ARCHAEDAS_Y = 272.31f;
+    constexpr float ARCHAEDAS_Z = -51.70f;
+    constexpr float POCKET_X = 58.0f;
+    constexpr float POCKET_Y = 251.0f;
+    constexpr float POCKET_Z = -52.2f;
+    constexpr float POCKET_RADIUS = 16.0f;
+    constexpr float POCKET_ZBAND = 8.0f;
+
+    // Room pre-clears (RoomAggroRegistry). No boss calls or answers assistance
+    // (flags + NoAssist every tick); the rows clear what each fight runs into.
+    // Each pull-out sits under the nearest unit's closest approach (spawn less
+    // wander), so the whole room is dragged out by the advanced pull.
+    //   Revelosh (-225.60, 161.22): Oracle 27534 12.5yd (wander 2), Rockchewer
+    //     27533 16.4 (2), Rockchewer 30113 24.8 (2), Oracle 33533 26.5 (2),
+    //     Rockchewer 33534 31.8 (2), Cave Lurkers 29659 36.8 and 30066 37.4 (his
+    //     arena box reaches y 212).
+    constexpr float REVELOSH_X = -225.60f;
+    constexpr float REVELOSH_Y = 161.22f;
+    constexpr float REVELOSH_Z = -44.55f;
+    constexpr float REVELOSH_ROOM_RADIUS = 40.0f;
+    constexpr float REVELOSH_ROOM_PULLOUT = 9.0f;
+    //   The Obsidian Sentinel (-163.76, 387.99): his dig camp (D4), Relic
+    //     Hunters 29651 20.7yd (wander 3), 29649 22.9, 29591 24.2 (5), 29594 26.5
+    //     (2), 29592 30.2 and the Geologist 29593 25.1.
+    constexpr float SENTINEL_X = -163.76f;
+    constexpr float SENTINEL_Y = 387.99f;
+    constexpr float SENTINEL_Z = -36.36f;
+    constexpr float SENTINEL_ROOM_RADIUS = 33.0f;
+    constexpr float SENTINEL_ROOM_PULLOUT = 15.0f;
+    //   The Ancient Stone Keeper patrols x -55 to -38 along y 221 (40s stops);
+    //     D5's Park drags him to (-55.0, 220.8). Round the live boss the far
+    //     west corner (28373, 28374) fell outside from the east stop and the
+    //     south corridor (z -39 to -43: Rocksmashers 29573, 29574 and the
+    //     Stone Steward 27471) from both, 5-19yd from the lees his gales send
+    //     bots to (R-2-S2A m2). So the room is 60yd round a fixed hall point,
+    //     (-52.6, 208.8, -48.3): every hall and corridor unit is 7.4-56.6yd
+    //     from it (3D), and the nearest unit left out is 63.7yd (Rocksmasher
+    //     28535 in the north room; the Stonevault Mauler 27507 up the east
+    //     ramp is 65.7yd).
+    constexpr float STONE_KEEPER_X = -38.43f;
+    constexpr float STONE_KEEPER_Y = 221.25f;
+    constexpr float STONE_KEEPER_Z = -48.37f;
+    constexpr float STONE_KEEPER_PARK_X = -55.0f;
+    constexpr float STONE_KEEPER_PARK_Y = 220.8f;
+    constexpr float STONE_KEEPER_ROOM_X = -52.6f;
+    constexpr float STONE_KEEPER_ROOM_Y = 208.8f;
+    constexpr float STONE_KEEPER_ROOM_Z = -48.3f;
+    constexpr float STONE_KEEPER_ROOM_RADIUS = 60.0f;
+    constexpr float STONE_KEEPER_ROOM_PULLOUT = 12.0f;
+    //   Galgann (-10.38, 414.71): his two Geologists 27492 / 27494 3.8 / 4.1yd
+    //     (static, same faction, not linked: D6 "clear them and the camp first"),
+    //     the camp's Archaeologists, Darkcasters and Sharpshooters 18.5-34.1yd.
+    constexpr float GALGANN_X = -10.38f;
+    constexpr float GALGANN_Y = 414.71f;
+    constexpr float GALGANN_Z = -46.86f;
+    constexpr float GALGANN_ROOM_RADIUS = 37.0f;
+    constexpr float GALGANN_ROOM_PULLOUT = 3.0f;
+    //   Grimlok (56.71, 455.30): his basilisk 3.5yd away is part of his pull
+    //     (301244, D7) and stays with him; the Geomancer 27530 6.4yd and the
+    //     Brawler 27531 8.0yd (static) are dragged out, then the warren he is
+    //     tanked down toward its mouth (61, 398): Brawler 30100 19.4 (2),
+    //     Geomancers 30101 25.3 (3) and 30099 30.6 (3), Brawlers 30098 37.5 (2)
+    //     and 30094 39.2 (2).
+    constexpr float GRIMLOK_X = 56.71f;
+    constexpr float GRIMLOK_Y = 455.30f;
+    constexpr float GRIMLOK_Z = -40.96f;
+    constexpr float GRIMLOK_ROOM_RADIUS = 42.0f;
+    constexpr float GRIMLOK_ROOM_PULLOUT = 5.0f;
+}
+
 // Scarlet Monastery (map 189) — the numbers ScarletMonasteryEvents.cpp's roster
 // patch and wings share with the gtests (t/TestRunWing, t/TestSealedEncounter).
 // The reasoning for each is in that file.
@@ -6869,6 +7180,9 @@ void RegisterBlackrockDepthsWings(std::unordered_map<uint32, DungeonWingLayout>&
 // Gnomeregan (90): the two Finder sections (gnomer-s1, gnomer-s2) and the full
 // clear (gnomer, the default), chosen per run. Lives in GnomereganEvents.cpp.
 void RegisterGnomereganWings(std::unordered_map<uint32, DungeonWingLayout>& store);
+// Uldaman (70): the three Finder sections (uldaman-s1 to uldaman-s3) and the
+// full clear (uldaman, the default), chosen per run. Lives in UldamanEvents.cpp.
+void RegisterUldamanWings(std::unordered_map<uint32, DungeonWingLayout>& store);
 
 // --- anchor routes (one appender per dungeon that hand-authors a route) ---
 // Waypoint anchors StridedPathfinder walks INSTEAD of asking the navmesh

@@ -48,7 +48,8 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
     // gate, and a heroic run is run at its expansion's cap: TBC rows carry 70,
     // WotLK rows 80. Classic dungeons have no stock heroic difficulty, so 0,
     // except a rework whose heroic is offered to the bots: the classic cap, 60.
-    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90};  // Ragefire Chasm, Zul'Farrak, Gnomeregan
+    // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman
+    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70};
     std::set<std::uint32_t> const tbcMaps =
         {543, 542, 547, 546, 557, 558, 556, 560, 555, 545, 540, 269, 553, 554, 552, 585};
     std::set<std::uint32_t> const wotlkMaps =
@@ -152,6 +153,54 @@ TEST(DcTestDungeonRegistryTest, GnomereganRunsAtTwentyEightInTwoSectionsAndWhole
     EXPECT_NEAR(s2->z, -249.99f, 0.01f);
     EXPECT_NEAR(s2->o, G::DEPOT_O, 0.001f);
     EXPECT_EQ(Find("90"), nullptr);   // a section split map: a token is required
+}
+
+// Uldaman: the bosses are level 39 (section 1) and 40 (sections 2 and 3); heroic
+// 60. Three Finder sections and the whole dungeon, each its own row on map 70
+// whose token is the run wing: section 1 and the full clear from area trigger
+// 286's landing, section 2 from the back door (area trigger 902), section 3 from
+// the West Temple Door. A bare map id names no row (four rows).
+TEST(DcTestDungeonRegistryTest, UldamanRunsAtFortyInThreeSectionsAndWhole)
+{
+    namespace U = DcUldaman;
+    struct Want
+    {
+        char const* token;
+        std::uint32_t level;
+        float x, y, z;
+    };
+    Want const wants[] = {
+        { "uldaman",    40, U::ENTRANCE_X, U::ENTRANCE_Y, U::ENTRANCE_Z },
+        { "uldaman-s1", 39, U::ENTRANCE_X, U::ENTRANCE_Y, U::ENTRANCE_Z },
+        { "uldaman-s2", 40, U::S2_START_X, U::S2_START_Y, U::S2_START_Z },
+        { "uldaman-s3", 40, U::S3_START_X, U::S3_START_Y, U::S3_START_Z },
+    };
+    ASSERT_NE(DungeonWingRegistry::Get(70), nullptr);
+    for (Want const& w : wants)
+    {
+        Row const* row = Find(w.token);
+        ASSERT_NE(row, nullptr) << w.token;
+        EXPECT_EQ(row->mapId, 70u) << w.token;
+        EXPECT_EQ(row->recommendedLevel, w.level) << w.token;   // was 44 for the stock dungeon
+        EXPECT_EQ(row->heroicLevel, 60u) << w.token;            // heroic test runs stay possible
+        EXPECT_EQ(row->noProgressS, 0u) << w.token;
+        EXPECT_EQ(row->overallTimeoutS, 0u) << w.token;
+        EXPECT_FALSE(DcTestDungeonRegistry::IsScenario(*row)) << w.token;
+        EXPECT_NEAR(row->x, w.x, 0.01f) << w.token;
+        EXPECT_NEAR(row->y, w.y, 0.01f) << w.token;
+        EXPECT_NEAR(row->z, w.z, 0.01f) << w.token;
+        DungeonWing const* wing = DungeonWingRegistry::FindWing(*DungeonWingRegistry::Get(70), w.token);
+        ASSERT_NE(wing, nullptr) << w.token;
+        EXPECT_EQ(wing->token, w.token);
+    }
+    EXPECT_STREQ(Find("uldaman")->wing, "");
+    // Area trigger 286's landing (Finder 22), 902's (Finder 323), the West Temple Door (Finder 324).
+    EXPECT_NEAR(Find("uldaman")->x, -226.80f, 0.01f);
+    EXPECT_NEAR(Find("uldaman-s2")->x, -214.02f, 0.01f);
+    EXPECT_NEAR(Find("uldaman-s2")->y, 383.61f, 0.01f);
+    EXPECT_NEAR(Find("uldaman-s3")->x, 50.04f, 0.01f);
+    EXPECT_NEAR(Find("uldaman-s3")->y, 247.25f, 0.01f);
+    EXPECT_EQ(Find("70"), nullptr);   // a section split map: a token is required
 }
 
 // The pool is the bar's second run (HANDOFF section 3.12): a scenario of `zf`

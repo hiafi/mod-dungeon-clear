@@ -456,6 +456,25 @@ namespace DcEventDoorRegistry
             // Alert System's death. Navigation-ignored too (below).
             case 90858:   // Gnomeregan: Workshop Door (the instance's)
                 return true;
+            // Uldaman (70), the rework: five Temple-style doors the instance owns
+            // outright (UldamanRework.h DoorShouldBeOpen; each open one is latched
+            // with GO_FLAG_IN_USE | NOT_SELECTABLE, each shut one not selectable),
+            // locks 85 / 86 that a bot click would otherwise try:
+            //   * the Echomok Door (124370) and the West Temple Door (124368),
+            //     sections 2's and 3's ways in: open from the load on;
+            //   * the Keepers' door (124367): opens at the fourth Keeper's death
+            //     (the altar event waits on it);
+            //   * the lower Temple Door (141869): shut only while Archaedas fights;
+            //   * the Ancient Vault (124369): opens at Archaedas's death, and the
+            //     clear never goes in (nor clicks the Discs).
+            // The Seal of Khaz'Mul (124372) is not here: lock-free, so the generic
+            // rung refuses it anyway, and only the Keystone event opens it.
+            case 124367:  // Uldaman: Temple Door (the Keepers' door)
+            case 124368:  // Uldaman: Temple Door (the West Temple Door, section 3's start)
+            case 124369:  // Uldaman: The Ancient Vault
+            case 124370:  // Uldaman: Echomok Door
+            case 141869:  // Uldaman: Temple Door (Archaedas's chamber)
+                return true;
             default:
                 return false;
         }
@@ -528,6 +547,22 @@ namespace DcEventDoorRegistry
             //     (section 7 #17 A), so a shut state is never the run's to solve.
             case 90858:   // Gnomeregan: Workshop Door (the instance's)
             case 142207:  // Gnomeregan: The Final Chamber (held open)
+                return true;
+            // Uldaman (70), the rework: the five instance doors (IsScriptOnly
+            // above), ignored as one cluster so ignoring one never flags the next.
+            // The navmesh routes through all of them shut. The run never needs
+            // one the instance holds shut: the Echomok and West Temple Doors are
+            // open from the load on; the Keepers' door opens at the fourth death,
+            // and the Keepers' altar objective (sorted before everything past it)
+            // finishes only on that slot; the lower Temple Door is shut only
+            // while Archaedas fights, inside the altar event; the Vault (directly
+            // under the Keepers' door, a dead end) is off every route. The Seal
+            // stays an ordinary door: a run held at it shut is a real stall.
+            case 124367:  // Uldaman: Temple Door (the Keepers' door)
+            case 124368:  // Uldaman: Temple Door (the West Temple Door)
+            case 124369:  // Uldaman: The Ancient Vault
+            case 124370:  // Uldaman: Echomok Door
+            case 141869:  // Uldaman: Temple Door (Archaedas's chamber)
                 return true;
             // Blackrock Depths — the Black Vault's other shut door GOs. With the
             // Dark Coffer ignored, the blocking-door value flagged the next shut
