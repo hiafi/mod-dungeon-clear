@@ -2045,7 +2045,9 @@ TEST(DungeonEventConditional, StratholmeZigguratAcolyteEvents)
 // Uldaman (70): the Ironaya seal: a conditional event that clears the Keystone
 // hall, uses the Keystone, then waits for the Seal of Khaz'Mul to open. Ironaya
 // fights in her chamber now (s7 #13 B): the event ends at the open Seal and the
-// boss rung walks in to her (a conditional event is driven only while due).
+// boss rung walks in to her (a conditional event is driven only while due). Proximity gates only the first
+// activation: once due it stays due until the Seal opens, so a camp drag past SEAL_SCAN cannot latch it done
+// (DIAG-1 A; a live condition, so the harness cannot assert it).
 TEST(DungeonEventConditional, UldamanIronayaSeal)
 {
     namespace U = DcUldaman;
@@ -2192,7 +2194,7 @@ TEST(DungeonEventAnchored, UldamanStoneKeepers)
 }
 
 // Uldaman (70): the Altar of Archaedas, an ANCHORED event on roster objective
-// OBJ(2). It clears the pocket past the lower Temple Door, steps onto the altar,
+// OBJ(2). It steps onto the altar (the pocket past the lower Temple Door is cleared on the way in),
 // fires its SEND_EVENT, and holds his whole fight: slot 7 back to NOT_STARTED
 // (a wipe, or nobody on his floor at the wake) rewinds it to cast again.
 TEST(DungeonEventAnchored, UldamanArchaedasAltar)
@@ -2205,30 +2207,19 @@ TEST(DungeonEventAnchored, UldamanArchaedasAltar)
     EXPECT_TRUE(e->required);
     EXPECT_TRUE(e->persistent);
 
-    ASSERT_EQ(e->steps.size(), 5u);
-    EventStep const& pocket = e->steps[0];
-    EXPECT_EQ(pocket.kind, EventStepKind::ClearRadius);
-    EXPECT_FLOAT_EQ(pocket.zBand, U::POCKET_ZBAND);
-    EXPECT_LT(pocket.zBand, 25.0f);                          // the Keepers' floor overhead stays out
-    // The pocket's pack (Stonebreakers 33505-33508, Stonecarvers 33509 / 33510,
-    // Steward 33511; live spawns), each with its 2yd wander.
-    struct P { float x, y; };
-    for (P const& p : { P{ 48.82f, 260.62f }, P{ 65.10f, 251.42f }, P{ 59.65f, 247.48f }, P{ 55.03f, 254.90f },
-                        P{ 61.98f, 247.81f }, P{ 58.40f, 254.44f }, P{ 61.62f, 238.02f } })
-        EXPECT_LT(std::hypot(p.x - pocket.x, p.y - pocket.y) + 2.0f, pocket.radius) << p.x;
-    // Archaedas himself (37yd east, through the door) is far outside it.
-    EXPECT_GT(std::hypot(U::ARCHAEDAS_X - pocket.x, U::ARCHAEDAS_Y - pocket.y), pocket.radius + 15.0f);
-
-    EXPECT_EQ(e->steps[1].kind, EventStepKind::MoveTo);
-    EXPECT_EQ(e->steps[2].kind, EventStepKind::CastSpell);
-    EXPECT_EQ(e->steps[2].spellId, 10340u);                  // Altar of Archaedas SEND_EVENT
+    // DIAG-1 B: no leading pocket clear (41yd off the altar it looped the event); the run clears the pocket on the
+    // way in, so the event leads straight onto the altar.
+    ASSERT_EQ(e->steps.size(), 4u);
+    EXPECT_EQ(e->steps[0].kind, EventStepKind::MoveTo);
+    EXPECT_EQ(e->steps[1].kind, EventStepKind::CastSpell);
+    EXPECT_EQ(e->steps[1].spellId, 10340u);                  // Altar of Archaedas SEND_EVENT
 
     uint32 const reset = DcBossStateBit(U::STATE_NOT_STARTED) | DcBossStateBit(U::STATE_FAIL);
-    EventStep const& woke = e->steps[3];
+    EventStep const& woke = e->steps[2];
     EXPECT_EQ(woke.bossStateId, static_cast<int32>(U::SLOT_ARCHAEDAS));
     EXPECT_EQ(woke.bossStateClearMask, DcBossStateBit(U::STATE_IN_PROGRESS) | DcBossStateBit(U::STATE_DONE));
     EXPECT_EQ(woke.restartOnBossStateMask, reset);
-    EventStep const& fight = e->steps[4];
+    EventStep const& fight = e->steps[3];
     EXPECT_EQ(fight.bossStateId, static_cast<int32>(U::SLOT_ARCHAEDAS));
     EXPECT_EQ(fight.bossStateClearMask, DcBossStateBit(U::STATE_DONE));
     EXPECT_EQ(fight.restartOnBossStateMask, reset);

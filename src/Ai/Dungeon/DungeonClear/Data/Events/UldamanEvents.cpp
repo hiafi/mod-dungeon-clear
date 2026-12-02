@@ -10,6 +10,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/ObjectiveHookRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
+#include "Ai/Dungeon/DungeonClear/Util/DungeonEventExecutor.h"
 #include "AiObjectContext.h"
 #include "Creature.h"
 #include "GameObject.h"
@@ -23,6 +24,7 @@
 #include <atomic>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 
 // --- Uldaman (map 70), the rework -------------------------------------------
@@ -108,11 +110,14 @@ namespace
 
         if (!ironayaIsNext || sealLatched)
             return false;                            // earlier bosses still up, or the Seal is open for good
-        if (!seal)
-            return false;                            // not near the hall yet
-        if (seal->GetGoState() != U::GO_STATE_READY)
+        if (seal && seal->GetGoState() != U::GO_STATE_READY)
             return false;                            // already open
-        return ironaya != nullptr;
+        // Proximity gates the FIRST activation only. Once due, stay due until the Seal opens: a camp drag that pulls
+        // the tank past SEAL_SCAN must not read as completion to the conditional sweep (DIAG-1 A, 2026-12-02).
+        auto const& seen = context->GetValue<std::unordered_set<uint32>&>(DcKey::SeenDueEvents)->Get();
+        if (seen.count(DungeonEventExecutor::ConditionalLatchKey(U::EVENT_SEAL)))
+            return true;
+        return seal != nullptr && ironaya != nullptr;
     }
 
     // --- 2. The Keepers' trial reset under the party --------------------------
@@ -223,8 +228,8 @@ void RegisterUldamanEvents(std::vector<DungeonEvent>& out)
 
     // --- 3. The Altar of Archaedas (the last boss), ANCHORED ----------------
     // Anchored at OBJ(2), after the Keepers' altar and before Archaedas the
-    // boss. First the pocket past the lower Temple Door (the floor's only live
-    // pack, where the End NPC will stand), then the altar: its SEND_EVENT
+    // boss. Straight onto the altar (the pocket past the lower Temple Door, the
+    // floor's only live pack, is cleared on the way in): its SEND_EVENT
     // (10340) sets slot 7 IN_PROGRESS (the instance shuts 141869) and wakes him
     // 4s later on the closest player on his floor (D9). His fight runs inside
     // the event's last hold, as Zul'Farrak's crew does: a wipe (or nobody on his
@@ -235,14 +240,12 @@ void RegisterUldamanEvents(std::vector<DungeonEvent>& out)
     out.push_back(EventBuilder(U::MAP_ID, U::EVENT_ARCH_ALTAR, "Summon Archaedas (Altar of Archaedas)")
                       .Anchored(U::ORDER_ARCH_ALTAR)
                       .Persistent()
-                      // 1) the pocket past 141869 (the upper floor kept out).
-                      .ClearRadius(U::POCKET_X, U::POCKET_Y, U::POCKET_Z, U::POCKET_RADIUS, U::POCKET_ZBAND)
-                          .Timeout(120000)
-                      // 2) onto the altar in his chamber.
+                      // 1) onto the altar in his chamber (the pocket past 141869 is on the only route in, so the
+                      //    run clears it on the way; a leading pocket clear 41yd off looped the event, DIAG-1 B).
                       .MoveTo(U::ARCH_ALTAR_X, U::ARCH_ALTAR_Y, U::ARCH_ALTAR_Z, U::ARCH_ALTAR_RADIUS)
-                      // 3) the ritual's SEND_EVENT.
+                      // 2) the ritual's SEND_EVENT.
                       .CastSpell(U::SPELL_AWAKEN_ARCHAEDAS)
-                      // 4) the cast took: slot 7 IN_PROGRESS (or DONE); a cast that
+                      // 3) the cast took: slot 7 IN_PROGRESS (or DONE); a cast that
                       //    did not take reads NOT_STARTED and casts again.
                       .MoveToHoldUntilBossState(U::ARCH_ALTAR_X, U::ARCH_ALTAR_Y, U::ARCH_ALTAR_Z,
                                                 U::ARCH_HOLD_RADIUS, U::SLOT_ARCHAEDAS,
@@ -251,7 +254,7 @@ void RegisterUldamanEvents(std::vector<DungeonEvent>& out)
                           .RestartOnBossState(DcBossStateBit(U::STATE_NOT_STARTED) |
                                               DcBossStateBit(U::STATE_FAIL))
                           .Timeout(20000)
-                      // 5) his fight, to his death; a wipe or a re-stone rewinds to 1).
+                      // 4) his fight, to his death; a wipe or a re-stone rewinds to 1).
                       .MoveToHoldUntilBossState(U::ARCH_ALTAR_X, U::ARCH_ALTAR_Y, U::ARCH_ALTAR_Z,
                                                 U::ARCH_HOLD_RADIUS, U::SLOT_ARCHAEDAS,
                                                 DcBossStateBit(U::STATE_DONE))
