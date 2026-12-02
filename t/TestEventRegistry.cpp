@@ -640,20 +640,51 @@ TEST(DungeonEventIntegrityTest, IsolatedWingObjectivesAppearInExactlyOneWing)
     // wing; a synthetic objective NOT listed in a wing is silently dropped and
     // never cleared. Assert every added objective on such a map is in exactly one
     // wing.
+    //
+    // An EXPLICIT layout whose default wing is the whole dungeon (it lists every
+    // other wing's entries: Gnomeregan, Uldaman) filters on the run's own wing,
+    // never by proximity, so a section's objective is listed twice on purpose: in
+    // its section and in the whole dungeon, as every one of its bosses is. There
+    // the rule is: in at least one wing, and in at most one wing besides the
+    // default.
     for (BossRosterPatch const& patch : BossRosterRegistry::AllPatches())
     {
         DungeonWingLayout const* layout = DungeonWingRegistry::Get(patch.mapId);
         if (!layout || !layout->isolated)
             continue;  // single-wing, or label-only — no filter applied
+        // The default wing is the whole dungeon when it lists every other wing's entries.
+        DungeonWing const* whole = layout->select == WingSelect::Explicit
+            ? DungeonWingRegistry::FindWing(*layout, layout->defaultWing) : nullptr;
+        bool explicitWithDefault = whole != nullptr;
+        for (DungeonWing const& w : layout->wings)
+            for (uint32 entry : w.bossEntries)
+                if (explicitWithDefault &&
+                    std::find(whole->bossEntries.begin(), whole->bossEntries.end(), entry) == whole->bossEntries.end())
+                    explicitWithDefault = false;
         for (DungeonBossInfo const& e : patch.add)
         {
             if (e.kind != DungeonAnchorKind::Objective)
                 continue;
             int inWings = 0;
+            int inSections = 0;
             for (DungeonWing const& w : layout->wings)
                 for (uint32 entry : w.bossEntries)
                     if (entry == e.entry)
+                    {
                         ++inWings;
+                        if (w.token != layout->defaultWing)
+                            ++inSections;
+                    }
+            if (explicitWithDefault)
+            {
+                EXPECT_GE(inWings, 1)
+                    << "objective entry " << e.entry << " (" << e.name << ") on explicit wing-split map "
+                    << patch.mapId << " is in no wing: it will be silently dropped from the clear";
+                EXPECT_LE(inSections, 1)
+                    << "objective entry " << e.entry << " (" << e.name << ") on explicit wing-split map "
+                    << patch.mapId << " is listed in " << inSections << " wings besides the default";
+                continue;
+            }
             EXPECT_EQ(inWings, 1)
                 << "objective entry " << e.entry << " (" << e.name << ") on isolated "
                 << "wing-split map " << patch.mapId << " is listed in " << inWings

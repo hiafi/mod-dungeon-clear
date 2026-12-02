@@ -104,6 +104,11 @@ namespace
     // Gnomeregan: the entrance (area trigger 324's landing) and the Train Depot,
     // reached only (25yd), both at the first checkpoint order (S0's CP draft).
     std::vector<Spot> const Gnomeregan{{-329.098f, -3.207f, -152.851f, 0.0f}, {-736.51f, 2.71f, -249.99f, 25.0f}};
+    // Uldaman: the entrance (area trigger 286's landing), the back door and the
+    // West Temple Door, reached only (25yd), all at the first checkpoint order
+    // (the CP SQL; the descent row is order 3, the boss rows 1 and 2).
+    std::vector<Spot> const Uldaman{{-226.8f, 49.09f, -46.03f, 0.0f}, {-214.02f, 383.607f, -38.769f, 25.0f},
+                                    {50.04f, 247.25f, -26.52f, 25.0f}};
     std::vector<Spot> const Monastery{{1688.99f, 1053.48f, 18.6775f, 0.0f}, {255.35f, -209.09f, 18.68f, 0.0f},
                                       {1610.83f, -323.43f, 18.67f, 0.0f}, {855.68f, 1321.50f, 18.67f, 0.0f},
                                       {204.0f, -430.0f, 19.3f, 15.0f}};
@@ -160,6 +165,30 @@ TEST(DcReleaseDecisionTest, GnomereganSectionsReleaseOnTheirOwnStarts)
         EXPECT_TRUE(RevivesInRegion(Gnomeregan, entrance, death)) << death.x;
     }
     EXPECT_TRUE(RevivesInRegion(Gnomeregan, entrance, {-552.0f, 502.9f, -216.7f}));   // Electrocutioner
+}
+
+// Section 2 starts on the back door and section 3 on the West Temple Door
+// (their own spots, reached at the teleport); a death anywhere on their way
+// revives on their own ground, never at the entrance.
+TEST(DcReleaseDecisionTest, UldamanSectionsReleaseOnTheirOwnStarts)
+{
+    Point const entrance{-226.80f, 49.09f, -46.03f};
+    Point const back{-214.02f, 383.61f, -38.77f};
+    Point const temple{50.04f, 247.25f, -26.52f};
+    EXPECT_TRUE(HasOwnSpot(Uldaman, entrance));
+    EXPECT_TRUE(HasOwnSpot(Uldaman, back));
+    EXPECT_TRUE(HasOwnSpot(Uldaman, temple));
+    // The Sentinel, the Ancient Stone Keeper, Galgann, Grimlok.
+    for (Point const& death : { Point{-163.8f, 388.0f, -36.4f}, Point{-55.0f, 220.8f, -48.4f},
+                                Point{1.2f, 411.2f, -46.9f}, Point{56.7f, 455.3f, -41.0f} })
+        EXPECT_TRUE(RevivesInRegion(Uldaman, back, death)) << death.x;
+    // The Keepers' altar, Archaedas on the floor below.
+    for (Point const& death : { Point{104.85f, 272.45f, -26.53f}, Point{104.3f, 272.3f, -51.7f} })
+        EXPECT_TRUE(RevivesInRegion(Uldaman, temple, death)) << death.x;
+    // Section 1 and the full clear: Revelosh, the dwarves, Ironaya.
+    for (Point const& death : { Point{-225.6f, 161.2f, -44.6f}, Point{-355.5f, 121.0f, -45.0f},
+                                Point{-235.7f, 309.6f, -47.6f} })
+        EXPECT_TRUE(RevivesInRegion(Uldaman, entrance, death)) << death.x;
 }
 
 TEST(DcReleaseDecisionTest, MonasteryWingsKeepApart)

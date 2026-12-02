@@ -118,6 +118,11 @@ void RegisterBlackrockSpireHooks(ObjectiveHookRegistry::HookTable& out);
 // ZulFarrakEvents.cpp; the stock WakeZumrah (5) stays in this registry's TU.
 void RegisterZulFarrakHooks(ObjectiveHookRegistry::HookTable& out);
 
+// Uldaman (map 70), the rework: the Keepers' trial rearm (71), the hold's
+// WhileHolding hook that rewinds the altar event once the trial reads dormant
+// again. Lives beside the events in UldamanEvents.cpp.
+void RegisterUldamanHooks(ObjectiveHookRegistry::HookTable& out);
+
 // Blackfathom Deeps (map 48) — the Forgotten Pool exit (id 63). Lives beside
 // the events in BlackfathomDeepsEvents.cpp, which owns the pool geometry.
 void RegisterBlackfathomDeepsHooks(ObjectiveHookRegistry::HookTable& out);

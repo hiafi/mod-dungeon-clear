@@ -84,7 +84,28 @@ namespace DcTestDungeonRegistry
               "Armory" },
             { "sm-cath",         "Scarlet Monastery: Cathedral",  189,   855.68f,  1321.50f,   18.67f, 0.002f, 40, "Cathedral" },
             { "rfd",             "Razorfen Downs",                129,  2592.55f,  1107.50f,   51.29f, 4.740f, 40, "" },
-            { "uldaman",         "Uldaman",                        70,  -226.80f,    49.09f,  -46.03f, 1.390f, 44, "" },
+            // Uldaman: level 40 against the rework's level 39-40 bosses (section 1's
+            // three are 39, the rest 40); heroic 60 at the classic cap. Three Finder
+            // sections on one connected map (see UldamanEvents), each its own row
+            // whose token IS the run wing, plus the whole dungeon, `uldaman`:
+            // section 1 and the full clear at area trigger 286's landing (Finder
+            // 22), section 2 at the back door (area trigger 902, Finder 323),
+            // section 3 at the West Temple Door (Finder 324). No no-progress
+            // override: every leg is boss to boss through trash, and the long
+            // walks (Ironaya to the Sentinel, Grimlok to the Keepers) re-arm the
+            // clock yard by yard.
+            { "uldaman",         "Uldaman",                        70,  DcUldaman::ENTRANCE_X,
+              DcUldaman::ENTRANCE_Y, DcUldaman::ENTRANCE_Z, DcUldaman::ENTRANCE_O, 40, "",
+              /*heroicLevel*/ 60 },
+            { "uldaman-s1",      "Uldaman: The Excavation",        70,  DcUldaman::ENTRANCE_X,
+              DcUldaman::ENTRANCE_Y, DcUldaman::ENTRANCE_Z, DcUldaman::ENTRANCE_O, 39, "The Excavation",
+              /*heroicLevel*/ 60 },
+            { "uldaman-s2",      "Uldaman: Stonevault",            70,  DcUldaman::S2_START_X,
+              DcUldaman::S2_START_Y, DcUldaman::S2_START_Z, DcUldaman::S2_START_O, 40, "Stonevault",
+              /*heroicLevel*/ 60 },
+            { "uldaman-s3",      "Uldaman: Temple of the Keepers", 70,  DcUldaman::S3_START_X,
+              DcUldaman::S3_START_Y, DcUldaman::S3_START_Z, DcUldaman::S3_START_O, 40, "Temple of the Keepers",
+              /*heroicLevel*/ 60 },
             // Zul'Farrak: level 46 against the rework's level 44-46 bosses; heroic (the
             // rework's own, level-60 bosses) at the classic cap. No no-progress
             // override: the Pyramid's waves and the crew re-arm the clock fight by

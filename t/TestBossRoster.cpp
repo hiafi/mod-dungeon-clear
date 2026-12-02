@@ -69,41 +69,105 @@ TEST(BossRosterRegistryTest, HasPatchOnlyForPatchedMaps)
     EXPECT_FALSE(BossRosterRegistry::HasPatch(34));   // Stockades — no patch
 }
 
-// Uldaman: the two altar travel objectives MUST sort between Grimlok (the boss
-// before them) and Archaedas (the final boss, reordered above them), in the
-// order keeper-altar -> Archaedas-altar -> Archaedas. The keeper altar opens the
-// temple door; the Archaedas altar wakes the stoned boss; both must precede him.
-TEST(BossRosterRegistryTest, UldamanAltarObjectivesSortBeforeArchaedas)
+// Uldaman, the rework (HANDOFF section 3.12): Revelosh, the Lost Dwarves (the
+// gossip objective on Baelog's key, sorted first), Ironaya, the Sentinel (the
+// full route runs Ironaya -> Sentinel -> Ancient Stone Keeper), the Ancient Stone
+// Keeper, Galgann, Grimlok, the Keepers' altar, the Archaedas altar, Archaedas.
+// What BossSpawnIndex yields on the reworked server: the eight kill-credit
+// encounters (1114 adds the Sentinel at bit 3); the Keepers' bit 8 is a spell
+// credit, so they are never listed. The kill-bits stay the real ones.
+TEST(BossRosterRegistryTest, UldamanClearOrderAndObjectives)
 {
+    namespace U = DcUldaman;
     std::vector<DungeonBossInfo> base = {
-        Boss(4854, 6, "Grimlok", 70),
-        Boss(2748, 7, "Archaedas", 70),
+        Boss(U::NPC_REVELOSH, 0, "Revelosh", 70),
+        Boss(U::NPC_BAELOG, 1, "Baelog", 70),
+        Boss(U::NPC_IRONAYA, 2, "Ironaya", 70),
+        Boss(U::NPC_SENTINEL, 3, "Obsidian Sentinel", 70),
+        Boss(U::NPC_STONE_KEEPER, 4, "Ancient Stone Keeper", 70),
+        Boss(U::NPC_GALGANN, 5, "Galgann Firehammer", 70),
+        Boss(U::NPC_GRIMLOK, 6, "Grimlok", 70),
+        Boss(U::NPC_ARCHAEDAS, 7, "Archaedas", 70),
     };
-    std::vector<DungeonBossInfo> out = BossRosterRegistry::Apply(70, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
-
-    int grimlokIdx = -1, keeperIdx = -1, archAltarIdx = -1, archaedasIdx = -1;
-    for (int i = 0; i < (int)out.size(); ++i)
+    for (DcDiffKey key :
+         { DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_HEROIC) })
     {
-        if (out[i].entry == 4854)
-            grimlokIdx = i;
-        else if (out[i].entry == 2748)
-            archaedasIdx = i;
-        else if (out[i].kind == DungeonAnchorKind::Objective && out[i].eventId == 2)
-            keeperIdx = i;
-        else if (out[i].kind == DungeonAnchorKind::Objective && out[i].eventId == 3)
-            archAltarIdx = i;
+        std::vector<DungeonBossInfo> out = BossRosterRegistry::Apply(70, key, base);
+        ASSERT_EQ(out.size(), 11u);
+        std::vector<uint32> got;
+        for (DungeonBossInfo const& b : out)
+            got.push_back(b.entry);
+        std::vector<uint32> const want = {
+            U::NPC_REVELOSH, BossRosterRegistry::ObjectiveEntry(U::OBJ_LOST_DWARVES), U::NPC_BAELOG, U::NPC_IRONAYA,
+            U::NPC_SENTINEL, U::NPC_STONE_KEEPER, U::NPC_GALGANN, U::NPC_GRIMLOK,
+            BossRosterRegistry::ObjectiveEntry(U::OBJ_KEEPERS_ALTAR),
+            BossRosterRegistry::ObjectiveEntry(U::OBJ_ARCH_ALTAR), U::NPC_ARCHAEDAS };
+        EXPECT_EQ(got, want);
+        for (std::size_t i = 0; i + 1 < out.size(); ++i)
+            EXPECT_LE(BossOrderKey(out[i]), BossOrderKey(out[i + 1])) << i;
+        // The ruled keys 1-10 (HANDOFF section 3.12).
+        EXPECT_EQ(BossOrderKey(*Find(out, U::NPC_REVELOSH)), 1u);
+        EXPECT_EQ(BossOrderKey(*Find(out, U::NPC_BAELOG)), 2u);
+        EXPECT_EQ(BossOrderKey(*Find(out, U::NPC_IRONAYA)), 3u);
+        EXPECT_EQ(BossOrderKey(*Find(out, U::NPC_SENTINEL)), 4u);
+        EXPECT_EQ(BossOrderKey(*Find(out, U::NPC_STONE_KEEPER)), 5u);
+        EXPECT_EQ(BossOrderKey(*Find(out, U::NPC_GALGANN)), 6u);
+        EXPECT_EQ(BossOrderKey(*Find(out, U::NPC_GRIMLOK)), 7u);
+        EXPECT_EQ(BossOrderKey(*Find(out, BossRosterRegistry::ObjectiveEntry(U::OBJ_KEEPERS_ALTAR))), 8u);
+        EXPECT_EQ(BossOrderKey(*Find(out, BossRosterRegistry::ObjectiveEntry(U::OBJ_ARCH_ALTAR))), 9u);
+        EXPECT_EQ(BossOrderKey(*Find(out, U::NPC_ARCHAEDAS)), 10u);
+        // The kill-bits are the real ones (slot = bit): only the order moved.
+        EXPECT_EQ(Find(out, U::NPC_SENTINEL)->encounterIndex, U::SLOT_SENTINEL);
+        EXPECT_EQ(Find(out, U::NPC_ARCHAEDAS)->encounterIndex, U::SLOT_ARCHAEDAS);
+        EXPECT_EQ(Find(out, U::NPC_BAELOG)->encounterIndex, U::SLOT_LOST_DWARVES);
+        EXPECT_EQ(Find(out, U::NPC_BAELOG)->kind, DungeonAnchorKind::Boss);   // both factions fight them
+        EXPECT_TRUE(BossRosterRegistry::OptionalEntries(70).empty());         // every anchor is part of the bar
     }
+}
 
-    ASSERT_NE(grimlokIdx, -1);
-    ASSERT_NE(keeperIdx, -1);
-    ASSERT_NE(archAltarIdx, -1);
-    ASSERT_NE(archaedasIdx, -1);
-    EXPECT_LT(grimlokIdx, keeperIdx);
-    EXPECT_LT(keeperIdx, archAltarIdx);
-    EXPECT_LT(archAltarIdx, archaedasIdx);
-
-    // Archaedas keeps his real DBC kill-bit (7) — only his clear ORDER moved.
-    EXPECT_EQ(out[archaedasIdx].encounterIndex, 7u);
+// Each objective names the slot that finishes it, read live: a re-entered
+// instance never replays a won fight, and the slot reading IN_PROGRESS stands the
+// stuck-combat breaker down while the fight runs inside the event.
+TEST(BossRosterRegistryTest, UldamanObjectivesFinishOnTheirSlots)
+{
+    namespace U = DcUldaman;
+    std::vector<DungeonBossInfo> base = { Boss(U::NPC_BAELOG, 1, "Baelog", 70) };
+    std::vector<DungeonBossInfo> out =
+        BossRosterRegistry::Apply(70, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
+    struct Want
+    {
+        uint32 obj, event, slot;
+        float x, y, z;
+    };
+    Want const wants[] = {
+        { U::OBJ_LOST_DWARVES, U::EVENT_LOST_DWARVES, U::SLOT_LOST_DWARVES, U::DWARVES_X, U::DWARVES_Y, U::DWARVES_Z },
+        { U::OBJ_KEEPERS_ALTAR, U::EVENT_KEEPERS_ALTAR, U::SLOT_KEEPERS, U::KEEPERS_ALTAR_X, U::KEEPERS_ALTAR_Y,
+          U::KEEPERS_ALTAR_Z },
+        { U::OBJ_ARCH_ALTAR, U::EVENT_ARCH_ALTAR, U::SLOT_ARCHAEDAS, U::ARCH_ALTAR_X, U::ARCH_ALTAR_Y,
+          U::ARCH_ALTAR_Z },
+    };
+    for (Want const& w : wants)
+    {
+        DungeonBossInfo const* o = Find(out, BossRosterRegistry::ObjectiveEntry(w.obj));
+        ASSERT_NE(o, nullptr) << w.obj;
+        EXPECT_EQ(o->kind, DungeonAnchorKind::Objective) << w.obj;
+        EXPECT_EQ(o->eventId, w.event) << w.obj;
+        EXPECT_EQ(o->doneBossStateIndex, static_cast<int32>(w.slot)) << w.obj;
+        EXPECT_EQ(o->doneInstanceDataId, -1) << w.obj;
+        EXPECT_FALSE(o->optionalByDesign) << w.obj;
+        EXPECT_FALSE(o->skipByDesign) << w.obj;
+        EXPECT_NEAR(o->x, w.x, 0.01f) << w.obj;
+        EXPECT_NEAR(o->y, w.y, 0.01f) << w.obj;
+        EXPECT_NEAR(o->z, w.z, 0.01f) << w.obj;
+        EXPECT_EQ(AnchorDoneByInstanceValues(*o, U::STATE_DONE, 0), DcAnchorDoneVia::BossState) << w.obj;
+        EXPECT_EQ(AnchorDoneByInstanceValues(*o, U::STATE_IN_PROGRESS, 0), DcAnchorDoneVia::None) << w.obj;
+        EXPECT_EQ(AnchorDoneByInstanceValues(*o, U::STATE_NOT_STARTED, 0), DcAnchorDoneVia::None) << w.obj;
+        EXPECT_TRUE(DcBossStandDown::ObjectiveEncounterLive(true, o->doneBossStateIndex, U::STATE_IN_PROGRESS))
+            << w.obj;
+        DungeonEvent const* ev = DungeonEventRegistry::Find(70, w.event);
+        ASSERT_NE(ev, nullptr) << w.obj;
+        EXPECT_EQ(static_cast<int32>(ev->orderIndex), static_cast<int32>(BossOrderKey(*o))) << w.obj;
+    }
 }
 
 // Zul'Farrak, the rework: the ruled order is Theka -> Antu'sul -> Zum'rah -> the

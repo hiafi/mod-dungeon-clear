@@ -51,52 +51,12 @@ namespace
         return bosses;
     }
 
-    // Some encounters are one-sided in faction: friendly to one team, hostile to
-    // the other. The friendly team can never bring them to combat, so for that
-    // team the entry is reclassified from a kill BOSS to a travel OBJECTIVE — the
-    // party still clears its way to the spot (identical route + trash handling),
-    // but on arrival it latches and advances instead of trying (forever) to
-    // engage. The hostile team keeps the normal combat boss, unchanged.
-    //
-    //   Uldaman (70) — The Lost Dwarves (credit Baelog 6906, faction 122):
-    //   friendly to Alliance, hostile to Horde. Alliance walks up and moves on;
-    //   Horde fights them. (Faction 122: ourMask/friendMask Alliance, enemyMask
-    //   Horde — verified in factiontemplate_dbc.)
-    struct FactionObjectiveRule
-    {
-        uint32 mapId;
-        uint32 entry;
-        TeamId friendlyTeam;  // team that treats the boss as a flyby objective
-    };
-
-    constexpr FactionObjectiveRule kFactionObjectives[] =
-    {
-        { 70, 6906, TEAM_ALLIANCE },  // Uldaman — The Lost Dwarves
-    };
-
-    std::vector<DungeonBossInfo> ApplyFactionObjectives(Player* bot, uint32 mapId,
-                                                        std::vector<DungeonBossInfo> bosses)
-    {
-        TeamId const team = bot->GetTeamId();
-        for (FactionObjectiveRule const& rule : kFactionObjectives)
-        {
-            if (rule.mapId != mapId || rule.friendlyTeam != team)
-                continue;
-            for (DungeonBossInfo& info : bosses)
-            {
-                if (info.entry != rule.entry || info.kind != DungeonAnchorKind::Boss)
-                    continue;
-                // Reach-then-continue: no engage, no kill-bit; the objective
-                // latches into "cleared anchors" on arrival (DcObjectiveArriveAction).
-                info.kind = DungeonAnchorKind::Objective;
-                LOG_DEBUG("playerbots.dungeonclear",
-                          "[dungeon-clear] map {} boss {} '{}' is friendly to this "
-                          "team — treating as a clear-to travel objective (no engage)",
-                          mapId, info.entry, info.name);
-            }
-        }
-        return bosses;
-    }
+    // No per-team "friendly boss -> flyby objective" rule any more. The one row
+    // it held was Uldaman's Lost Dwarves (Baelog 6906, faction 122: friendly to
+    // the Alliance, so Alliance runs walked past them). The rework makes the
+    // three faction 35 for both factions until Baelog's gossip starts the fight
+    // (mod-dungeon-bosses D2, s7 #12 A), and the clear runs that gossip itself
+    // (UldamanEvents.cpp, event 4), so both factions fight them.
 
     // Bosses the instance script UpdateEntry's to the opposing faction's creature
     // depending on who opened the instance (The Nexus' Frozen Commander). The
@@ -258,10 +218,6 @@ namespace
         std::vector<DungeonBossInfo> roster =
             BossRosterRegistry::Apply(mapId, DcDifficulty::Of(map),
                                       BossSpawnIndex::Get(mapId, map->GetDifficulty()));
-
-        // Per-team faction reclassification (friendly-faction bosses -> flyby
-        // objectives) before wing-filtering and snapping.
-        roster = ApplyFactionObjectives(bot, mapId, std::move(roster));
 
         // Per-team entry rewrite for bosses the instance script UpdateEntry's to the
         // opposing faction's creature (The Nexus' Frozen Commander).

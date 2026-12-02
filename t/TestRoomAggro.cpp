@@ -979,3 +979,194 @@ TEST(RoomAggroRegistryTest, GnomereganOnlyFalloutAndThermapluggHaveRooms)
     for (uint32 boss : { G::NPC_TECHBOT, G::NPC_ELECTRO, G::NPC_ALERT_SYSTEM, G::NPC_PUMMELER })
         EXPECT_EQ(RoomAggroRegistry::Find(G::MAP_ID, boss), nullptr) << boss;
 }
+
+// --- Uldaman (70), the rework ----------------------------------------------
+// Live spawns (acore_world.creature, SELECT 2026-11-27). Each room: every unit at
+// its spawn and at both ends of its wander is room trash (inside the radius, past
+// the pull-out, so the advanced pull drags it out); the units past the radius
+// stay out. No boss here calls or answers assistance.
+namespace
+{
+    struct UlUnit
+    {
+        float x, y, z, wander;
+        char const* what;
+    };
+
+    float UlDist(float ax, float ay, float az, UlUnit const& u)
+    {
+        return std::sqrt((ax - u.x) * (ax - u.x) + (ay - u.y) * (ay - u.y) + (az - u.z) * (az - u.z));
+    }
+
+    void ExpectRoom(RoomAggroBoss const& r, float bx, float by, float bz, std::vector<UlUnit> const& in)
+    {
+        for (UlUnit const& u : in)
+        {
+            float const d = UlDist(bx, by, bz, u);
+            EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(r, 4850, d, r.pullOutRadius)) << u.what;
+            EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(r, 4850, d - u.wander, r.pullOutRadius)) << u.what;
+            EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(r, 4850, d + u.wander, r.pullOutRadius)) << u.what;
+        }
+    }
+}
+
+TEST(RoomAggroRegistryTest, UldamanReveloshClearsHisHall)
+{
+    namespace U = DcUldaman;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(U::MAP_ID, U::NPC_REVELOSH);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, U::REVELOSH_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, U::REVELOSH_ROOM_PULLOUT);
+    EXPECT_TRUE(r->memberEntries.empty());
+    ExpectRoom(*r, U::REVELOSH_X, U::REVELOSH_Y, U::REVELOSH_Z, {
+        { -233.51f, 170.85f, -44.63f, 2.0f, "Oracle 27534 (12.5yd)" },
+        { -228.12f, 177.46f, -44.63f, 2.0f, "Rockchewer 27533 (16.4yd)" },
+        { -231.57f, 137.17f, -46.63f, 2.0f, "Rockchewer 30113 (24.8yd)" },
+        { -224.21f, 134.80f, -46.63f, 2.0f, "Oracle 33533 (26.5yd)" },
+        { -230.61f, 129.84f, -46.63f, 2.0f, "Rockchewer 33534 (31.8yd)" },
+        { -223.60f, 197.96f, -44.53f, 0.0f, "Cave Lurker 29659 (36.8yd)" },
+        { -232.01f, 198.06f, -44.53f, 0.0f, "Cave Lurker 30066 (37.4yd)" },
+    });
+}
+
+TEST(RoomAggroRegistryTest, UldamanSentinelClearsHisDigCamp)
+{
+    namespace U = DcUldaman;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(U::MAP_ID, U::NPC_SENTINEL);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, U::SENTINEL_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, U::SENTINEL_ROOM_PULLOUT);
+    ExpectRoom(*r, U::SENTINEL_X, U::SENTINEL_Y, U::SENTINEL_Z, {
+        { -143.07f, 389.05f, -39.83f, 3.0f, "Relic Hunter 29651 (20.7yd)" },
+        { -151.84f, 368.46f, -33.97f, 0.0f, "Relic Hunter 29649 (22.9yd)" },
+        { -160.86f, 363.96f, -33.84f, 5.0f, "Relic Hunter 29591 (24.2yd)" },
+        { -139.30f, 393.84f, -40.25f, 0.0f, "Geologist 29593 (25.1yd)" },
+        { -137.29f, 386.39f, -40.20f, 2.0f, "Relic Hunter 29594 (26.5yd)" },
+        { -139.42f, 370.12f, -41.69f, 0.0f, "Relic Hunter 29592 (30.2yd)" },
+    });
+}
+
+// He patrols x -55 to -38 along y 221 (40s stops) and D5's Park drags him to
+// (-55.0, 220.8). The room is 60yd round a fixed hall point (R-2-S2A m2), so
+// the far west corner and the south corridor are room trash from both stops;
+// the pull-out stays on the live boss.
+TEST(RoomAggroRegistryTest, UldamanAncientStoneKeeperClearsHisHallFromAFixedPoint)
+{
+    namespace U = DcUldaman;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(U::MAP_ID, U::NPC_STONE_KEEPER);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, U::STONE_KEEPER_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, U::STONE_KEEPER_ROOM_PULLOUT);
+    ASSERT_TRUE(r->hasRoomCenter);
+    EXPECT_FLOAT_EQ(r->roomCenterX, U::STONE_KEEPER_ROOM_X);
+    EXPECT_FLOAT_EQ(r->roomCenterY, U::STONE_KEEPER_ROOM_Y);
+    EXPECT_FLOAT_EQ(r->roomCenterZ, U::STONE_KEEPER_ROOM_Z);
+    std::vector<UlUnit> const hall = {
+        { -43.56f, 237.27f, -48.33f, 2.0f, "Rocksmasher 28546" },
+        { -43.18f, 203.80f, -48.33f, 2.0f, "Rocksmasher 28547" },
+        { -49.64f, 201.98f, -48.33f, 2.0f, "Rocksmasher 28795" },
+        { -72.98f, 219.84f, -49.71f, 2.0f, "Rocksmasher 28369" },
+        { -70.30f, 239.65f, -49.71f, 5.0f, "Rocksmasher 28371" },
+        { -81.02f, 225.44f, -49.71f, 3.0f, "Rocksmasher 28370" },
+        { -80.21f, 237.24f, -49.63f, 2.0f, "Sculptor 28372" },
+        { -42.31f, 263.88f, -48.94f, 2.0f, "Sculptor 28789" },
+        { -42.70f, 255.20f, -48.90f, 2.0f, "Rocksmasher 28784" },
+        { -89.13f, 232.45f, -49.63f, 3.0f, "Sculptor 28373" },
+        { -87.66f, 240.59f, -49.63f, 3.0f, "Rocksmasher 28374" },
+        { -85.06f, 214.66f, -46.06f, 0.0f, "Sculptor 29589" },
+        { -99.40f, 220.30f, -43.70f, 0.0f, "Rocksmasher 29384" },
+        { -101.70f, 213.40f, -41.90f, 0.0f, "Rocksmasher 29488" },
+        // the south corridor (z -39 to -43), the lees' neighbours (R-2-S2A m2)
+        { -100.30f, 197.00f, -39.40f, 0.0f, "Rocksmasher 29573" },
+        { -107.50f, 197.50f, -40.30f, 0.0f, "Rocksmasher 29574" },
+        { -107.20f, 202.20f, -41.00f, 0.0f, "Stone Steward 27471" },
+    };
+    float const stops[2][3] = {
+        { U::STONE_KEEPER_X, U::STONE_KEEPER_Y, U::STONE_KEEPER_Z },
+        { U::STONE_KEEPER_PARK_X, U::STONE_KEEPER_PARK_Y, U::STONE_KEEPER_Z },
+    };
+    for (auto const& b : stops)
+    {
+        for (UlUnit const& u : hall)
+        {
+            float const toRoom = RoomAggroRegistry::RoomDistance(*r, b[0], b[1], b[2], u.x, u.y, u.z);
+            float const toBoss = UlDist(b[0], b[1], b[2], u);
+            for (float w : { -u.wander, 0.0f, u.wander })
+                EXPECT_TRUE(RoomAggroRegistry::IsRoomTrashAt(*r, 4850, toRoom + w, toBoss + w, r->pullOutRadius))
+                    << u.what;
+            // the room-clear window from the live boss reaches every unit
+            EXPECT_LE(toBoss + u.wander, RoomAggroRegistry::ClearWindowRadius(*r, b[0], b[1], b[2])) << u.what;
+        }
+        // the next rooms stay out: the north room and the east ramp
+        for (UlUnit const& u : std::vector<UlUnit>{
+                 { -78.70f, 266.90f, -47.60f, 0.0f, "Rocksmasher 28535" },
+                 { -88.30f, 262.80f, -47.60f, 0.0f, "Sculptor 28534" },
+                 { 9.20f, 224.10f, -31.90f, 0.0f, "Stonevault Mauler 27507" } })
+        {
+            float const toRoom = RoomAggroRegistry::RoomDistance(*r, b[0], b[1], b[2], u.x, u.y, u.z);
+            EXPECT_FALSE(RoomAggroRegistry::IsRoomTrashAt(*r, 4850, toRoom, UlDist(b[0], b[1], b[2], u),
+                                                          r->pullOutRadius)) << u.what;
+        }
+    }
+    // A row without a fixed center measures from the live boss, as before.
+    RoomAggroBoss const* rev = RoomAggroRegistry::Find(U::MAP_ID, U::NPC_REVELOSH);
+    ASSERT_NE(rev, nullptr);
+    EXPECT_FALSE(rev->hasRoomCenter);
+    EXPECT_FLOAT_EQ(RoomAggroRegistry::RoomDistance(*rev, 1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 3.0f), 5.0f);
+    EXPECT_FLOAT_EQ(RoomAggroRegistry::ClearWindowRadius(*rev, 1.0f, 2.0f, 3.0f), rev->radius);
+}
+
+// D6: the two Geologists 3.8 / 4.1yd from him (static, same faction, not linked)
+// and the camp go first; the pull-out sits under the Geologists.
+TEST(RoomAggroRegistryTest, UldamanGalgannClearsHisGeologistsAndTheCamp)
+{
+    namespace U = DcUldaman;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(U::MAP_ID, U::NPC_GALGANN);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, U::GALGANN_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, U::GALGANN_ROOM_PULLOUT);
+    ExpectRoom(*r, U::GALGANN_X, U::GALGANN_Y, U::GALGANN_Z, {
+        { -10.27f, 410.92f, -47.18f, 0.0f, "Geologist 27492 (3.8yd)" },
+        { -8.37f, 418.29f, -46.92f, 0.0f, "Geologist 27494 (4.1yd)" },
+        { 7.95f, 412.23f, -47.53f, 2.0f, "Archaeologist 27486" },
+        { 12.75f, 413.54f, -47.72f, 2.0f, "Darkcaster 27485" },
+        { -4.98f, 389.73f, -43.74f, 0.0f, "Sharpshooter 27490" },
+        { 15.07f, 401.77f, -44.13f, 2.0f, "Archaeologist 27487" },
+        { 14.22f, 397.79f, -44.08f, 2.0f, "Darkcaster 27489" },
+        { 3.39f, 383.55f, -42.84f, 0.0f, "Sharpshooter 27488 (34.1yd)" },
+    });
+}
+
+// D7: his basilisk (3.5yd, part of his pull) comes with him; the Geomancer and
+// Brawler beside him and the warren down to its mouth are dragged out.
+TEST(RoomAggroRegistryTest, UldamanGrimlokKeepsHisBasiliskAndClearsTheWarren)
+{
+    namespace U = DcUldaman;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(U::MAP_ID, U::NPC_GRIMLOK);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, U::GRIMLOK_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, U::GRIMLOK_ROOM_PULLOUT);
+    UlUnit const basilisk{ 59.43f, 453.11f, -40.96f, 0.0f, "basilisk 27529 (3.5yd)" };
+    EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 301244,
+                                                UlDist(U::GRIMLOK_X, U::GRIMLOK_Y, U::GRIMLOK_Z, basilisk),
+                                                r->pullOutRadius));
+    ExpectRoom(*r, U::GRIMLOK_X, U::GRIMLOK_Y, U::GRIMLOK_Z, {
+        { 50.88f, 452.71f, -40.97f, 0.0f, "Geomancer 27530 (6.4yd)" },
+        { 57.46f, 447.31f, -40.96f, 0.0f, "Brawler 27531 (8.0yd)" },
+        { 40.14f, 445.18f, -40.97f, 2.0f, "Brawler 30100 (19.4yd)" },
+        { 37.60f, 438.76f, -40.96f, 3.0f, "Geomancer 30101 (25.3yd)" },
+        { 49.47f, 425.58f, -40.96f, 3.0f, "Geomancer 30099 (30.6yd)" },
+        { 49.79f, 418.47f, -40.95f, 2.0f, "Brawler 30098 (37.5yd)" },
+        { 55.82f, 416.08f, -41.03f, 2.0f, "Brawler 30094 (39.2yd)" },
+    });
+}
+
+// No other Uldaman boss has a room row: the Lost Dwarves are friendly until their
+// gossip event, Ironaya's chamber is empty (event 1 clears the Keystone hall),
+// and the Keepers' hall and Archaedas's pocket are their altar events' clears.
+TEST(RoomAggroRegistryTest, UldamanOnlyFiveBossesHaveRooms)
+{
+    namespace U = DcUldaman;
+    for (uint32 boss : { U::NPC_BAELOG, U::NPC_ERIC, U::NPC_OLAF, U::NPC_IRONAYA, U::NPC_ARCHAEDAS, U::NPC_KEEPER })
+        EXPECT_EQ(RoomAggroRegistry::Find(U::MAP_ID, boss), nullptr) << boss;
+}

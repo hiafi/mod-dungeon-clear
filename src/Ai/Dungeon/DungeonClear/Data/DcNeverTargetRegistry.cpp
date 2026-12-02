@@ -264,6 +264,13 @@ namespace
         { 469, 14023 },  // Blackwing Lair — Corrupted Green Whelp  (see the class-3 note above)
         { 469, 14024 },  // Blackwing Lair — Corrupted Blue Whelp
         { 469, 14025 },  // Blackwing Lair — Corrupted Bronze Whelp
+        // Uldaman (70), the rework: the Keeper's Conduit (D3, heroic only), a
+        // hostile 16,000-health unit in Ironaya's chamber. Killing it before her
+        // Judgment shield breaks is how a HUMAN arms Archaedas's hard mode; the
+        // clear has no business going looking for it (class 2: never progress).
+        // The stock combat engine and BM's human-call rule are untouched, so a
+        // human's skull or attack still brings the bots onto it.
+        { 70, 301220 },  // Uldaman: the Keeper's Conduit (the hard mode's trigger)
 
         // --- Halls of Reflection (668) ------------------------------------
         //

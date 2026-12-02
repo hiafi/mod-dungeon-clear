@@ -176,7 +176,9 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
         // flow below so it captures units dropped early (e.g. the non-hostile
         // gate). Cheap; only the leader formats it in the change-gated log.
         {
-            float const dDiag = liveBoss->GetExactDist(u);
+            float const dDiag = RoomAggroRegistry::RoomDistance(*room, liveBoss->GetPositionX(),
+                liveBoss->GetPositionY(), liveBoss->GetPositionZ(), u->GetPositionX(), u->GetPositionY(),
+                u->GetPositionZ());
             if (dDiag <= room->radius)
             {
                 if (bot->IsHostileTo(u))
@@ -250,14 +252,20 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
             continue;
         }
 
+        // The room radius is measured from the row's fixed center when it has
+        // one (RoomAggroBoss::hasRoomCenter), else from the live boss; the
+        // boss-aggro exclusion is always the live boss's.
         float const distToBoss = liveBoss->GetExactDist(u);
-        if (!RoomAggroRegistry::IsRoomTrash(*room, u->GetEntry(), distToBoss, bossSafe))
+        float const distToRoom = RoomAggroRegistry::RoomDistance(*room, liveBoss->GetPositionX(),
+            liveBoss->GetPositionY(), liveBoss->GetPositionZ(), u->GetPositionX(), u->GetPositionY(),
+            u->GetPositionZ());
+        if (!RoomAggroRegistry::IsRoomTrashAt(*room, u->GetEntry(), distToRoom, distToBoss, bossSafe))
         {
             // Split the two IsRoomTrash rejections: outside the scripted room
             // radius (genuinely not part of this room) vs inside the boss-aggro
             // sphere (glued to the boss). Only the latter shrinks as the tank
             // moves, so it's the one that can falsely "clear" the room.
-            if (distToBoss <= bossSafe)
+            if (distToRoom <= room->radius && distToBoss <= bossSafe)
                 ++exSphere;
             else
                 ++exFar;

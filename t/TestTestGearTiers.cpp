@@ -53,8 +53,9 @@ TEST(DcTestGearTiersTest, EveryRegistryRowIsClassified)
             // Classic heroics are the reworks' own; each is a decision.
             if (exp == Expansion::Classic)
             {
-                // Ragefire Chasm, Zul'Farrak, Gnomeregan
-                EXPECT_TRUE(row.mapId == 389u || row.mapId == 209u || row.mapId == 90u) << row.token;
+                // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman
+                EXPECT_TRUE(row.mapId == 389u || row.mapId == 209u || row.mapId == 90u || row.mapId == 70u)
+                    << row.token;
             }
         }
         EXPECT_LE(row.recommendedLevel, cap) << row.token;
@@ -134,6 +135,11 @@ TEST(DcTestGearTiersTest, EndgameLadderIsTheDocumentedTiers)
     EXPECT_TRUE(HasIlvl(gnomerHeroic, 65));
     EXPECT_TRUE(HasIlvl(gnomerHeroic, 92));
     EXPECT_FALSE(HasIlvl(gnomerHeroic, 120));
+
+    std::vector<Choice> const uldamanHeroic = Ladder(70, 60);  // Uldaman heroic
+    EXPECT_TRUE(HasIlvl(uldamanHeroic, 65));
+    EXPECT_TRUE(HasIlvl(uldamanHeroic, 92));
+    EXPECT_FALSE(HasIlvl(uldamanHeroic, 120));
 
     std::vector<Choice> const wotlk = Ladder(668, 80);  // Halls of Reflection
     EXPECT_TRUE(HasIlvl(wotlk, 200));
