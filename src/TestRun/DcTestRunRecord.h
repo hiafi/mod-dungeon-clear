@@ -59,7 +59,7 @@ namespace DcTestRunRecord
         std::uint32_t t = 0;
         std::uint32_t entry = 0; // 0 for anchor/objective completions
         std::string name;
-        std::string via;         // "mask" | "anchor"
+        std::string via;         // "mask" | "anchor" | "mask-unowned" (kViaMaskUnowned)
     };
 
     struct PauseEntry
@@ -303,6 +303,23 @@ namespace DcTestRunRecord
     // binds on a run that is re-pulling in a loop; the excess is counted in
     // Record::pullsElided rather than dropped quietly.
     inline constexpr std::size_t kPullLog = 500;
+
+    // A completed-encounter mask bit that no roster ref owns (Zul'Farrak's
+    // Velratha slot 0, dropped from the roster: the pool objective owns slot 1).
+    // It stays in the timeline as information but is not a kill: it counts
+    // toward neither bossesKilled nor the check-mark lines of the run report
+    // (tr-20261127-114119-5 read bosses=1/1 with the pool objective not done).
+    inline constexpr std::string_view kViaMaskUnowned = "mask-unowned";
+
+    // The timeline entries that count toward bossesKilled, capped at the total.
+    inline std::uint32_t CountedKills(std::vector<BossKill> const& timeline, std::uint32_t total)
+    {
+        std::uint32_t n = 0;
+        for (BossKill const& k : timeline)
+            if (k.via != kViaMaskUnowned)
+                ++n;
+        return n < total ? n : total;
+    }
 
     std::string EscapeJson(std::string_view s);
     // Strict JSON number grammar check (a numeric extra is emitted bare only

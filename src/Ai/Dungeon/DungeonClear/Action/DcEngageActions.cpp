@@ -1331,7 +1331,23 @@ bool DungeonClearClearStalledAction::Execute(Event /*event*/)
         DcStatusPublisher::SendAddonMessage(botAI, "CHAT\tClearing path \xe2\x80\x94 pulling " + std::string(target->GetName()) + ".");
     }
 
-    // The stall stays until this pull is done (top of this action).
+    // The stall stays until this pull is done (top of this action), unless the
+    // pick is the objective's own fight: the active event step's creature or a
+    // roster boss. That pull resolves the stall now, so the reason does not stand
+    // through the encounter (CLEAR-2 DIAG 3.3).
+    uint32 engageEntry = 0;   // stays 0 when there is no active engage step
+    float engageSearch = 0.0f;
+    DungeonEventExecutor::ActiveEngageStep(context, engageEntry, engageSearch, /*anyStep*/ true);
+    if (DungeonClearMath::StallPullResolvesStall(target->GetEntry(), engageEntry,
+                                                 DcTargeting::IsDungeonBossEntry(context, target->GetEntry())))
+    {
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] clear stalled: the pull {} ({}) is the objective's own fight -> stall cleared",
+                 bot->GetName(), target->GetName(), target->GetEntry());
+        context->GetValue<ObjectGuid>(DcKey::FallbackTarget)->Set(ObjectGuid::Empty);
+        context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().stuckCount = 0;
+        ClearStall(context);
+    }
     return EngageDirect(target);
 }
 

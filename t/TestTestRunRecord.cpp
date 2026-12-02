@@ -7,6 +7,7 @@
 
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "Ai/Dungeon/DungeonClear/DcRunState.h"
 #include "TestRun/DcTestRunRecord.h"
@@ -469,4 +470,23 @@ TEST(DcRunStateTelemetryTest, TelemetrySurvivesResetUntilExplicitlyCleared)
     EXPECT_EQ(rs.eventProgressSeq, 0u);
     EXPECT_TRUE(rs.testExtras.empty());
     EXPECT_TRUE(rs.releaseLog.empty());
+}
+
+// tr-20261127-114119-5 (zf-pool): Velratha's slot 0, which no roster ref owns,
+// read as bosses=1/1 while the pool objective (slot 1) was not done. An unowned
+// bit stays in the timeline as information but is not a kill.
+TEST(DcTestRunRecordTest, AnUnownedMaskBitIsNotAKill)
+{
+    using DcTestRunRecord::BossKill;
+    using DcTestRunRecord::CountedKills;
+    std::vector<BossKill> timeline;
+    timeline.push_back({697, 0, "slot 0 done (not in the roster)",
+                        std::string(DcTestRunRecord::kViaMaskUnowned)});
+    EXPECT_EQ(CountedKills(timeline, 1), 0u);
+
+    timeline.push_back({810, 7273, "The pool (Velratha and Gahz'rilla)", "mask"});
+    timeline.push_back({811, 0, "objective", "anchor"});
+    EXPECT_EQ(CountedKills(timeline, 5), 2u);
+    // Capped at the total, as before.
+    EXPECT_EQ(CountedKills(timeline, 1), 1u);
 }

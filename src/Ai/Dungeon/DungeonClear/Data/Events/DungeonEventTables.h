@@ -354,6 +354,15 @@ namespace DcZulFarrak
     constexpr float POOL_BANK_X = 1645.0f;
     constexpr float POOL_BANK_Y = 1165.5f;
     constexpr float POOL_BANK_Z = 9.3f;
+    // The pool objective's anchor is Velratha's spawn, where step 0 pulls her:
+    // she idles there until the pull (no patrol), 70yd from the bank. An anchor
+    // on the bank made the arrive rung (walk to her) and Advance (walk back to
+    // the bank) fight at the 12yd edge until the stuck ladder stalled
+    // (CLEAR-2 DIAG 3.1). Her spawn is on the shore (clearance 10.7yd, HANDOFF
+    // pool row); the bank stays the post-gong hold below.
+    constexpr float POOL_ANCHOR_X = 1698.2f;
+    constexpr float POOL_ANCHOR_Y = 1210.7f;
+    constexpr float POOL_ANCHOR_Z = 9.4f;
     constexpr float POOL_ARRIVE_RADIUS = 12.0f;
     constexpr float POOL_HOLD_RADIUS = 40.0f;
 
