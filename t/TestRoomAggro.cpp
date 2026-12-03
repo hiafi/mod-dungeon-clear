@@ -938,12 +938,11 @@ TEST(RoomAggroRegistryTest, GnomereganFalloutClearsTheWholeCave)
     for (uint32 other : { 6206u, 6207u, 6329u, 6233u, 6391u, 6392u, 6407u, G::NPC_STOCK_ALERT })
         EXPECT_FALSE(RoomAggroRegistry::IsMemberEntry(*r, other)) << other;
     GnPos const c{ G::FALLOUT_X, G::FALLOUT_Y, G::FALLOUT_Z };
-    // All 19 cave units (spawn, entry, wander), each at its spawn and at its
-    // wander's farthest from C.
+    // The 17 cave units beyond the pull-out (spawn, entry, wander), each at its
+    // spawn, at its wander's nearest and at its farthest from C (the other two,
+    // within reach of 15yd, are below).
     struct S { GnPos p; uint32 entry; float wander; };
-    for (S const& s : { S{ { -398.1f, 137.2f, -210.6f }, 6220u, 5.0f },    // Horror 30260 8.9yd
-                        S{ { -373.5f, 131.9f, -208.9f }, 6218u, 5.0f },    // Slime 30146 17.5
-                        S{ { -409.0f, 107.9f, -210.3f }, 6218u, 5.0f },    // Slime 30259 30.1
+    for (S const& s : { S{ { -409.0f, 107.9f, -210.3f }, 6218u, 5.0f },    // Slime 30259 30.1
                         S{ { -407.5f, 159.1f, -209.5f }, 6218u, 5.0f },    // Slime 30263 31.7
                         S{ { -380.7f, 97.9f, -210.4f }, 6220u, 5.0f },     // Horror 30151 35.7
                         S{ { -429.9f, 138.0f, -211.7f }, 6218u, 5.0f },    // Slime 30267 39.4
@@ -965,9 +964,22 @@ TEST(RoomAggroRegistryTest, GnomereganFalloutClearsTheWholeCave)
         EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*r, s.entry, d, r->pullOutRadius)) << s.p.x << ", " << s.p.y;
         EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*r, s.entry, d + s.wander, r->pullOutRadius))
             << s.p.x << ", " << s.p.y;
+        EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*r, s.entry, d - s.wander, r->pullOutRadius))
+            << s.p.x << ", " << s.p.y;
     }
-    // The Horror's nearest (3.9yd) is still dragged out.
-    EXPECT_LT(r->pullOutRadius, GnDist(c, { -398.1f, 137.2f, -210.6f }) - 5.0f);
+    // STAGE-HEROIC-3 fix 4: within 15yd of him a unit is his add, never a
+    // lane. Horror 30260 (8.9yd, wander 5) always comes with him; Slime 30146
+    // (17.5yd, wander 5) is room trash at its spawn and his add when it has
+    // wandered inside 15yd. Every other cave unit stays outside 15yd.
+    EXPECT_FLOAT_EQ(r->pullOutRadius, 15.0f);
+    GnPos const horror{ -398.1f, 137.2f, -210.6f };
+    GnPos const slime{ -373.5f, 131.9f, -208.9f };
+    EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 6220, GnDist(c, horror), r->pullOutRadius));
+    EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 6220, GnDist(c, horror) + 5.0f, r->pullOutRadius));
+    EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*r, 6218, GnDist(c, slime), r->pullOutRadius));
+    EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 6218, GnDist(c, slime) - 5.0f, r->pullOutRadius));
+    EXPECT_GT(GnDist(c, { -409.0f, 107.9f, -210.3f }) - 5.0f, r->pullOutRadius);    // the next one in, 30.1yd
+    EXPECT_LT(r->pullOutRadius, r->skirtRadius);
     // In the radius but not the cave's: the second room's Pillager 30227
     // overhead (14yd off horizontally, 55yd up) and the north mouth's stock
     // Alert System 30142 (99.1yd) are other entries.

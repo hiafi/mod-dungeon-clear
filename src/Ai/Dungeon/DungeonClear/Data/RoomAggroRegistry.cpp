@@ -130,9 +130,10 @@ namespace
         // section 3.12). The numbers are DcGnomeregan::*_ROOM_*.
         //   Viscous Fallout at area C: the whole cave floor (125yd, the cave's
         //     three entries only, 19 units; STAGE-HEROIC-2 F: his heroic fight
-        //     walks the cave). Pull-out 3.5yd, under the Horror 8.9yd out
-        //     (wander 5), so it is dragged out like the rest. Skirt 25yd keeps the
-        //     room clear's paths (and the party's pets) about 20yd off him.
+        //     walks the cave). Pull-out 15yd (STAGE-HEROIC-3 fix 4): the Horror
+        //     8.9yd out (wander 5), and a Slime wandered within 15yd, come with
+        //     him; a lane to one pulled him mid-clear. Skirt 25yd keeps the room
+        //     clear's paths (and the party's pets) about 20yd off him.
         //   Thermaplugg: the console pack on the way in (59.9-63.4yd); far past
         //     the computed exclusion sphere, so no pull-out.
         // The rest of the dungeon needs none: Techbot's dish and Electrocutioner's

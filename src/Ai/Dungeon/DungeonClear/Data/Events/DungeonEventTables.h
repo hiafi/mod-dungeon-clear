@@ -641,9 +641,15 @@ namespace DcGnomeregan
     //     6329, Technicians 6206, 6207: other entries), the stock Alert Systems
     //     7849 and Sentries 6233 at the cave's north mouth (y 219-228, 99-107yd)
     //     and the upper ledge (6391/6392/6407, 16yd up, 120yd and out). Radius
-    //     125 = the farthest spawn plus its wander plus a margin. The Horror's
-    //     closest is 3.9yd (8.9 less its wander), so the pull-out sits under it
-    //     and the room clear drags it out.
+    //     125 = the farthest spawn plus its wander plus a margin.
+    //     Pull-out 15yd (STAGE-HEROIC-3 fix 4; was 3.5, under the Horror's
+    //     closest): a unit within 15yd of him is HIS add, never a room-clear
+    //     lane. The last lane of tr-20261203-064313-1 went to Horror 30260
+    //     7.5yd off him and pulled him with six packs up and the party 60yd
+    //     away. Now the rest of the cave is cleared first and he is pulled on
+    //     purpose, party formed, with whatever stands within 15yd: Horror 30260
+    //     (spawn 8.9yd, 3.9-13.9 with its wander) always, Slime 30146 (17.5yd,
+    //     12.5-22.5) when it has wandered in.
     //     Skirt 25yd: the tank's paths in the room (the lanes, the old-way
     //     close-in, the camps' keep) stay 25yd off him, so the trailing party
     //     and its pets stay about 20yd off. The computed sphere (19yd) let an
@@ -653,7 +659,7 @@ namespace DcGnomeregan
     constexpr float FALLOUT_Y = 132.0f;
     constexpr float FALLOUT_Z = -209.1f;
     constexpr float FALLOUT_ROOM_RADIUS  = 125.0f;
-    constexpr float FALLOUT_ROOM_PULLOUT = 3.5f;
+    constexpr float FALLOUT_ROOM_PULLOUT = 15.0f;
     constexpr float FALLOUT_ROOM_SKIRT   = 25.0f;
     constexpr uint32 NPC_IRRADIATED_SLIME  = 6218;
     constexpr uint32 NPC_CORROSIVE_LURKER  = 6219;
