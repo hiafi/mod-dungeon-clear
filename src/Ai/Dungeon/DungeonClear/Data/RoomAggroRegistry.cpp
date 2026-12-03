@@ -128,17 +128,21 @@ namespace
         // Gnomeregan (90), the rework. Not script radii: no boss calls or answers
         // assistance; the rows clear what two fights would run into (HANDOFF
         // section 3.12). The numbers are DcGnomeregan::*_ROOM_*.
-        //   Viscous Fallout at area C: the cave units that can wander onto his
-        //     30yd fight floor (36yd, five of them). Pull-out 3.5yd, under the
-        //     Horror 8.9yd out (wander 5), so it is dragged out like the rest.
+        //   Viscous Fallout at area C: the whole cave floor (125yd, the cave's
+        //     three entries only, 19 units; STAGE-HEROIC-2 F: his heroic fight
+        //     walks the cave). Pull-out 3.5yd, under the Horror 8.9yd out
+        //     (wander 5), so it is dragged out like the rest. Skirt 25yd keeps the
+        //     room clear's paths (and the party's pets) about 20yd off him.
         //   Thermaplugg: the console pack on the way in (59.9-63.4yd); far past
         //     the computed exclusion sphere, so no pull-out.
         // The rest of the dungeon needs none: Techbot's dish and Electrocutioner's
         // platform hold no trash; the Alert hall's packs are deleted (S0) and pack
         // C's patrol never comes within 65yd of him; Pummeler's pocket is empty
         // and the three stopped patrols stand on the routes to it.
-        { DcGnomeregan::MAP_ID, DcGnomeregan::NPC_FALLOUT, DcGnomeregan::FALLOUT_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
-          DcGnomeregan::FALLOUT_ROOM_PULLOUT },
+        { DcGnomeregan::MAP_ID, DcGnomeregan::NPC_FALLOUT, DcGnomeregan::FALLOUT_ROOM_RADIUS,
+          { DcGnomeregan::NPC_IRRADIATED_SLIME, DcGnomeregan::NPC_CORROSIVE_LURKER,
+            DcGnomeregan::NPC_IRRADIATED_HORROR },
+          false, 0.0f, 0.0f, DcGnomeregan::FALLOUT_ROOM_PULLOUT, DcGnomeregan::FALLOUT_ROOM_SKIRT },
         { DcGnomeregan::MAP_ID, DcGnomeregan::NPC_THERMAPLUGG, DcGnomeregan::THERMAPLUGG_ROOM_RADIUS, {} },
 
         // Uldaman (70), the rework. Not script radii: no boss calls or answers
