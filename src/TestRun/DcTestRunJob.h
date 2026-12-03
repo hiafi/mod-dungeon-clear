@@ -202,6 +202,10 @@ public:
     // One-line status for `.dc test status` and the start message.
     std::string StatusLine() const;
 
+    // The start warning when this run's overall budget crosses the core's next
+    // instance reset for its map and difficulty ("" otherwise).
+    std::string const& ResetWarning() const { return _resetWarning; }
+
     // Snapshot for the live-status file (takes _obsMutex).
     DcTestRunLive::RunSnapshot Snapshot() const;
 
@@ -401,6 +405,8 @@ private:
     float _x = 0.f, _y = 0.f, _z = 0.f, _o = 0.f;
     uint32 _level = 0;
     bool _heroic = false;  // run at DUNGEON_DIFFICULTY_HEROIC
+    int64 _resetAtS = 0;   // the core's next instance reset at start (unix s), 0 = none
+    std::string _resetWarning;
 
     // Is the run's map a RAID map (drives raid grouping, raid difficulty,
     // bind hygiene and the budget check's difficulty read)? Derived once from

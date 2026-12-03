@@ -113,7 +113,8 @@ bool DcTestRunManager::Start(Player* gm, std::string const& dungeonToken,
     for (ObjectGuid const& g : job->BotGuids())
         _reservedGuids.insert(g);
 
-    std::string const started = "Test run started: " + job->StatusLine();
+    std::string const started = "Test run started: " + job->StatusLine() +
+                                (job->ResetWarning().empty() ? "" : "\n" + job->ResetWarning());
     {
         std::lock_guard<std::mutex> lock(_runsMutex);
         _runs.push_back(std::move(job));
@@ -166,7 +167,8 @@ bool DcTestRunManager::StartLab(Player* gm, std::string const& dungeonToken, uin
         *runIdOut = job->RunId();
     for (ObjectGuid const& g : job->BotGuids())
         _reservedGuids.insert(g);
-    std::string const started = "Lab party started: " + job->StatusLine();
+    std::string const started = "Lab party started: " + job->StatusLine() +
+                                (job->ResetWarning().empty() ? "" : "\n" + job->ResetWarning());
     {
         std::lock_guard<std::mutex> lock(_runsMutex);
         _runs.push_back(std::move(job));
@@ -277,7 +279,8 @@ bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
     for (ObjectGuid const& g : job->BotGuids())
         _reservedGuids.insert(g);
 
-    std::string const started = "Test run started: " + job->StatusLine();
+    std::string const started = "Test run started: " + job->StatusLine() +
+                                (job->ResetWarning().empty() ? "" : "\n" + job->ResetWarning());
     {
         std::lock_guard<std::mutex> lock(_runsMutex);
         _runs.push_back(std::move(job));

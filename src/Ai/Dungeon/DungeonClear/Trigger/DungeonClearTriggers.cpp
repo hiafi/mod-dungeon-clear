@@ -41,6 +41,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DcHazardRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcNoStopZone.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPullGather.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPlayerbotCompat.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRegroupDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRaidMuster.h"
@@ -147,6 +148,11 @@ namespace
     // Bounded and released once per attempt: see ShouldHoldBossRegroup.
     bool BossRegroupHolds(Player* bot, AiObjectContext* context, DungeonBossInfo const& next)
     {
+        // A boss whose engagement pulls the whole party gathers tighter and
+        // earlier, at its aggro edge, on the same latch. See DcPullGather.
+        if (DcPullGather::Find(bot->GetMapId(), next.entry))
+            return DcPullGather::Holds(bot, context, next);
+
         Creature* const boss = DcTargeting::GetLiveBoss(bot, context, next.entry);
         bool const bossInCombat = boss && boss->IsInCombat();
 
@@ -750,6 +756,13 @@ bool DungeonClearBlockingTrashTrigger::IsActive()
             bot, *next, DC_TRASH_CONE_RANGE, DC_TRASH_CONE_HALF_ANGLE, candidates);
 
     if (!trash)
+        return false;
+
+    // The scan nominates the next boss himself once his sphere is on the route,
+    // and the engage-trash walk-in would carry the tank across his aggro edge
+    // past every at-boss gate. For a pull-gather boss, hold here instead (Advance
+    // parks the tank) until the party is in. See DcPullGather.
+    if (trash->GetEntry() == next->entry && DcPullGather::Holds(bot, context, *next))
         return false;
 
     // Don't engage a pack on the FAR side of a closed door. Some doors aren't

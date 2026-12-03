@@ -4,6 +4,7 @@
  */
 
 #include "TestRun/DcTestRunJob.h"
+#include "TestRun/DcInstanceReset.h"
 
 #include <algorithm>
 #include <array>
@@ -297,6 +298,23 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _record.stallGraceS = _limits.stallGraceMs / 1000;
     _record.noProgressS = _limits.noProgressMs / 1000;
     _record.overallS = _limits.overallTimeoutMs / 1000;
+
+    // The core's next global reset for the difficulty this run will form at
+    // (SetupGroup: a raid at 10-man normal, a dungeon at heroic or normal).
+    // Normal 5-mans have no reset time (0). Read now so the start message can
+    // warn, and kept so a "left the dungeon" right after it reads as the reset.
+    _resetAtS = 0;
+    _resetWarning.clear();
+    if (_isRaidMap || _heroic)
+    {
+        Difficulty const difficulty = _isRaidMap ? RAID_DIFFICULTY_10MAN_NORMAL : DUNGEON_DIFFICULTY_HEROIC;
+        _resetAtS = static_cast<int64>(sInstanceSaveMgr->GetResetTimeFor(_mapId, difficulty));
+        _resetWarning = DcInstanceReset::StartWarning(static_cast<int64>(std::time(nullptr)),
+                                                      static_cast<int64>(_record.overallS), _resetAtS);
+        if (!_resetWarning.empty())
+            LOG_WARN("playerbots.dungeonclear", "TESTRUN {} {} map={} difficulty={} reset_at={}", _record.runId,
+                     _resetWarning, _mapId, static_cast<uint32>(difficulty), _resetAtS);
+    }
 }
 
 std::unique_ptr<DcTestRunJob> DcTestRunJob::Create(Player* gm, DcTestDungeonRegistry::Row const& row,
@@ -2372,6 +2390,15 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
                 reason = _disableReason;
             }
             failReason = "run disabled: " + DcTestRun::StripResumeHint(reason);
+            // The core's global reset repopped the party to the graveyard: not
+            // the run's fault, and not worth a diagnosis.
+            if (DcInstanceReset::IsLeftDungeonReason(reason) &&
+                DcInstanceReset::IsResetExit(static_cast<int64>(std::time(nullptr)), _resetAtS))
+            {
+                failReason = "instance reset (the core's reset at " + std::to_string(_resetAtS) +
+                             " sent the party to the graveyard)";
+                break;
+            }
             // The rez-recovery bailouts ("no one left alive can resurrect",
             // "couldn't get X resurrected in time") name the corpse but never
             // what put it there — and both fire after combat has ended, so the

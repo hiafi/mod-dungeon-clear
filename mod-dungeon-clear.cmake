@@ -154,6 +154,8 @@ if (BUILD_TESTING)
             "${MOD_PATH}/t/TestRelevanceLadder.cpp"
             "${MOD_PATH}/t/TestSettingsRegistry.cpp"
             "${MOD_PATH}/t/TestTestRunVerdict.cpp"
+            "${MOD_PATH}/t/TestInstanceReset.cpp"
+            "${MOD_PATH}/t/TestPullGather.cpp"
             "${MOD_PATH}/t/TestTestDungeonRegistry.cpp"
             "${MOD_PATH}/t/TestTestGearTiers.cpp"
             "${MOD_PATH}/t/TestTestRunRecord.cpp"

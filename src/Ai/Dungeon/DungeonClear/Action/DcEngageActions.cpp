@@ -61,6 +61,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBreadcrumb.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPathWorker.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPullGather.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullPlanner.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStrandedRecovery.h"
@@ -800,6 +801,18 @@ bool DungeonClearEngageTrashAction::Execute(Event /*event*/)
         if (!stickyGuid.IsEmpty())
             context->GetValue<ObjectGuid>(DcKey::EngageTrashTarget)->Set(ObjectGuid::Empty);
         return false;
+    }
+
+    // The action-side half of the blocking-trash trigger's pull-gather guard (the
+    // already-queued-basket race): the target is the next boss himself and the
+    // party is not in yet, so park at his aggro edge rather than walk in.
+    if (next->kind == DungeonAnchorKind::Boss && target->GetEntry() == next->entry &&
+        DcPullGather::Holds(bot, context, *next))
+    {
+        DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+        DcFaceIfNeeded(bot, target);
+        SetPhase(context, "gathering the party before " + next->name);
+        return true;
     }
 
     // Pin the chosen target so the next tick doesn't reconsider it.

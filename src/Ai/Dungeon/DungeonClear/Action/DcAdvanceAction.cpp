@@ -50,6 +50,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcDoorPolicy.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcMovement.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPathWorker.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPullGather.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSocialQuarantine.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTickMemo.h"
@@ -651,6 +652,23 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryEngageHold(Advance
         }
     }
     return Step::Continue;
+}
+
+// Pull gather (DcPullGather): a boss whose engagement pulls the whole party is
+// approached to just outside his aggro sphere and no further until every living
+// bot is in. Ahead of the engage-walk yield, so a walk-in already in flight on him
+// is stopped here too. Owns the tick while it holds, so nothing else glides the
+// tank in; bounded by the row's timeout and released by any fight.
+DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryPullGatherHold(AdvanceState const& st)
+{
+    if (!DcPullGather::Holds(bot, context, *st.next))
+        return Step::Continue;
+    DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+    if (st.liveBoss)
+        DcFaceIfNeeded(bot, st.liveBoss);
+    ClearStall(context);
+    SetPhase(context, "gathering the party before " + st.next->name);
+    return Step::ReturnTrue;
 }
 
 // Engage-trash walk-in yield. Engage-trash outranks Advance, but its trigger can
@@ -2307,6 +2325,8 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
     if (Step s = TryLootYield(st); s != Step::Continue)
         return s == Step::ReturnTrue;
     if (Step s = TryEngageHold(st); s != Step::Continue)
+        return s == Step::ReturnTrue;
+    if (Step s = TryPullGatherHold(st); s != Step::Continue)
         return s == Step::ReturnTrue;
     if (Step s = TryEngageWalkYield(st); s != Step::Continue)
         return s == Step::ReturnTrue;
