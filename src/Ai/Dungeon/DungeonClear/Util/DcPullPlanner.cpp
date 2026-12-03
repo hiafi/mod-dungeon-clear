@@ -1310,8 +1310,11 @@ std::optional<Position> DcPullPlanner::ComputeSafeCamp(PlayerbotAI* botAI, Unit*
 }
 std::optional<DcPullPlanner::RoomClearLane> DcPullPlanner::ComputeRoomClearLane(
     PlayerbotAI* botAI, Unit* target, Unit* boss, float bossRadius, float standDist,
-    float setback, float safeRadius, bool requireClean)
+    float setback, float safeRadius, bool requireClean, float bossHardRadius,
+    bool* refusedByBossFloor)
 {
+    if (refusedByBossFloor)
+        *refusedByBossFloor = false;
     if (!botAI || !target || !boss)
         return std::nullopt;
     Player* bot = botAI->GetBot();
@@ -1395,6 +1398,19 @@ std::optional<DcPullPlanner::RoomClearLane> DcPullPlanner::ComputeRoomClearLane(
         if (CampOverZoneLine(bot, *camp) || !IsNavReachable(bot, *camp) ||
             CampBlockedByDoor(bot, *camp) || CampInHazard(bot, live, *camp))
             continue;
+
+        // The last resort's hard floor (SM Library heroic): judged on the snapped
+        // spots, after every other check, so a lane dropped here is one the old
+        // last resort would have taken. It still counts against kMaxValidated.
+        if (!DungeonClearMath::StraightPullLaneClearsBoss(
+                boss->GetPositionX(), boss->GetPositionY(), bossHardRadius,
+                stand->GetPositionX(), stand->GetPositionY(), camp->GetPositionX(),
+                camp->GetPositionY()))
+        {
+            if (refusedByBossFloor)
+                *refusedByBossFloor = true;
+            continue;
+        }
 
         float const face = stand->GetAngle(target);
         stand->SetOrientation(face);

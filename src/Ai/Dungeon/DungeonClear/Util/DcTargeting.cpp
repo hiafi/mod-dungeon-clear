@@ -1489,6 +1489,42 @@ void DcTargeting::RefuseRoomLane(Player* bot, AiObjectContext* ctx, Unit* trash,
     pull.laneRefusedLive = static_cast<uint32>(live.size());
 }
 
+void DcTargeting::SkipRoomTrash(Player* bot, AiObjectContext* ctx, Unit* trash,
+                                float packRadius, uint32 bossEntry)
+{
+    if (!bot || !ctx || !trash)
+        return;
+
+    DcPullContext& pull = ctx->GetValue<DcPullContext&>(DcKey::PullContext)->Get();
+    if (pull.roomSkippedBoss != bossEntry)
+    {
+        pull.roomSkipped.clear();
+        pull.roomSkippedBoss = bossEntry;
+    }
+    auto skip = [&](Unit* u)
+    {
+        if (std::find(pull.roomSkipped.begin(), pull.roomSkipped.end(), u->GetGUID()) ==
+            pull.roomSkipped.end())
+            pull.roomSkipped.push_back(u->GetGUID());
+    };
+    skip(trash);
+    for (Unit* u : LiveRoomTrash(bot, ctx))
+        if (u->GetExactDist2d(trash) <= packRadius &&
+            std::fabs(u->GetPositionZ() - trash->GetPositionZ()) <= DC_Z_LEVEL_TOLERANCE)
+            skip(u);
+}
+
+bool DcTargeting::IsRoomTrashSkipped(AiObjectContext* ctx, ObjectGuid guid, uint32 bossEntry)
+{
+    if (!ctx)
+        return false;
+    DcPullContext const& pull = ctx->GetValue<DcPullContext&>(DcKey::PullContext)->Get();
+    if (pull.roomSkipped.empty() || pull.roomSkippedBoss != bossEntry)
+        return false;
+    return std::find(pull.roomSkipped.begin(), pull.roomSkipped.end(), guid) !=
+           pull.roomSkipped.end();
+}
+
 bool DcTargeting::HasUnrefusedRoomTrash(Player* bot, AiObjectContext* ctx, Unit* except)
 {
     if (!bot || !ctx)

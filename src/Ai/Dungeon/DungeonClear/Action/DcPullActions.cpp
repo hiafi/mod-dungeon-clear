@@ -493,6 +493,8 @@ namespace
         Ok,         // pull.laneStand / laneCamp hold the lane for `trash`
         None,       // no lane: close on the pack the old way
         Deferred,   // no CLEAN lane and a cleaner pack is left: refused, pull that
+        Skipped,    // last resort, and every lane it would take breaks the boss's
+                    // hard floor: the pack is left for this boss (roomSkipped)
     };
 
     // The room-clear straight-pull lane for `trash` (DcPullPlanner::
@@ -506,6 +508,16 @@ namespace
     // "worst margin -0.9yd" and woke a Steward and a second Guest formation on the
     // walk to its stand spot. When everything left is refused, the best lane is
     // taken whatever its margin — the old behaviour, as a last resort.
+    //
+    // Except for the boss's own reach. tr-20261203-072134-3 (SM Library heroic)
+    // took a last-resort lane whose stand spot was 7.8yd off Lector Hollis Grey
+    // ("keep 28", "worst margin -24.2yd") and woke him on the walk out. The last
+    // resort now keeps the tag spot and the drag outside his aggro reach plus
+    // DungeonClearMath::RoomLaneBossHardMarginYd (the walk out is the skirt's, so a
+    // lane on his far side is walked round him), and when the only lane it would
+    // have taken breaks that floor the pack and its formation are skipped for this
+    // boss (DcTargeting::SkipRoomTrash) instead of pulled. No lane at all keeps the
+    // old walk-in.
     DcRoomLane DcResolveRoomClearLane(PlayerbotAI* botAI, Player* bot, AiObjectContext* ctx,
                                       Unit* trash, float commitRange)
     {
@@ -532,10 +544,15 @@ namespace
         float const safeRadius = DcSettings::GetFloat(bot, "PullCampSafeRadius");
         float const standDist = std::max(commitRange - 1.5f, 8.0f);
         bool const lastResort = !DcTargeting::HasUnrefusedRoomTrash(bot, ctx, trash);
+        float const bossHard = lastResort
+            ? DcEngageGeometry::AggroReach(bot, boss, DungeonClearMath::RoomLaneBossHardMarginYd)
+            : 0.0f;
+        bool floorRefused = false;
         std::optional<DcPullPlanner::RoomClearLane> const lane =
             DcPullPlanner::ComputeRoomClearLane(botAI, trash, boss, bossRadius, standDist,
                                                 setback, safeRadius,
-                                                /*requireClean*/ !lastResort);
+                                                /*requireClean*/ !lastResort, bossHard,
+                                                &floorRefused);
         if (!lane && !lastResort)
         {
             DcTargeting::RefuseRoomLane(bot, ctx, trash, DC_ROOM_LANE_PACK_RADIUS);
@@ -551,6 +568,23 @@ namespace
                          pull.laneRefused.size());
             return DcRoomLane::Deferred;
         }
+        if (!lane && DungeonClearMath::RoomLaneLastResortVerdict(false, floorRefused) ==
+                         DungeonClearMath::RoomLaneLastResort::SkipPack)
+        {
+            DcTargeting::SkipRoomTrash(bot, ctx, trash, DC_ROOM_LANE_PACK_RADIUS, boss->GetEntry());
+            pull.laneTarget = ObjectGuid::Empty;
+            pull.ClearDynamicVerdict();
+            ctx->GetValue<ObjectGuid>(DcKey::PullTarget)->Reset();
+            DC_PULL_INFO("[DC:{}] room-clear lane: last resort for {} ({:.1f}yd off {}) "
+                         "-> every lane comes within {:.1f}yd of {} (aggro reach + "
+                         "{:.0f}) -> skipped with its formation for this boss ({} "
+                         "skipped)",
+                         bot->GetName(), trash->GetGUID().ToString(),
+                         trash->GetExactDist2d(boss), boss->GetName(), bossHard,
+                         boss->GetName(), DungeonClearMath::RoomLaneBossHardMarginYd,
+                         pull.roomSkipped.size());
+            return DcRoomLane::Skipped;
+        }
         if (!lane)
         {
             DC_PULL_INFO("[DC:{}] room-clear lane: no straight lane to {} ({:.1f}yd off "
@@ -565,7 +599,7 @@ namespace
         DC_PULL_INFO("[DC:{}] room-clear lane: {} ({:.1f}yd off {}) -> stand "
                      "({:.1f},{:.1f},{:.1f}) {:.1f}yd from it, camp ({:.1f},{:.1f},{:.1f}) "
                      "drag {:.1f}yd; stand {:.1f}yd / camp {:.1f}yd off {} (keep {:.0f}), "
-                     "worst margin {:.1f}yd",
+                     "worst margin {:.1f}yd{}",
                      bot->GetName(), trash->GetGUID().ToString(),
                      trash->GetExactDist2d(boss), boss->GetName(),
                      lane->stand.GetPositionX(), lane->stand.GetPositionY(),
@@ -573,7 +607,10 @@ namespace
                      lane->camp.GetPositionX(), lane->camp.GetPositionY(),
                      lane->camp.GetPositionZ(), lane->stand.GetExactDist2d(&lane->camp),
                      lane->stand.GetExactDist2d(boss), lane->camp.GetExactDist2d(boss),
-                     boss->GetName(), bossRadius, lane->margin);
+                     boss->GetName(), bossRadius, lane->margin,
+                     lastResort ? Acore::StringFormat(" (last resort, boss floor {:.1f}yd)",
+                                                      bossHard)
+                                : std::string());
         return DcRoomLane::Ok;
     }
 
@@ -867,7 +904,7 @@ bool DungeonClearPullAction::Execute(Event /*event*/)
                     : DcRoomLane::None;
             // Refused this tick: stand still and let the next tick's pull target (the
             // cache was reset) name the cleaner pack.
-            if (laneState == DcRoomLane::Deferred)
+            if (laneState == DcRoomLane::Deferred || laneState == DcRoomLane::Skipped)
             {
                 DcMovement::StopBot(bot, DcMovement::Stop::Hold);
                 return true;
@@ -2529,6 +2566,53 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
     if (phase == DcPullPhase::Advancing || phase == DcPullPhase::Forming ||
         phase == DcPullPhase::Idle)
     {
+        // A ROSTER BOSS took the tank instead: fight him where he stands. The drag
+        // below is a trash answer — it hauls the aggressor to a camp, and a boss
+        // dragged off his spot leaves the room his fight was planned in. Live (SM
+        // Library heroic, tr-20261203-072134-3): Lector Hollis Grey woke on the
+        // room clear's walk, the scouting branch stamped a fresh camp and dragged
+        // him 38.3yd off his pocket, and the five trash still up at the hall's east
+        // end joined 40s in. A planned boss pull (a pull-back row, or the pull's own
+        // target is the boss) keeps its drag (DungeonClearMath::
+        // BossAggroFightsInPlace).
+        Unit* rosterBoss = nullptr;
+        for (Unit* a : bot->getAttackers())
+            if (a && a->IsAlive() && a->IsCreature() &&
+                DcTargeting::IsDungeonBossEntry(context, a->GetEntry()))
+            {
+                rosterBoss = a;
+                break;
+            }
+        bool const plannedBossPull =
+            pull.bossPullback || (rosterBoss && pull.pullTarget == rosterBoss->GetGUID());
+        if (DungeonClearMath::BossAggroFightsInPlace(rosterBoss != nullptr, plannedBossPull))
+        {
+            DcMovement::StopBot(bot, DcMovement::Stop::HardPin);
+            DcMovement::ClearMovementWait(bot);
+            // The camp is where the fight is: any camp leash or hold anchors here,
+            // not at the stale camp the party still stands at.
+            pull.PublishCamp(Position(bot->GetPositionX(), bot->GetPositionY(),
+                                      bot->GetPositionZ()),
+                             now);
+            pull.pullTarget = ObjectGuid::Empty;
+            DcSetPullPhase(context, DcPullPhase::Engage);
+            bot->SetSelection(rosterBoss->GetGUID());
+            if (!bot->HasInArc(CAST_ANGLE_IN_FRONT, rosterBoss))
+                ServerFacade::instance().SetFacingTo(bot, rosterBoss);
+            context->GetValue<Unit*>(DcKey::Stock::CurrentTarget)->Set(rosterBoss);
+            bot->Attack(rosterBoss, botAI->IsMelee(bot));
+            botAI->ChangeEngine(BOT_STATE_COMBAT);
+            DC_PULL_INFO("[DC:{}] advanced-pull: boss {} (entry {}) took the tank while "
+                         "{} at {:.1f}yd ({:.1f}yd from his spawn) -> fighting him in "
+                         "place, no drag, releasing the party",
+                         bot->GetName(), rosterBoss->GetName(), rosterBoss->GetEntry(),
+                         phase == DcPullPhase::Forming ? "forming"
+                             : phase == DcPullPhase::Idle ? "scouting" : "tagging",
+                         bot->GetExactDist(rosterBoss),
+                         rosterBoss->ToCreature()->GetHomePosition().GetExactDist(rosterBoss));
+            return false;
+        }
+
         // Unplanned aggro while scouting (Idle): stamp a FRESH safe camp just
         // behind the tank (away from the aggressor) and drag the pack THERE. The
         // party then converges on the NEW camp via hold-at-camp — we deliberately

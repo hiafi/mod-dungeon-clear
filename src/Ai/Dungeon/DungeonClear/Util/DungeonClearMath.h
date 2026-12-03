@@ -1718,6 +1718,61 @@ namespace DungeonClearMath
         return out;
     }
 
+    // --- Room-clear last resort: the boss's hard floor --------------------------
+    //
+    // SM Library heroic (tr-20261203-072134-3): with every pack left refused, the
+    // last resort took the best lane "whatever its margin" and stood the tank 7.8yd
+    // off Lector Hollis Grey (keep 28, worst margin -24.2yd); he woke at 9.2yd on
+    // the walk out, the camp dragged him 38yd off his pocket and five trash left
+    // standing joined the fight. The last resort may still take a lane that cuts
+    // another pack's clearance or the room sphere, but never one whose tag spot or
+    // straight drag comes within the boss's own aggro reach plus this margin. The
+    // walk out to the stand spot is not judged on the straight line: it is the
+    // skirt's (MoveToStandSkirtingRoomAggro orbits the room sphere), so a lane on
+    // the far side of the boss stays open by walking round him.
+    inline constexpr float RoomLaneBossHardMarginYd = 5.0f;
+
+    // Does the lane (its tag spot and its straight drag to the camp) keep at least
+    // `hardRadius` from (bx, by)? hardRadius <= 0: no floor.
+    inline bool StraightPullLaneClearsBoss(float bx, float by, float hardRadius,
+                                           float standX, float standY,
+                                           float campX, float campY)
+    {
+        if (hardRadius <= 0.0f)
+            return true;
+        return PointSegmentDist2d(bx, by, standX, standY, campX, campY) >= hardRadius;
+    }
+
+    // What the room clear does with a pack on its last resort.
+    enum class RoomLaneLastResort
+    {
+        Take,           // a lane clears the boss's hard floor: pull on it
+        SkipPack,       // the only lanes that would have been taken break the floor:
+                        // leave the pack (and its formation) for this boss
+        CloseOldWay,    // no lane at all, floor or not: the old walk-in (unchanged)
+    };
+
+    // `refusedByFloor`: a lane that passed every other check (snap, reach, sight,
+    // camp) was dropped only for the boss's floor — the lane the old last resort
+    // would have taken. Without one the outcome is the old one.
+    inline RoomLaneLastResort RoomLaneLastResortVerdict(bool laneFound, bool refusedByFloor)
+    {
+        if (laneFound)
+            return RoomLaneLastResort::Take;
+        return refusedByFloor ? RoomLaneLastResort::SkipPack : RoomLaneLastResort::CloseOldWay;
+    }
+
+    // An unplanned aggro while the tank scouts or forms / tags an advanced pull is
+    // dragged back to a camp: fine for trash, wrong for a boss. A roster boss that
+    // takes the tank that way is fought where he stands (SM Library heroic, the same
+    // run: Hollis was dragged 38yd off his pocket into the hall's last trash). A
+    // planned pull of the boss (a pull-back row, or the pull's own target is the
+    // boss) keeps its drag.
+    inline bool BossAggroFightsInPlace(bool attackerIsRosterBoss, bool plannedBossPull)
+    {
+        return attackerIsRosterBoss && !plannedBossPull;
+    }
+
     // Which room-trash unit a room clear pulls next: the nearest one whose lane has
     // not been refused, else — everything left is refused — the nearest of all, so
     // the clear can never stall on its own refusals. -1 when there is nothing.

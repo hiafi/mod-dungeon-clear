@@ -3408,6 +3408,110 @@ TEST(DungeonClearStraightPullTest, AKeepAwayTheTankStandsInDoesNotSinkEveryWalk)
     EXPECT_LT(std::cos(lanes.front().bearing), -0.7f);  // pulled west, away from it
 }
 
+// --- Room-clear last resort: the boss's hard floor --------------------------
+//
+// SM Library heroic, tr-20261203-072134-3: the last resort took the lane to
+// Chaplain Low 53 with its stand spot 7.8yd off Lector Hollis Grey (pocket
+// (254.8,-389.2), "keep 28"); he woke on the walk out.
+namespace
+{
+    constexpr float kHollisX = 254.8f, kHollisY = -389.2f;
+    // The east-end pack (Chaplain Low 53, 15.8yd off him) and the tank's spot north
+    // of him; standDist 23.5 and the 35yd setback are the logged lane's.
+    constexpr float kChaplainX = 253.8f, kChaplainY = -405.0f;
+    constexpr float kHollisTankX = 264.8f, kHollisTankY = -346.0f;
+    // His floor at the logged sphere: keep 28 = AggroReach + RoomAggroPathPadding 3,
+    // so AggroReach 25 and the floor 25 + RoomLaneBossHardMarginYd.
+    constexpr float kHollisFloor = 25.0f + DungeonClearMath::RoomLaneBossHardMarginYd;
+}
+
+TEST(DungeonClearStraightPullTest, LastResortNeverStandsInsideTheBossFloor)
+{
+    using DungeonClearMath::StraightPullLaneClearsBoss;
+    // The lane the run took: stand (253.8,-381.5), camp (253.8,-346.5).
+    EXPECT_NEAR(DungeonClearMath::PointSegmentDist2d(kHollisX, kHollisY, 253.8f, -381.5f,
+                                                     253.8f, -346.5f),
+                7.8f, 0.1f);
+    EXPECT_FALSE(StraightPullLaneClearsBoss(kHollisX, kHollisY, kHollisFloor, 253.8f, -381.5f,
+                                            253.8f, -346.5f));
+    // Even at the smallest reach a boss has (5yd aggro, reaches, margin: ~15yd).
+    EXPECT_FALSE(StraightPullLaneClearsBoss(kHollisX, kHollisY, 15.0f, 253.8f, -381.5f,
+                                            253.8f, -346.5f));
+    // A lane down the hall's north lane (x 276-279), 21-24yd off him, clears a 15yd
+    // floor; the drag counts as well as the tag spot.
+    EXPECT_TRUE(StraightPullLaneClearsBoss(kHollisX, kHollisY, 15.0f, 277.0f, -400.0f,
+                                           277.0f, -365.0f));
+    EXPECT_FALSE(StraightPullLaneClearsBoss(kHollisX, kHollisY, 15.0f, 277.0f, -400.0f,
+                                            250.0f, -380.0f));
+    // No floor (every clean lane, every non-last-resort call): anything passes.
+    EXPECT_TRUE(StraightPullLaneClearsBoss(kHollisX, kHollisY, 0.0f, 253.8f, -381.5f,
+                                           253.8f, -346.5f));
+}
+
+TEST(DungeonClearStraightPullTest, HollisChaplainLanesThatBreakTheFloorAreExactlyTheNearOnes)
+{
+    std::vector<DungeonClearMath::LaneKeepAway> const keep = {{kHollisX, kHollisY, 28.0f}};
+    auto const lanes = DungeonClearMath::RankStraightPullLanes(
+        kChaplainX, kChaplainY, kHollisTankX, kHollisTankY, 23.5f, 35.0f, 17.5f, keep, false,
+        0, 0, 0, 0);
+    ASSERT_EQ(lanes.size(), 24u);
+    bool sawLogged = false;
+    for (auto const& l : lanes)
+    {
+        float const clear = DungeonClearMath::PointSegmentDist2d(kHollisX, kHollisY, l.standX,
+                                                                 l.standY, l.campX, l.campY);
+        EXPECT_EQ(DungeonClearMath::StraightPullLaneClearsBoss(kHollisX, kHollisY, kHollisFloor,
+                                                               l.standX, l.standY, l.campX,
+                                                               l.campY),
+                  clear >= kHollisFloor);
+        if (std::fabs(l.standX - 253.8f) < 0.2f && std::fabs(l.standY + 381.5f) < 0.2f)
+        {
+            sawLogged = true;   // bearing 90: north, straight past him
+            EXPECT_FALSE(DungeonClearMath::StraightPullLaneClearsBoss(
+                kHollisX, kHollisY, kHollisFloor, l.standX, l.standY, l.campX, l.campY));
+        }
+    }
+    EXPECT_TRUE(sawLogged);
+}
+
+TEST(DungeonClearStraightPullTest, TheFloorLeavesACleanLaneAlone)
+{
+    // Moroes' best (clean) lane stands 40yd+ off him: a floor at his sphere plus two
+    // (keep 32 = AggroReach + 3, floor AggroReach + 5) never touches it, so a room
+    // whose lanes were fine before keeps them.
+    auto const lanes = MoroesLanes();
+    ASSERT_FALSE(lanes.empty());
+    auto const& best = lanes.front();
+    EXPECT_GE(best.margin, 0.0f);
+    EXPECT_TRUE(DungeonClearMath::StraightPullLaneClearsBoss(
+        kMoroesX, kMoroesY, 32.0f - 3.0f + DungeonClearMath::RoomLaneBossHardMarginYd,
+        best.standX, best.standY, best.campX, best.campY));
+}
+
+TEST(DungeonClearStraightPullTest, LastResortVerdict)
+{
+    using DungeonClearMath::RoomLaneLastResort;
+    using DungeonClearMath::RoomLaneLastResortVerdict;
+    EXPECT_EQ(RoomLaneLastResortVerdict(true, false), RoomLaneLastResort::Take);
+    EXPECT_EQ(RoomLaneLastResortVerdict(true, true), RoomLaneLastResort::Take);
+    // The lane the old last resort would have taken breaks the floor: skip the pack.
+    EXPECT_EQ(RoomLaneLastResortVerdict(false, true), RoomLaneLastResort::SkipPack);
+    // No lane at all, floor or not: the old walk-in, unchanged for every other room.
+    EXPECT_EQ(RoomLaneLastResortVerdict(false, false), RoomLaneLastResort::CloseOldWay);
+}
+
+TEST(DungeonClearPullTest, ARosterBossTakingTheTankIsFoughtInPlace)
+{
+    using DungeonClearMath::BossAggroFightsInPlace;
+    // Hollis woke on the room clear's walk and was dragged 38.3yd off his pocket.
+    EXPECT_TRUE(BossAggroFightsInPlace(/*attackerIsRosterBoss*/ true, /*planned*/ false));
+    // A pull-back row (or a pull aimed at the boss) keeps its drag.
+    EXPECT_FALSE(BossAggroFightsInPlace(true, true));
+    // Trash keeps the camp drag.
+    EXPECT_FALSE(BossAggroFightsInPlace(false, false));
+    EXPECT_FALSE(BossAggroFightsInPlace(false, true));
+}
+
 TEST(DungeonClearRoomTrashTest, NearestUnrefusedPackGoesFirst)
 {
     std::vector<float> const dist = {10.0f, 20.0f, 30.0f};

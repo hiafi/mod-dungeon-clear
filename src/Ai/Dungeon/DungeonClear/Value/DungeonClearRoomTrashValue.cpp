@@ -150,7 +150,7 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
     // gate) names the exact filter that dropped the last candidates.
     uint32 nCand = 0, exDead = 0, exHostile = 0, exTarget = 0, exBossEntry = 0,
            exRoomPartner = 0, exSphere = 0, exReach = 0, exDoor = 0, exFar = 0,
-           exBand = 0;
+           exBand = 0, exSkipped = 0;
 
     // Diagnostic histograms: every live candidate within the room radius, bucketed
     // by entry and hostility, so a live "kept=0" names EXACTLY which entries sit
@@ -171,6 +171,13 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
         }
         if (u->GetGUID() == liveBoss->GetGUID())
             continue;
+        // Left standing by the room clear's last resort: no lane to it kept clear
+        // of the boss (DcPullContext::roomSkipped). It comes with him, if at all.
+        if (DcTargeting::IsRoomTrashSkipped(context, guid, room->bossEntry))
+        {
+            ++exSkipped;
+            continue;
+        }
 
         // Diagnostic bucketing (in-radius only) — independent of the exclusion
         // flow below so it captures units dropped early (e.g. the non-hostile
@@ -329,12 +336,12 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
         LOG_INFO("playerbots.dungeonclear",
                  "[DC:{}] room-trash {}: kept={} of cand={} (boss {} r={:.1f} "
                  "sphere={:.1f} atBoss={}) excl: far={} band={} sphere={} door={} "
-                 "reach={} partner={} bossEntry={} dead={} hostile={} target={} | "
-                 "near[H]: {} | near[N]: {}",
+                 "reach={} partner={} bossEntry={} dead={} hostile={} target={} "
+                 "skipped={} | near[H]: {} | near[N]: {}",
                  bot->GetName(), next->name, out.size(), nCand, room->bossEntry,
                  room->radius, bossSafe, atBossNow ? 1 : 0, exFar, exBand, exSphere,
                  exDoor, exReach, exRoomPartner, exBossEntry, exDead, exHostile,
-                 exTarget, histStr(diagHostileNear), histStr(diagNeutralNear));
+                 exTarget, exSkipped, histStr(diagHostileNear), histStr(diagNeutralNear));
     }
 
     // No-progress give-up valve: if the remaining count hasn't DROPPED within

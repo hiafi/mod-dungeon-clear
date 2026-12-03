@@ -344,6 +344,14 @@ struct DcPullContext
     std::vector<ObjectGuid> laneRefused;
     uint32      laneRefusedLive = 0;             // live room trash when the list
                                                  // was last written
+    // Room trash the last resort left standing for this boss (SM Library heroic,
+    // tr-20261203-072134-3): every lane it would have taken put the tag spot or
+    // the drag within the boss's own aggro reach plus DungeonClearMath::
+    // RoomLaneBossHardMarginYd. Out of the room-trash set (DungeonClearRoomTrash
+    // Value) while `roomSkippedBoss` is the boss being cleared; it comes with him
+    // or not at all, which beats walking into him for it.
+    std::vector<ObjectGuid> roomSkipped;
+    uint32      roomSkippedBoss = 0;
 
     // --- CC-assist gate ---------------------------------------------------
     uint32      ccSince    = 0;                  // getMSTime() the tank's CURRENT
