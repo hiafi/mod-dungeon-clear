@@ -1380,6 +1380,19 @@ std::optional<DcPullPlanner::RoomClearLane> DcPullPlanner::ComputeRoomClearLane(
         // can sit behind an unclean one that is merely closer.
         if (requireClean && lane.margin < 0.0f)
             continue;
+        // The last resort's floor on the unsnapped lane first (R4-m1): pure math, so
+        // a lane plainly inside it never spends a validation. A snap shifts a spot by
+        // at most kMaxSnapShift, so only lanes that miss by more than that are
+        // dropped here; the rest are re-judged on their snapped spots below.
+        if (!DungeonClearMath::StraightPullLaneClearsBoss(
+                boss->GetPositionX(), boss->GetPositionY(),
+                bossHardRadius > 0.0f ? bossHardRadius - kMaxSnapShift : 0.0f,
+                lane.standX, lane.standY, lane.campX, lane.campY))
+        {
+            if (refusedByBossFloor)
+                *refusedByBossFloor = true;
+            continue;
+        }
         if (tried++ >= kMaxValidated)
             break;
         std::optional<Position> stand = snapOnFloor(lane.standX, lane.standY);

@@ -3474,6 +3474,23 @@ TEST(DungeonClearStraightPullTest, HollisChaplainLanesThatBreakTheFloorAreExactl
     EXPECT_TRUE(sawLogged);
 }
 
+TEST(DungeonClearStraightPullTest, ThePreCheckDropsOnlyLanesNoSnapCouldSave)
+{
+    // R4-m1: ComputeRoomClearLane judges the unsnapped lane against the floor less
+    // kMaxSnapShift (3yd) before spending a validation, and the snapped spots
+    // against the full floor after. The logged 7.8yd lane never costs a path build;
+    // a lane 1yd inside the floor still gets validated (a snap could move it out).
+    using DungeonClearMath::StraightPullLaneClearsBoss;
+    float const pre = kHollisFloor - 3.0f;
+    EXPECT_FALSE(StraightPullLaneClearsBoss(kHollisX, kHollisY, pre, 253.8f, -381.5f,
+                                            253.8f, -346.5f));
+    float const y = kHollisY - (kHollisFloor - 1.0f);  // stand 29yd due south, drag south
+    EXPECT_TRUE(StraightPullLaneClearsBoss(kHollisX, kHollisY, pre, kHollisX, y, kHollisX,
+                                           y - 30.0f));
+    EXPECT_FALSE(StraightPullLaneClearsBoss(kHollisX, kHollisY, kHollisFloor, kHollisX, y,
+                                            kHollisX, y - 30.0f));
+}
+
 TEST(DungeonClearStraightPullTest, TheFloorLeavesACleanLaneAlone)
 {
     // Moroes' best (clean) lane stands 40yd+ off him: a floor at his sphere plus two
@@ -3504,12 +3521,25 @@ TEST(DungeonClearPullTest, ARosterBossTakingTheTankIsFoughtInPlace)
 {
     using DungeonClearMath::BossAggroFightsInPlace;
     // Hollis woke on the room clear's walk and was dragged 38.3yd off his pocket.
-    EXPECT_TRUE(BossAggroFightsInPlace(/*attackerIsRosterBoss*/ true, /*planned*/ false));
-    // A pull-back row (or a pull aimed at the boss) keeps its drag.
-    EXPECT_FALSE(BossAggroFightsInPlace(true, true));
+    EXPECT_TRUE(BossAggroFightsInPlace(/*attackerIsRosterBoss*/ true, /*planned*/ false,
+                                       /*hasPullbackRow*/ false));
+    // A pull-back in flight (or a pull aimed at the boss) keeps its drag.
+    EXPECT_FALSE(BossAggroFightsInPlace(true, true, false));
     // Trash keeps the camp drag.
-    EXPECT_FALSE(BossAggroFightsInPlace(false, false));
-    EXPECT_FALSE(BossAggroFightsInPlace(false, true));
+    EXPECT_FALSE(BossAggroFightsInPlace(false, false, false));
+    EXPECT_FALSE(BossAggroFightsInPlace(false, true, false));
+}
+
+TEST(DungeonClearPullTest, APullbackBossIsNeverFoughtInPlace)
+{
+    // R4-M1: The Beast (UBRS 229/10430) evades past y -505 and Plugger Spazzring
+    // (BRD 230/9499) must never be fought in his bar. A BossPullbackRegistry row
+    // keeps the drag (to the row's anchor) even when he takes the tank before his
+    // planned pull, with no pull-back in flight yet.
+    using DungeonClearMath::BossAggroFightsInPlace;
+    EXPECT_FALSE(BossAggroFightsInPlace(/*attackerIsRosterBoss*/ true, /*planned*/ false,
+                                        /*hasPullbackRow*/ true));
+    EXPECT_FALSE(BossAggroFightsInPlace(true, true, true));
 }
 
 TEST(DungeonClearRoomTrashTest, NearestUnrefusedPackGoesFirst)

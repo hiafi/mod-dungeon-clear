@@ -336,6 +336,19 @@ namespace DcTestRunRecord
         return killer + " (" + summoner + ")";
     }
 
+    // R4-m4: a killing blow noted at `noteMs` belongs to the death TrackDeaths files
+    // at `seenMs` (both getMSTime) only when it is no older than `windowMs`. A note
+    // the member outlived (a self-res or a quick battle res between two monitor
+    // samples) must not label that member's next death.
+    inline constexpr std::uint32_t KillerNoteWindowMs = 3000;   // three monitor steps
+
+    inline bool KillerNoteFits(std::uint32_t noteMs, std::uint32_t seenMs,
+                               std::uint32_t windowMs = KillerNoteWindowMs)
+    {
+        // Unsigned difference: correct across the getMSTime wrap.
+        return std::uint32_t(seenMs - noteMs) <= windowMs;
+    }
+
     std::string EscapeJson(std::string_view s);
     // Strict JSON number grammar check (a numeric extra is emitted bare only
     // when this holds).

@@ -1752,9 +1752,11 @@ namespace DungeonClearMath
         CloseOldWay,    // no lane at all, floor or not: the old walk-in (unchanged)
     };
 
-    // `refusedByFloor`: a lane that passed every other check (snap, reach, sight,
-    // camp) was dropped only for the boss's floor — the lane the old last resort
-    // would have taken. Without one the outcome is the old one.
+    // `refusedByFloor`: a lane was dropped for the boss's floor, either by the pure
+    // pre-check on the unsnapped lane (before any validation is spent, R4-m1) or
+    // after passing every other check (snap, reach, sight, camp) on its snapped
+    // spots — a lane the old last resort would have tried. Without one the outcome
+    // is the old one.
     inline RoomLaneLastResort RoomLaneLastResortVerdict(bool laneFound, bool refusedByFloor)
     {
         if (laneFound)
@@ -1766,11 +1768,14 @@ namespace DungeonClearMath
     // dragged back to a camp: fine for trash, wrong for a boss. A roster boss that
     // takes the tank that way is fought where he stands (SM Library heroic, the same
     // run: Hollis was dragged 38yd off his pocket into the hall's last trash). A
-    // planned pull of the boss (a pull-back row, or the pull's own target is the
-    // boss) keeps its drag.
-    inline bool BossAggroFightsInPlace(bool attackerIsRosterBoss, bool plannedBossPull)
+    // planned pull of the boss (a pull-back in flight, or the pull's own target is
+    // the boss) keeps its drag, and so does any attacker with a BossPullbackRegistry
+    // row (R4-M1): his own spot is where he must not be fought (The Beast evades past
+    // y -505; Plugger Spazzring's bar kills the party), so he goes to his anchor.
+    inline bool BossAggroFightsInPlace(bool attackerIsRosterBoss, bool plannedBossPull,
+                                       bool hasPullbackRow)
     {
-        return attackerIsRosterBoss && !plannedBossPull;
+        return attackerIsRosterBoss && !plannedBossPull && !hasPullbackRow;
     }
 
     // Which room-trash unit a room clear pulls next: the nearest one whose lane has

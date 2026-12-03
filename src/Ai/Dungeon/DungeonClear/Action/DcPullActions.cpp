@@ -2572,20 +2572,50 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
         // Library heroic, tr-20261203-072134-3): Lector Hollis Grey woke on the
         // room clear's walk, the scouting branch stamped a fresh camp and dragged
         // him 38.3yd off his pocket, and the five trash still up at the hall's east
-        // end joined 40s in. A planned boss pull (a pull-back row, or the pull's own
-        // target is the boss) keeps its drag (DungeonClearMath::
-        // BossAggroFightsInPlace).
+        // end joined 40s in. A planned boss pull (a pull-back in flight, or the
+        // pull's own target is the boss) keeps its drag, and so does any boss with a
+        // BossPullbackRegistry row: his row exists because his own spot is the one
+        // place he must not be fought (The Beast evades past y -505, Plugger
+        // Spazzring's bar kills the party). DungeonClearMath::BossAggroFightsInPlace.
         Unit* rosterBoss = nullptr;
+        Unit* pullbackBoss = nullptr;
+        BossPullback const* pullbackRow = nullptr;
         for (Unit* a : bot->getAttackers())
-            if (a && a->IsAlive() && a->IsCreature() &&
-                DcTargeting::IsDungeonBossEntry(context, a->GetEntry()))
-            {
+        {
+            if (!a || !a->IsAlive() || !a->IsCreature())
+                continue;
+            if (!pullbackRow)
+                if (BossPullback const* pb = BossPullbackRegistry::Find(bot->GetMapId(), a->GetEntry()))
+                {
+                    pullbackRow = pb;
+                    pullbackBoss = a;
+                }
+            if (!rosterBoss && DcTargeting::IsDungeonBossEntry(context, a->GetEntry()))
                 rosterBoss = a;
-                break;
-            }
+        }
         bool const plannedBossPull =
             pull.bossPullback || (rosterBoss && pull.pullTarget == rosterBoss->GetGUID());
-        if (DungeonClearMath::BossAggroFightsInPlace(rosterBoss != nullptr, plannedBossPull))
+        // R4-M1: a pull-back boss that takes the tank before his planned pull is
+        // dragged to his row's anchor, as the planned pull-back would (the release
+        // then waits for him there, DC_PULLBACK_RELEASE_RANGE), never fought in place.
+        bool const pullbackAnchored = pullbackRow && !pull.bossPullback;
+        if (pullbackAnchored)
+        {
+            pull.PublishCamp(Position(pullbackRow->campX, pullbackRow->campY, pullbackRow->campZ),
+                             now);
+            pull.bossPullback = true;
+            pull.losPull = false;
+            pull.pullTarget = pullbackBoss->GetGUID();
+            DC_PULL_INFO("[DC:{}] advanced-pull: pull-back boss {} (entry {}) took the tank "
+                         "while {} -> dragging him to his anchor ({:.1f},{:.1f},{:.1f}), "
+                         "never fighting him in place",
+                         bot->GetName(), pullbackBoss->GetName(), pullbackBoss->GetEntry(),
+                         phase == DcPullPhase::Forming ? "forming"
+                             : phase == DcPullPhase::Idle ? "scouting" : "tagging",
+                         pullbackRow->campX, pullbackRow->campY, pullbackRow->campZ);
+        }
+        if (DungeonClearMath::BossAggroFightsInPlace(rosterBoss != nullptr, plannedBossPull,
+                                                     pullbackRow != nullptr))
         {
             DcMovement::StopBot(bot, DcMovement::Stop::HardPin);
             DcMovement::ClearMovementWait(bot);
@@ -2620,7 +2650,7 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
         // sits at. The fight happens on safe ground near where the aggro started
         // and the party comes up to it, even though it isn't there yet.
         // Forming/Advancing already carry the freshly-committed pull camp.
-        if (phase == DcPullPhase::Idle)
+        if (phase == DcPullPhase::Idle && !pullbackAnchored)
         {
             Unit* aggressor = bot->GetVictim();
             for (Unit* a : bot->getAttackers())

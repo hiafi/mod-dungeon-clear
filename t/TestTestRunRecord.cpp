@@ -178,6 +178,21 @@ TEST(DcTestRunRecordTest, DeathCarriesTheKillingBlowApartFromTheEngagement)
               std::string::npos);
 }
 
+TEST(DcTestRunRecordTest, AKillerNoteOnlyLabelsTheDeathItCameFrom)
+{
+    using DcTestRunRecord::KillerNoteFits;
+    using DcTestRunRecord::KillerNoteWindowMs;
+    // The blow and the sample that sees the corpse: within a monitor step or two.
+    EXPECT_TRUE(KillerNoteFits(100000, 100000));
+    EXPECT_TRUE(KillerNoteFits(100000, 100000 + KillerNoteWindowMs));
+    // R4-m4: died, self-ressed before the sample, died again later to a fall: the
+    // old note is stale and must not name the second death's killer.
+    EXPECT_FALSE(KillerNoteFits(100000, 100000 + KillerNoteWindowMs + 1));
+    EXPECT_FALSE(KillerNoteFits(100000, 160000));
+    // Across the getMSTime wrap.
+    EXPECT_TRUE(KillerNoteFits(0xFFFFFF00u, 0x00000400u));
+}
+
 TEST(DcTestRunRecordTest, KillerLabelNamesTheSummonerOnlyWhenItDiffers)
 {
     using DcTestRunRecord::KillerLabel;

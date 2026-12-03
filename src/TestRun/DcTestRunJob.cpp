@@ -1802,8 +1802,13 @@ void DcTestRunJob::TrackDeaths(Player* tank)
             std::lock_guard<std::mutex> lock(_obsMutex);
             if (auto const k = _killers.find(member->GetGUID()); k != _killers.end())
             {
-                death.killer = k->second.first;
-                death.killerEntry = k->second.second;
+                // Only a blow from this death (R4-m4): an older note was a death
+                // the member came back from before the sample saw it.
+                if (DcTestRunRecord::KillerNoteFits(k->second.atMs, getMSTime()))
+                {
+                    death.killer = k->second.killer;
+                    death.killerEntry = k->second.entry;
+                }
                 _killers.erase(k);
             }
         }
@@ -2773,7 +2778,7 @@ void DcTestRunJob::OnKilledByCreature(ObjectGuid victim, std::string killer,
     LOG_INFO("playerbots.dungeonclear", "TESTRUN {} death: {} killed by {} ({})", _record.runId,
              victim.ToString(), killer, killerEntry);
     std::lock_guard<std::mutex> lock(_obsMutex);
-    _killers[victim] = {std::move(killer), killerEntry};
+    _killers[victim] = KillerNote{std::move(killer), killerEntry, getMSTime()};
 }
 
 void DcTestRunJob::OnLoot(DcTestRunRecord::LootEntry entry)

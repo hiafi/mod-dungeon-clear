@@ -539,7 +539,14 @@ private:
     std::unordered_map<ObjectGuid, bool> _aliveLast;
     // The killing blow per member, from OnKilledByCreature, waiting for TrackDeaths
     // to file the death (guarded by _obsMutex: the hook runs on the map thread).
-    std::unordered_map<ObjectGuid, std::pair<std::string, std::uint32_t>> _killers;
+    // Each note carries the getMSTime of the blow (DcTestRunRecord::KillerNoteFits).
+    struct KillerNote
+    {
+        std::string killer;
+        std::uint32_t entry = 0;
+        std::uint32_t atMs = 0;
+    };
+    std::unordered_map<ObjectGuid, KillerNote> _killers;
     // The engagement latched at the most recent death. The live latch clears the
     // moment the survivors drop combat, so a run that ends on a failed rez has
     // nothing left to blame; this keeps the killer alive for the post-mortem.

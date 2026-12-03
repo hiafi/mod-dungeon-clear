@@ -117,7 +117,9 @@ public:
     // `bossHardRadius` > 0 (the last resort) also rejects every lane whose tag spot
     // or drag comes within it of the boss (DungeonClearMath::
     // StraightPullLaneClearsBoss); `refusedByBossFloor`, when given, is set when a
-    // lane that passed every other check was dropped only for that floor.
+    // lane was dropped for that floor: by the pure pre-check on the unsnapped lane
+    // (it misses by more than a snap can move it, so it spends no validation), or
+    // after passing every other check, on its snapped spots.
     struct RoomClearLane
     {
         Position stand;
