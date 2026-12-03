@@ -3955,3 +3955,42 @@ TEST(DungeonClearMathTest, BossRegroupNeverWaitsOnAFightingBossAndIsBounded)
         EXPECT_TRUE(ShouldHoldBossRegroup(false, false, boss, t, budget, stale, zero)) << t;
     EXPECT_FALSE(ShouldHoldBossRegroup(false, false, boss, 1 + budget, budget, stale, zero));
 }
+
+TEST(DungeonClearMathTest, ScoutTrailYieldsToALiveRoomClearLaneCamp)
+{
+    using DungeonClearMath::ScoutTrailYieldsToLane;
+    using DungeonClearMath::TrailReclaimsCamp;
+
+    // tr-20261203-121406-1: lane camp A 50.9yd from the tank, trail camp B 37.7yd.
+    // The forward-only hysteresis on its own reclaims A for B (the ping-pong)...
+    EXPECT_TRUE(TrailReclaimsCamp(37.7f, 50.9f));
+    // ...and leaves the north lane camp (21.7yd) alone, as it always did.
+    EXPECT_FALSE(TrailReclaimsCamp(37.7f, 21.7f));
+    // Inside the 3yd hysteresis: no churn.
+    EXPECT_FALSE(TrailReclaimsCamp(37.7f, 40.7f));
+
+    // The camp IS the live lane camp: the trail stands down.
+    EXPECT_TRUE(ScoutTrailYieldsToLane(true, true, 0.0f));
+    EXPECT_TRUE(ScoutTrailYieldsToLane(true, true, 1.0f));
+    // No lane, a dead lane pack (laneOk is never cleared on a kill), or a camp
+    // that is no longer the lane camp: the trail runs as before.
+    EXPECT_FALSE(ScoutTrailYieldsToLane(false, true, 0.0f));
+    EXPECT_FALSE(ScoutTrailYieldsToLane(true, false, 0.0f));
+    EXPECT_FALSE(ScoutTrailYieldsToLane(true, true, 1.5f));
+}
+
+TEST(DungeonClearMathTest, RescueReanchorSetbackFitsInsideTheCampGate)
+{
+    using DungeonClearMath::RescueReanchorSetback;
+
+    // Heroic: PullSetback 35 against the 25yd camp gate -> 20 (tr-20261203-121406-1).
+    EXPECT_NEAR(RescueReanchorSetback(35.0f, 25.0f, true), 20.0f, 1e-5f);
+    // Normal: setback 25 still capped 5yd inside the 25yd gate.
+    EXPECT_NEAR(RescueReanchorSetback(25.0f, 25.0f, true), 20.0f, 1e-5f);
+    // A setback already inside the gate is kept.
+    EXPECT_NEAR(RescueReanchorSetback(15.0f, 25.0f, true), 15.0f, 1e-5f);
+    // Tank-anchored gate: the setback is untouched.
+    EXPECT_NEAR(RescueReanchorSetback(35.0f, 0.0f, false), 35.0f, 1e-5f);
+    // A degenerate gate never yields a negative setback.
+    EXPECT_NEAR(RescueReanchorSetback(35.0f, 3.0f, true), 0.0f, 1e-5f);
+}

@@ -1998,6 +1998,48 @@ namespace DungeonClearMath
         }
         return std::sqrt((endX - bossX) * (endX - bossX) + (endY - bossY) * (endY - bossY));
     }
+
+    // Scout-trail forward-only reclaim (pure): the trail adopts its new trailing
+    // point only when it sits more than 3yd closer to the tank than the current
+    // camp, so tick jitter never churns the camp or drags the party backward.
+    // Extracted from DcPullPlanner::MaintainScoutCamp unchanged.
+    inline bool TrailReclaimsCamp(float trailToTank, float campToTank)
+    {
+        return trailToTank + 3.0f < campToTank;
+    }
+
+    // Scout trail yields to a live room-clear lane camp (pure).
+    //
+    // tr-20261203-121406-1 (Gnomeregan heroic, before Viscous Fallout): the lane for
+    // a wandering Corrosive Lurker published its camp 50.9yd from the tank. The
+    // publishing tick also closed the 25yd camp gate (the party stood 50-80yd from
+    // the new camp), so the pull trigger went dead and stopped refreshing
+    // campPublishedMs. One second later the scout trail saw its own point 37.7yd
+    // from the tank, passed TrailReclaimsCamp and took the camp back; the party
+    // walked back, the gate passed, the lane republished, and the two writers
+    // swapped the camp for two minutes. The trail now stands down while the camp
+    // IS the lane camp (within 1yd), a lane is Ok and its pack is alive.
+    // `laneTargetAlive` is required because laneOk is never cleared on a kill:
+    // without it the trail would freeze for good once the lane pack dies.
+    inline bool ScoutTrailYieldsToLane(bool laneOk, bool laneTargetAlive, float campToLaneCamp)
+    {
+        return laneOk && laneTargetAlive && campToLaneCamp <= 1.0f;
+    }
+
+    // Stranded-recovery re-anchor setback (pure). The rescue teleports strays to
+    // the tank, then re-anchors the camp PullSetback behind it on the trail. When
+    // the ready gate is camp-anchored, a setback past the gate's radius puts every
+    // rescued member outside it the moment they land: heroic PullSetback 35 against
+    // the 25yd gate re-anchored the camp 37.7yd from the tank in
+    // tr-20261203-121406-1, so the rescue re-teleported members who were already
+    // correct every 60s. Cap it 5yd inside the gate (heroic 35 and 25 -> 20), the
+    // fit DcStrandedDecision::IsStranded already assumes. Never negative.
+    inline float RescueReanchorSetback(float setback, float campSpread, bool campAnchored)
+    {
+        if (!campAnchored)
+            return setback;
+        return std::max(0.0f, std::min(setback, campSpread - 5.0f));
+    }
 }
 
 #endif

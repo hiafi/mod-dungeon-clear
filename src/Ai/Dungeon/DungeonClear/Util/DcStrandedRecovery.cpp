@@ -21,6 +21,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStrandedDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
+#include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
 
 #include <cmath>
 #include <optional>
@@ -323,6 +324,21 @@ namespace DcStrandedRecovery
                                    /*casting*/ false, /*vehicle*/ false, /*withPet*/ true);
             ++moved;
 
+            // A teleport is not a recall walking away. Members caught mid-recall
+            // (closest 6.5yd) read the 34-42yd jump as a runaway, latched RAN AWAY
+            // and held at the tank; the latch only clears when the camp moves, and
+            // every later re-anchor wrote the same point, so three members stayed
+            // latched for all 8 later rescues (tr-20261203-121406-1). Start a fresh
+            // recall from where they landed.
+            if (PlayerbotAI* memberAI = GET_PLAYERBOT_AI(member))
+            {
+                DcPullContext& memberPull = memberAI->GetAiObjectContext()
+                    ->GetValue<DcPullContext&>(DcKey::PullContext)->Get();
+                memberPull.campHoldRunaway = false;
+                memberPull.campHoldClosest = 0.0f;
+                memberPull.campHoldBest = 0.0f;
+            }
+
             LOG_INFO("playerbots.dungeonclear",
                      "[DC:{}] stranded-recovery: no progress past the timeout with {} out of "
                      "range ({:.0f}yd from the tank / {:.0f}; {:.0f}yd from the camp / {:.0f}) "
@@ -360,7 +376,13 @@ namespace DcStrandedRecovery
         if (!DcLeaderSignal::IsPullPhaseHolding(static_cast<uint32>(pull.phase)) &&
             pull.HasCamp())
         {
-            float const setback = DcSettings::GetFloat(bot, "PullSetback");
+            // Inside the camp-anchored gate, so the members just teleported to the
+            // tank already stand within its radius (heroic 35 -> 20 against 25yd;
+            // tr-20261203-121406-1 re-anchored 37.7yd out). See
+            // DungeonClearMath::RescueReanchorSetback.
+            float const setback = DungeonClearMath::RescueReanchorSetback(
+                DcSettings::GetFloat(bot, "PullSetback"), bounds.campSpread,
+                /*campAnchored*/ bounds.camp != nullptr);
             float const maxDrag = DcSettings::GetFloat(bot, "PullMaxDrag");
             std::optional<Position> const trail =
                 DcPullPlanner::ComputeTrailCamp(leaderAI, setback, maxDrag);

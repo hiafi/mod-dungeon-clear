@@ -1621,11 +1621,27 @@ void DcPullPlanner::MaintainScoutCamp(PlayerbotAI* botAI, AiObjectContext* ctx)
     if (bot->IsInCombat() || pull.phase != DcPullPhase::Idle || pullOwnsCamp)
         return;
 
+    // A LIVE ROOM-CLEAR LANE OWNS ITS CAMP past the freshness window. The lane
+    // publishes its camp only on ticks the pull trigger fires, and the publish
+    // itself closes the trigger's camp-anchored ready gate (the party is suddenly
+    // far from the new camp), so the stamp goes stale while the party is still
+    // walking there. tr-20261203-121406-1: lane camp 50.9yd from the tank, trail
+    // 37.7yd, and the two writers swapped the camp for two minutes. The pack must
+    // still be alive: laneOk is not cleared on a kill. See ScoutTrailYieldsToLane.
+    if (!campUnset && pull.laneOk)
+    {
+        Unit* const laneUnit = ObjectAccessor::GetUnit(*bot, pull.laneTarget);
+        if (DungeonClearMath::ScoutTrailYieldsToLane(pull.laneOk, laneUnit && laneUnit->IsAlive(),
+                                                     camp.GetExactDist2d(&pull.laneCamp)))
+            return;
+    }
+
     if (std::optional<Position> trail = ComputeTrailCamp(botAI, setback, maxDrag))
     {
         Position const tankPos(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
         if (campUnset ||
-            trail->GetExactDist2d(&tankPos) + 3.0f < camp.GetExactDist2d(&tankPos))
+            DungeonClearMath::TrailReclaimsCamp(trail->GetExactDist2d(&tankPos),
+                                                camp.GetExactDist2d(&tankPos)))
         {
             camp = *trail;
             DC_PULL_TRACE("[DC:{}] scout: trailing camp -> ({:.1f},{:.1f},{:.1f}) "
