@@ -3969,14 +3969,32 @@ TEST(DungeonClearMathTest, ScoutTrailYieldsToALiveRoomClearLaneCamp)
     // Inside the 3yd hysteresis: no churn.
     EXPECT_FALSE(TrailReclaimsCamp(37.7f, 40.7f));
 
-    // The camp IS the live lane camp: the trail stands down.
-    EXPECT_TRUE(ScoutTrailYieldsToLane(true, true, 0.0f));
-    EXPECT_TRUE(ScoutTrailYieldsToLane(true, true, 1.0f));
-    // No lane, a dead lane pack (laneOk is never cleared on a kill), or a camp
-    // that is no longer the lane camp: the trail runs as before.
-    EXPECT_FALSE(ScoutTrailYieldsToLane(false, true, 0.0f));
-    EXPECT_FALSE(ScoutTrailYieldsToLane(true, false, 0.0f));
-    EXPECT_FALSE(ScoutTrailYieldsToLane(true, true, 1.5f));
+    // The camp IS the live lane camp during a room clear, 12s after the lane last
+    // owned it (the GN1 walk): the trail stands down.
+    EXPECT_TRUE(ScoutTrailYieldsToLane(true, true, 0.0f, 12000));
+    EXPECT_TRUE(ScoutTrailYieldsToLane(true, true, 1.0f, 12000));
+    // A dead lane pack (laneOk is never cleared on a kill), or a camp that is no
+    // longer the lane camp: the trail runs as before.
+    EXPECT_FALSE(ScoutTrailYieldsToLane(true, false, 0.0f, 12000));
+    EXPECT_FALSE(ScoutTrailYieldsToLane(true, true, 1.5f, 12000));
+}
+
+TEST(DungeonClearMathTest, ScoutTrailLaneYieldNeedsALiveRoomClearAndIsCapped)
+{
+    using DungeonClearMath::ScoutTrailLaneYieldCapMs;
+    using DungeonClearMath::ScoutTrailYieldsToLane;
+
+    // R5 F1: a lane pack that outlived its pull (the room clear finished or was
+    // left, the boss died) must not pin the camp, however alive the pack is.
+    EXPECT_FALSE(ScoutTrailYieldsToLane(false, true, 0.0f, 12000));
+    EXPECT_FALSE(ScoutTrailYieldsToLane(false, true, 0.0f, 0));
+
+    // The backstop: about 30s after the lane last published or touched the camp the
+    // trail takes the camp back, even with the room clear still running.
+    EXPECT_EQ(ScoutTrailLaneYieldCapMs, 30000u);
+    EXPECT_TRUE(ScoutTrailYieldsToLane(true, true, 0.0f, ScoutTrailLaneYieldCapMs - 1));
+    EXPECT_FALSE(ScoutTrailYieldsToLane(true, true, 0.0f, ScoutTrailLaneYieldCapMs));
+    EXPECT_FALSE(ScoutTrailYieldsToLane(true, true, 0.0f, 120000));
 }
 
 TEST(DungeonClearMathTest, RescueReanchorSetbackFitsInsideTheCampGate)
@@ -4003,13 +4021,32 @@ TEST(DungeonClearMathTest, LootYieldHoldsForAFarLootingFollowerBounded)
 
     // tr-20261203-124831-2: a follower still looting ~24yd back, 15-21s into the
     // tank's yield: hold instead of gliding on.
-    EXPECT_TRUE(ShouldHoldForLootingFollower(23.6f, kLag, 15029, kTimeout));
-    EXPECT_TRUE(ShouldHoldForLootingFollower(23.6f, kLag, 20807, kTimeout));
+    EXPECT_TRUE(ShouldHoldForLootingFollower(false, 23.6f, kLag, 15029, kTimeout));
+    EXPECT_TRUE(ShouldHoldForLootingFollower(false, 23.6f, kLag, 20807, kTimeout));
     // Nobody looting, or the looter within the follow lag: no hold.
-    EXPECT_FALSE(ShouldHoldForLootingFollower(-1.0f, kLag, 16000, kTimeout));
-    EXPECT_FALSE(ShouldHoldForLootingFollower(15.0f, kLag, 16000, kTimeout));
-    EXPECT_FALSE(ShouldHoldForLootingFollower(8.0f, kLag, 16000, kTimeout));
+    EXPECT_FALSE(ShouldHoldForLootingFollower(false, -1.0f, kLag, 16000, kTimeout));
+    EXPECT_FALSE(ShouldHoldForLootingFollower(false, 15.0f, kLag, 16000, kTimeout));
+    EXPECT_FALSE(ShouldHoldForLootingFollower(false, 8.0f, kLag, 16000, kTimeout));
     // Bounded at a second timeout from the yield's start.
-    EXPECT_TRUE(ShouldHoldForLootingFollower(40.0f, kLag, 2 * kTimeout - 1, kTimeout));
-    EXPECT_FALSE(ShouldHoldForLootingFollower(40.0f, kLag, 2 * kTimeout, kTimeout));
+    EXPECT_TRUE(ShouldHoldForLootingFollower(false, 40.0f, kLag, 2 * kTimeout - 1, kTimeout));
+    EXPECT_FALSE(ShouldHoldForLootingFollower(false, 40.0f, kLag, 2 * kTimeout, kTimeout));
+    // Pull mode with a camp set: camp hold keeps the looter behind, so no hold (R5 F2).
+    EXPECT_FALSE(ShouldHoldForLootingFollower(true, 23.6f, kLag, 15029, kTimeout));
+}
+
+TEST(DungeonClearMathTest, LootYieldWindowGoesStaleAcrossAFight)
+{
+    using DungeonClearMath::LootYieldWindowStale;
+    constexpr std::uint32_t kStale = 5000;
+
+    // Never ticked: nothing to restart.
+    EXPECT_FALSE(LootYieldWindowStale(0, 100000, kStale));
+    // Ticking every few hundred ms through the yield: the window keeps running.
+    EXPECT_FALSE(LootYieldWindowStale(100000, 100400, kStale));
+    EXPECT_FALSE(LootYieldWindowStale(100000, 100000 + kStale, kStale));
+    // R5 F7: a fight in between (Advance does not tick in combat) restarts it.
+    EXPECT_TRUE(LootYieldWindowStale(100000, 100000 + kStale + 1, kStale));
+    EXPECT_TRUE(LootYieldWindowStale(100000, 130000, kStale));
+    // getMSTime wrap.
+    EXPECT_TRUE(LootYieldWindowStale(0xFFFFF000u, 200, kStale));
 }

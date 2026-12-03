@@ -1233,7 +1233,7 @@ bool DungeonClearPullAction::Execute(Event /*event*/)
                 // Hand this pack to the normal walk-in engage so the run never hangs —
                 // which means unlatching a scripted stage too, or "so the run never
                 // hangs" is exactly what it stops doing (see AbandonScriptedStage).
-                pull.abortTarget = trash->GetGUID();
+                pull.AbortPullOf(trash->GetGUID());
                 AbandonScriptedStage(pull);
                 DcSetPullPhase(context, DcPullPhase::Idle);
                 DC_PULL_INFO("[DC:{}] advanced-pull: tag timed out (target {} at "
@@ -1352,7 +1352,7 @@ bool DungeonClearPullAction::Execute(Event /*event*/)
                 }
                 if (chase == DungeonClearMath::ChaseVerdict::GiveUp)
                 {
-                    pull.abortTarget = trash->GetGUID();
+                    pull.AbortPullOf(trash->GetGUID());
                     DcSetPullPhase(context, DcPullPhase::Idle);
                     DC_PULL_INFO("[DC:{}] advanced-pull: {} kept walking away from the "
                                  "spot we planned the pull against ({:.1f}yd out) -> "
@@ -1975,7 +1975,7 @@ bool DungeonClearPullAction::Execute(Event /*event*/)
             // Couldn't move, not moving, and not there: navmesh wedge. Abort to normal
             // engage. Unlatch any scripted stage on the way out — see
             // AbandonScriptedStage for what leaving it latched costs.
-            pull.abortTarget = trash->GetGUID();
+            pull.AbortPullOf(trash->GetGUID());
             AbandonScriptedStage(pull);
             DcSetPullPhase(context, DcPullPhase::Idle);
             DC_PULL_INFO("[DC:{}] advanced-pull: tag navmesh-wedged ({:.1f}yd to "
@@ -2092,7 +2092,7 @@ namespace
                 // combat when its target became unreachable.
                 if (handoff)
                 {
-                    pull.abortTarget = pull.fizzleTarget;
+                    pull.AbortPullOf(pull.fizzleTarget);
                     DC_PULL_INFO("[DC:{}] advanced-pull: pull of {} fizzled {}x "
                                  "(alive and idle after the camp fight, {:.0f}% hp, "
                                  "{:.1f}yd) -> handing to normal engage",

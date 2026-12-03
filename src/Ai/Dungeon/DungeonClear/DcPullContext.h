@@ -601,6 +601,19 @@ struct DcPullContext
     // still an ownership decision": a successful camp computation that the
     // hysteresis keeps must still hold the camp against Advance's trailing.
     void TouchCampOwnership(uint32 nowMs) { campPublishedMs = nowMs; }
+
+    // A pull gave up on `target` (tag timeout, chase give-up, navmesh wedge, fizzle
+    // handoff): latch it so it is not re-pulled. When it is the room-clear lane's
+    // pack the lane is spent too, as stranded recovery does: a live pack that
+    // outlived its pull must not keep the scout trail yielding to its lane camp
+    // (DcPullPlanner::MaintainScoutCamp). laneTarget is kept, so the cached resolve
+    // closes on that pack the old way instead of measuring the same lane again.
+    void AbortPullOf(ObjectGuid target)
+    {
+        abortTarget = target;
+        if (target == laneTarget)
+            laneOk = false;
+    }
 };
 
 #endif

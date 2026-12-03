@@ -1627,12 +1627,16 @@ void DcPullPlanner::MaintainScoutCamp(PlayerbotAI* botAI, AiObjectContext* ctx)
     // far from the new camp), so the stamp goes stale while the party is still
     // walking there. tr-20261203-121406-1: lane camp 50.9yd from the tank, trail
     // 37.7yd, and the two writers swapped the camp for two minutes. The pack must
-    // still be alive: laneOk is not cleared on a kill. See ScoutTrailYieldsToLane.
+    // still be alive: laneOk is not cleared on a kill. The room clear must still be
+    // running, and the yield is capped in time since the lane last owned the camp.
+    // See ScoutTrailYieldsToLane.
     if (!campUnset && pull.laneOk)
     {
         Unit* const laneUnit = ObjectAccessor::GetUnit(*bot, pull.laneTarget);
-        if (DungeonClearMath::ScoutTrailYieldsToLane(pull.laneOk, laneUnit && laneUnit->IsAlive(),
-                                                     camp.GetExactDist2d(&pull.laneCamp)))
+        if (DungeonClearMath::ScoutTrailYieldsToLane(DcTargeting::IsRoomClearActive(bot, ctx),
+                                                     laneUnit && laneUnit->IsAlive(),
+                                                     camp.GetExactDist2d(&pull.laneCamp),
+                                                     getMSTimeDiff(pull.campPublishedMs, getMSTime())))
             return;
     }
 

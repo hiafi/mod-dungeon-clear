@@ -157,6 +157,35 @@ namespace DcPullGather
         bool escapeLogged = false;
     };
 
+    // Wider stale window than the regroup latch: the blocking-trash trigger only asks
+    // while the between-pulls gate is green, and a loot or rest blip must not hand the
+    // cap a fresh start every time.
+    inline constexpr std::uint32_t TrashPathClockStaleMs = 5000;
+
+    struct TrashPathClockStep
+    {
+        std::uint32_t waitedMs = 0;   // since the first refusal of this wait
+        bool fresh = false;           // this ask started a new wait
+    };
+
+    // Pure: advance the refusal clock for an ask about `entry` at `nowMs`. Continuous
+    // asks accumulate; a new boss entry, a gap over `staleMs` since the last ask, or a
+    // getMSTime wrap (`nowMs` before the last ask) restart it. 0 is the unset sentinel,
+    // so a stamp of 0 is stored as 1. The "never deadlocks" bound rests on this.
+    inline TrashPathClockStep StepTrashPathClock(TrashPathClock& clock, std::uint32_t entry,
+                                                 std::uint32_t nowMs, std::uint32_t staleMs)
+    {
+        std::uint32_t const stamp = nowMs != 0 ? nowMs : 1u;
+        TrashPathClockStep step;
+        step.fresh = clock.entry != entry || clock.lastMs == 0 || nowMs < clock.lastMs ||
+                     nowMs - clock.lastMs > staleMs;
+        if (step.fresh)
+            clock = TrashPathClock{entry, stamp, 0u, false};
+        clock.lastMs = stamp;
+        step.waitedMs = nowMs >= clock.sinceMs ? nowMs - clock.sinceMs : 0u;
+        return step;
+    }
+
     // Must the engage-trash path (trigger and action) stand down for `target`? Advances
     // the gather latch the way Holds does and the refusal clock, logs the refusal and
     // a cap escape once each. False for every boss without a row and every other target.

@@ -407,3 +407,36 @@ TEST(DcPullAnchoredCampFight, ResetDropsTheRoomLatchAndRefusals)
     EXPECT_TRUE(pull.laneRefused.empty());
     EXPECT_EQ(pull.laneRefusedLive, 0u);
 }
+
+// ---------------------------------------------------------------------------
+// DcPullContext::AbortPullOf — every pull abort of the room-clear lane's pack spends
+// the lane, so a live pack that outlived its pull cannot keep the scout trail
+// yielding to its lane camp (R5 F1). Any other pack leaves the lane alone.
+// ---------------------------------------------------------------------------
+
+TEST(DcPullAbort, AbortingTheLanePackSpendsTheLane)
+{
+    ObjectGuid const lurker(uint64(0xF130004123456789ull));
+    DcPullContext pull;
+    pull.laneTarget = lurker;
+    pull.laneOk = true;
+
+    pull.AbortPullOf(lurker);
+    EXPECT_EQ(pull.abortTarget, lurker);
+    EXPECT_FALSE(pull.laneOk);
+    // laneTarget stays, so the cached resolve closes on the pack the old way.
+    EXPECT_EQ(pull.laneTarget, lurker);
+}
+
+TEST(DcPullAbort, AbortingAnotherPackKeepsTheLane)
+{
+    ObjectGuid const lurker(uint64(0xF130004123456789ull));
+    ObjectGuid const other(uint64(0xF13000412345678Aull));
+    DcPullContext pull;
+    pull.laneTarget = lurker;
+    pull.laneOk = true;
+
+    pull.AbortPullOf(other);
+    EXPECT_EQ(pull.abortTarget, other);
+    EXPECT_TRUE(pull.laneOk);
+}

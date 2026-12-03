@@ -124,7 +124,7 @@ TEST(DcPullGatherTest, TrashPathRefusesOnlyTheUnreleasedGatherBoss)
     EXPECT_TRUE(TrashPathMayOpen(true, true, true));
 }
 
-TEST(DcPullGatherTest, RangedOpenerOutsideTheStandoffIsRefused)
+TEST(DcPullGatherTest, RefusalOutsideTheStandoffDoesNotDependOnDistance)
 {
     // tr-20261203-124831-2: the tank shot the Alert System from 29.3yd (Shoot/Throw
     // reach 30) while the standoff is sphere 21.9 + buffer 5 = 26.9yd. The old guard
@@ -132,9 +132,7 @@ TEST(DcPullGatherTest, RangedOpenerOutsideTheStandoffIsRefused)
     float const tank = 29.3f;
     float const sphere = 21.9f;
     float const buffer = 5.0f;
-    float const openerReach = 30.0f;
     EXPECT_FALSE(DcPullGather::InStandoff(tank, sphere, buffer));
-    EXPECT_TRUE(tank <= openerReach);
     // The new guard does not look at the distance: unarmed, not fighting, 1s into
     // the wait, the latch is not released, so the path stays shut.
     bool const released =
@@ -161,4 +159,67 @@ TEST(DcPullGatherTest, TrashPathRefusalNeverDeadlocks)
     DcPullGather::Row const* row = DcPullGather::Find(DcGnomeregan::MAP_ID, DcGnomeregan::NPC_ALERT_SYSTEM);
     ASSERT_NE(row, nullptr);
     EXPECT_TRUE(TrashPathReleased(false, false, false, row->timeoutMs, row->timeoutMs));
+}
+
+TEST(DcPullGatherTest, TrashPathClockAccumulatesAndRestarts)
+{
+    using DcPullGather::StepTrashPathClock;
+    using DcPullGather::TrashPathClock;
+    using DcPullGather::TrashPathClockStaleMs;
+    std::uint32_t const boss = DcGnomeregan::NPC_ALERT_SYSTEM;
+    std::uint32_t const cap = 15000;
+
+    // Continuous asks (every 500ms) accumulate from the first one and reach the cap:
+    // the "never armed" escape is reachable.
+    {
+        TrashPathClock clock;
+        EXPECT_TRUE(StepTrashPathClock(clock, boss, 100000, TrashPathClockStaleMs).fresh);
+        std::uint32_t waited = 0;
+        for (std::uint32_t now = 100500; now <= 100000 + cap; now += 500)
+        {
+            auto const step = StepTrashPathClock(clock, boss, now, TrashPathClockStaleMs);
+            EXPECT_FALSE(step.fresh);
+            waited = step.waitedMs;
+        }
+        EXPECT_EQ(waited, cap);
+        EXPECT_TRUE(DcPullGather::TrashPathReleased(false, false, false, waited, cap));
+    }
+
+    // A gap of exactly the stale window keeps the wait; one over it restarts it.
+    {
+        TrashPathClock clock;
+        StepTrashPathClock(clock, boss, 100000, TrashPathClockStaleMs);
+        auto const kept = StepTrashPathClock(clock, boss, 100000 + TrashPathClockStaleMs, TrashPathClockStaleMs);
+        EXPECT_FALSE(kept.fresh);
+        EXPECT_EQ(kept.waitedMs, TrashPathClockStaleMs);
+        std::uint32_t const later = 100000 + 2 * TrashPathClockStaleMs + 1;
+        auto const restarted = StepTrashPathClock(clock, boss, later, TrashPathClockStaleMs);
+        EXPECT_TRUE(restarted.fresh);
+        EXPECT_EQ(restarted.waitedMs, 0u);
+    }
+
+    // A new boss entry restarts it.
+    {
+        TrashPathClock clock;
+        StepTrashPathClock(clock, boss, 100000, TrashPathClockStaleMs);
+        StepTrashPathClock(clock, boss, 104000, TrashPathClockStaleMs);
+        auto const other = StepTrashPathClock(clock, boss + 1, 104400, TrashPathClockStaleMs);
+        EXPECT_TRUE(other.fresh);
+        EXPECT_EQ(other.waitedMs, 0u);
+        EXPECT_EQ(clock.entry, boss + 1);
+    }
+
+    // A getMSTime wrap (now before the last ask) restarts it, and a stamp of 0 is
+    // stored as 1 so the clock is not read as unset on the next ask.
+    {
+        TrashPathClock clock;
+        StepTrashPathClock(clock, boss, 0xFFFFF000u, TrashPathClockStaleMs);
+        auto const wrapped = StepTrashPathClock(clock, boss, 0u, TrashPathClockStaleMs);
+        EXPECT_TRUE(wrapped.fresh);
+        EXPECT_EQ(wrapped.waitedMs, 0u);
+        EXPECT_EQ(clock.lastMs, 1u);
+        auto const next = StepTrashPathClock(clock, boss, 400u, TrashPathClockStaleMs);
+        EXPECT_FALSE(next.fresh);
+        EXPECT_EQ(next.waitedMs, 399u);
+    }
 }

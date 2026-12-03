@@ -29,10 +29,15 @@ namespace DcPullGather
     {
         static std::vector<Row> const rows = {
             // Gnomeregan, the Mobile Alert System: his engage zones in the hall
-            // (250yd) and his cameras spot anyone on his threat list past 30yd from
-            // 0.5s after the pull, each Spotted costing 5s of the heroic 120s
-            // Self-destruct clock (gnomeregan-build STAGE-HEROIC-1 DIAG, fix B).
-            // 8yd behind a tank at his ~22yd aggro edge is inside 30yd.
+            // (250yd) and his cameras watch anyone on his threat list past 30yd
+            // (gnomeregan-build STAGE-HEROIC-1 DIAG, fix B; since HEROIC-1 they warn
+            // first, Spot only after a 2s hold and never in the pull's first 5s, and
+            // a camera Spot no longer costs the heroic Self-destruct clock).
+            // The trash path opens him from where the gather parked the tank, the
+            // first tick inside the standoff (sphere 21.9 + buffer 5), so ~26-26.9yd
+            // with Shoot/Throw: a member 8yd behind can be ~35yd out, past 30yd. The
+            // 5s grace covers that; if a 0.5s camera ever returns, keep
+            // standoffBuffer + sphere + radius <= 30.
             { DcGnomeregan::MAP_ID, DcGnomeregan::NPC_ALERT_SYSTEM, /*radius*/ 8.0f, /*timeoutMs*/ 15000,
               /*standoffBuffer*/ 5.0f },
         };
@@ -130,23 +135,16 @@ namespace DcPullGather
         DcRunState& run = DcRun::Of(context);
         DungeonClearMath::BossRegroupLatch const& latch = run.bossRegroup;
         uint32 const now = getMSTime();
-        uint32 const stamp = now != 0 ? now : 1u;
         bool const latchReleased = latch.entry == next.entry && latch.released &&
                                    DungeonClearMath::IsBossRegroupActive(latch, now, DC_BOSS_REGROUP_STALE_MS);
         Creature* const boss = DcTargeting::GetLiveBoss(tank, context, next.entry);
         bool const bossInCombat = boss && boss->IsInCombat();
 
-        // The refusal clock. Wider stale window than the latch: the blocking-trash
-        // trigger only asks while the between-pulls gate is green, and a loot or rest
-        // blip must not hand the cap a fresh start every time.
-        constexpr uint32 kClockStaleMs = 5000;
+        // The refusal clock (see StepTrashPathClock for its stale window).
         TrashPathClock& clock = run.pullGatherTrashClock;
-        bool const fresh = clock.entry != next.entry || clock.lastMs == 0 || now < clock.lastMs ||
-                           now - clock.lastMs > kClockStaleMs;
-        if (fresh)
-            clock = TrashPathClock{next.entry, stamp, 0u, false};
-        clock.lastMs = stamp;
-        uint32 const waited = now >= clock.sinceMs ? now - clock.sinceMs : 0u;
+        TrashPathClockStep const step = StepTrashPathClock(clock, next.entry, now, TrashPathClockStaleMs);
+        bool const fresh = step.fresh;
+        uint32 const waited = step.waitedMs;
 
         bool const released = TrashPathReleased(latchReleased, bossInCombat, holding, waited, row->timeoutMs);
         if (!released && fresh)

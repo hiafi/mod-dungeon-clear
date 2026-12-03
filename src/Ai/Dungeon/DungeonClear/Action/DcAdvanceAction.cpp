@@ -34,6 +34,7 @@
 #include "ServerFacade.h"
 #include "SharedDefines.h"
 #include "Ai/Dungeon/DungeonClear/DcApproachState.h"
+#include "Ai/Dungeon/DungeonClear/DcPullContext.h"
 #include "Ai/Dungeon/DungeonClear/Data/BossPullbackRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DcEventDoorRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
@@ -743,6 +744,17 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
     DcLootPolicy::MaybeGiveUpCampedLoot(botAI, DC_LOOT_CAMP_TIMEOUT_MS, DC_LOOT_GIVEUP_TTL_MS);
     DcApproachState& appr = context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get();
     uint32& lootYieldStart = appr.lootYieldStartMs;
+    // A yield that went a while without a tick (Advance does not run in combat)
+    // starts a fresh window: the corpses after an unplanned fight are new loot.
+    uint32 const tickNow = getMSTime();
+    if (lootYieldStart != 0 &&
+        DungeonClearMath::LootYieldWindowStale(appr.lootYieldLastTickMs, tickNow, DC_LOOT_YIELD_STALE_MS))
+    {
+        lootYieldStart = 0;
+        appr.lootYieldGiveUpLogged = false;
+        appr.lootYieldHoldLogged = false;
+    }
+    appr.lootYieldLastTickMs = tickNow != 0 ? tickNow : 1u;
     float const farthestLooter = DcPartyState::FarthestLootingMemberDist(bot);
     bool const lootYield =
         AI_VALUE(bool, DcKey::Stock::HasAvailableLoot) || AI_VALUE(bool, DcKey::Stock::CanLoot) ||
@@ -775,10 +787,13 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
             // window and stays on its corpse while we glide on: the party strung out
             // behind the tank on the Alert System approach (tr-20261203-124831-2).
             // Hold while that follower is beyond the follow lag, for at most one more
-            // timeout, so a corpse nobody can finish still lets us go.
+            // timeout, so a corpse nobody can finish still lets us go. Not in pull mode
+            // with a camp set: camp hold keeps that follower behind anyway.
+            bool const partyCampHeld = AI_VALUE(bool, DcKey::PullModeCurrent) &&
+                                       AI_VALUE(DcPullContext&, DcKey::PullContext).HasCamp();
             if (DungeonClearMath::ShouldHoldForLootingFollower(
-                    farthestLooter, DcSettings::GetFloat(bot, "PullDynamicPartyLag"), now - lootYieldStart,
-                    DC_LOOT_YIELD_TIMEOUT_MS))
+                    partyCampHeld, farthestLooter, DcSettings::GetFloat(bot, "PullDynamicPartyLag"),
+                    now - lootYieldStart, DC_LOOT_YIELD_TIMEOUT_MS))
             {
                 if (!appr.lootYieldHoldLogged)
                 {

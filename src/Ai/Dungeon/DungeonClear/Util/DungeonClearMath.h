@@ -401,8 +401,17 @@ namespace DungeonClearMath
     // (`farthestLooterDist` < 0 = nobody looting). Bounded: never past a second
     // `timeoutMs` from the yield's start, so a corpse nobody can finish still lets
     // the tank go.
-    bool ShouldHoldForLootingFollower(float farthestLooterDist, float followLag,
+    // `partyCampHeld` (pull mode with a camp set): the followers are held at the camp,
+    // up to PullSetback behind the tank, so a looter past the lag will not close the
+    // gap by waiting; no hold (R5 F2).
+    bool ShouldHoldForLootingFollower(bool partyCampHeld, float farthestLooterDist, float followLag,
                                       std::uint32_t waitedMs, std::uint32_t timeoutMs);
+
+    // Has the tank's loot-yield window gone stale (pure)? True when its last tick was
+    // more than `staleMs` ago, or `nowMs` is before it (getMSTime wrap). 0 = never
+    // ticked. The caller restarts the window: Advance does not run in combat, so
+    // without this a yield live before a fight is already expired after it (R5 F7).
+    bool LootYieldWindowStale(std::uint32_t lastTickMs, std::uint32_t nowMs, std::uint32_t staleMs);
 
     // The boss engage's last resort (pure): tag the boss from the standoff because
     // the walk-in is refused. The at-boss trigger fires the engage once the party is
@@ -2029,12 +2038,22 @@ namespace DungeonClearMath
     // from the tank, passed TrailReclaimsCamp and took the camp back; the party
     // walked back, the gate passed, the lane republished, and the two writers
     // swapped the camp for two minutes. The trail now stands down while the camp
-    // IS the lane camp (within 1yd), a lane is Ok and its pack is alive.
+    // IS the lane camp (within 1yd), a lane is Ok and its pack is alive. The caller
+    // tests laneOk; every pull abort of the lane pack clears it
+    // (DcPullContext::AbortPullOf), as stranded recovery does.
     // `laneTargetAlive` is required because laneOk is never cleared on a kill:
     // without it the trail would freeze for good once the lane pack dies.
-    inline bool ScoutTrailYieldsToLane(bool laneOk, bool laneTargetAlive, float campToLaneCamp)
+    // `roomClearActive` (DcTargeting::IsRoomClearActive) keeps a lane left over from
+    // a finished or abandoned room clear from pinning the camp, and the yield ends
+    // ScoutTrailLaneYieldCapMs after the lane last published or touched the camp
+    // (campPublishedMs) as a backstop: the GN1 walk to the lane camp took ~12s.
+    inline constexpr std::uint32_t ScoutTrailLaneYieldCapMs = 30000;
+
+    inline bool ScoutTrailYieldsToLane(bool roomClearActive, bool laneTargetAlive, float campToLaneCamp,
+                                       std::uint32_t sinceCampPublishMs)
     {
-        return laneOk && laneTargetAlive && campToLaneCamp <= 1.0f;
+        return roomClearActive && laneTargetAlive && campToLaneCamp <= 1.0f &&
+               sinceCampPublishMs < ScoutTrailLaneYieldCapMs;
     }
 
     // Stranded-recovery re-anchor setback (pure). The rescue teleports strays to

@@ -139,6 +139,9 @@ struct DcApproachState
     // lootYieldStartMs). It logged every tick, 34 lines in ~6s (tr-20261203-124831-2).
     bool lootYieldGiveUpLogged = false;
     bool lootYieldHoldLogged   = false;  // same, for the looting-follower hold past it
+    // Last Advance tick that reached TryLootYield (getMSTime, 0 = none). A gap past
+    // DC_LOOT_YIELD_STALE_MS (a fight) restarts a live yield's window.
+    uint32 lootYieldLastTickMs = 0;
     // The heal reposition's breadcrumb glide is in flight (healer only). The heal
     // trigger stops it the tick the heal target is healable again, so the healer
     // never rides it on past range into the boss's melee (DungeonClearHealReposition
