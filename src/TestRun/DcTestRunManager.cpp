@@ -11,10 +11,12 @@
 #include <limits>
 
 #include "CharacterCache.h"
+#include "Creature.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "TemporarySummon.h"
 
 #include "Playerbots.h"
 #include "PlayerbotMgr.h"
@@ -625,6 +627,31 @@ void DcTestRunManager::OnLoot(Player* looter, DcTestRunRecord::LootEntry const& 
         if (std::find(members.begin(), members.end(), guid) != members.end())
         {
             job->OnLoot(entry);
+            return;
+        }
+    }
+}
+
+void DcTestRunManager::OnKilledByCreature(Player* killed, Creature* killer)
+{
+    if (!killed || !killer)
+        return;
+    std::string summoner;
+    if (TempSummon const* summon = killer->ToTempSummon())
+        if (Unit const* owner = summon->GetSummonerUnit())
+            summoner = owner->GetName();
+    std::string label = DcTestRunRecord::KillerLabel(killer->GetName(), summoner);
+    ObjectGuid const guid = killed->GetGUID();
+
+    std::lock_guard<std::mutex> lock(_runsMutex);
+    for (auto const& job : _runs)
+    {
+        if (!job->IsMonitoring())
+            continue;
+        std::vector<ObjectGuid> const members = job->BotGuids();
+        if (std::find(members.begin(), members.end(), guid) != members.end())
+        {
+            job->OnKilledByCreature(guid, std::move(label), killer->GetEntry());
             return;
         }
     }

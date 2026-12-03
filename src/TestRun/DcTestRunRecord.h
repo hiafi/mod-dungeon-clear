@@ -80,6 +80,12 @@ namespace DcTestRunRecord
         std::string opponent;      // what was on the party; "" if out of combat
         std::uint32_t opponentEntry = 0;
         bool onBoss = false;       // opponent is a roster/flagged boss
+        // The creature that dealt the killing blow (the core's
+        // OnPlayerKilledByCreature), "Name (Summoner)" for a summon such as a
+        // boss's add or a mechanic marker; "" when the core named no creature (a
+        // fall, a player, environmental damage) or the hook did not reach the run.
+        std::string killer;
+        std::uint32_t killerEntry = 0;
     };
 
     // One bot that nobody raised: it released and walked back to the party
@@ -319,6 +325,15 @@ namespace DcTestRunRecord
             if (k.via != kViaMaskUnowned)
                 ++n;
         return n < total ? n : total;
+    }
+
+    // DeathEntry::killer: the creature that dealt the killing blow, with its
+    // summoner when it has one of another name ("Infernal (Lector Hollis Grey)").
+    inline std::string KillerLabel(std::string const& killer, std::string const& summoner)
+    {
+        if (summoner.empty() || summoner == killer)
+            return killer;
+        return killer + " (" + summoner + ")";
     }
 
     std::string EscapeJson(std::string_view s);

@@ -180,6 +180,10 @@ public:
     // A rare-or-better item reached a member's bags (core loot hooks, map
     // thread). Stamps `t` and queues it for the record; Monitoring only.
     void OnLoot(DcTestRunRecord::LootEntry entry);
+    // A member died to a creature's blow (the core's OnPlayerKilledByCreature, map
+    // thread): kept until TrackDeaths files that death, which takes the killer
+    // from here instead of the engagement latch. Monitoring only.
+    void OnKilledByCreature(ObjectGuid victim, std::string killer, std::uint32_t killerEntry);
 
     ObjectGuid TankGuid() const { return _tankGuid; }
     // The catalogue row's drop point (fixed at Create).
@@ -533,6 +537,9 @@ private:
     // the map is being seeded, never reported — the first sample must not file
     // a death for someone who was already down when monitoring opened.
     std::unordered_map<ObjectGuid, bool> _aliveLast;
+    // The killing blow per member, from OnKilledByCreature, waiting for TrackDeaths
+    // to file the death (guarded by _obsMutex: the hook runs on the map thread).
+    std::unordered_map<ObjectGuid, std::pair<std::string, std::uint32_t>> _killers;
     // The engagement latched at the most recent death. The live latch clears the
     // moment the survivors drop combat, so a run that ends on a failed rez has
     // nothing left to blame; this keeps the killer alive for the post-mortem.

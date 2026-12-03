@@ -1795,6 +1795,18 @@ void DcTestRunJob::TrackDeaths(Player* tank)
         death.opponent = _engaged.name;
         death.opponentEntry = _engaged.entry;
         death.onBoss = _engaged.isBoss;
+        // The real killing blow, when the core named a creature for it (SM Library
+        // heroic: the "killed by" column read Hollis for deaths to trash and
+        // Infernals in a corner 25yd from him).
+        {
+            std::lock_guard<std::mutex> lock(_obsMutex);
+            if (auto const k = _killers.find(member->GetGUID()); k != _killers.end())
+            {
+                death.killer = k->second.first;
+                death.killerEntry = k->second.second;
+                _killers.erase(k);
+            }
+        }
         _record.deaths.push_back(death);
         // Deliberately overwritten even when the latch is empty: this means
         // "what the LAST death was to", not "the last death that had a killer".
@@ -2751,6 +2763,17 @@ void DcTestRunJob::OnRunDisabled(std::string const& reason)
     _disableFired = true;
     _disableReason = reason;
     _disableAllCleared = reason == DcActionShared::kReasonAllCleared;
+}
+
+void DcTestRunJob::OnKilledByCreature(ObjectGuid victim, std::string killer,
+                                      std::uint32_t killerEntry)
+{
+    if (_stage.load() != Stage::Monitoring)
+        return;
+    LOG_INFO("playerbots.dungeonclear", "TESTRUN {} death: {} killed by {} ({})", _record.runId,
+             victim.ToString(), killer, killerEntry);
+    std::lock_guard<std::mutex> lock(_obsMutex);
+    _killers[victim] = {std::move(killer), killerEntry};
 }
 
 void DcTestRunJob::OnLoot(DcTestRunRecord::LootEntry entry)

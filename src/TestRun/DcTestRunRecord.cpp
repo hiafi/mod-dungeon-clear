@@ -181,7 +181,9 @@ namespace DcTestRunRecord
             s << ",\"opponent\":";
             AppendEscaped(s, d.opponent);
             s << ",\"opponentEntry\":" << d.opponentEntry
-              << ",\"onBoss\":" << (d.onBoss ? "true" : "false") << '}';
+              << ",\"onBoss\":" << (d.onBoss ? "true" : "false") << ",\"killer\":";
+            AppendEscaped(s, d.killer);
+            s << ",\"killerEntry\":" << d.killerEntry << '}';
         }
         s << "],\"releaseCount\":" << rec.releases.size() << ",\"releases\":[";
         for (std::size_t i = 0; i < rec.releases.size(); ++i)

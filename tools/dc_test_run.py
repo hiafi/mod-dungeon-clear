@@ -702,10 +702,19 @@ def render_deaths(rec):
     deaths = rec.get("deaths") or []
     if not deaths:
         return ["  (none)"]
-    rows = [[mmss(d.get("t")), d.get("name", "?"), d.get("opponent", "?"),
-             d.get("opponentEntry", ""), "ON BOSS" if d.get("onBoss") else ""]
-            for d in deaths]
-    return table(rows, ["at", "who", "killed by", "entry", ""])
+    # "killed by" is the killing blow when the record has one (DeathEntry.killer,
+    # the core's OnPlayerKilledByCreature); older records and deaths the core named
+    # no creature for fall back to what the party was engaged with, marked so.
+    rows = []
+    for d in deaths:
+        killer = d.get("killer") or ""
+        if killer:
+            by, entry = killer, d.get("killerEntry", "")
+        else:
+            by, entry = f'{d.get("opponent", "?")} (engaged)', d.get("opponentEntry", "")
+        rows.append([mmss(d.get("t")), d.get("name", "?"), by, entry,
+                     d.get("opponent", ""), "ON BOSS" if d.get("onBoss") else ""])
+    return table(rows, ["at", "who", "killed by", "entry", "fighting", ""])
 
 
 def render_releases(rec):
