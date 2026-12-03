@@ -113,4 +113,55 @@ namespace DcPullGather
                                                 : std::string());
         return hold;
     }
+
+    bool TrashPathRefused(Player* tank, AiObjectContext* context, DungeonBossInfo const& next,
+                          std::uint32_t targetEntry)
+    {
+        if (!tank || !context || next.kind != DungeonAnchorKind::Boss)
+            return false;
+        Row const* row = Find(tank->GetMapId(), next.entry);
+        if (TrashPathMayOpen(row != nullptr, targetEntry == next.entry, /*released*/ false))
+            return false;   // not a gather boss, or not him: the trash path is untouched
+
+        // Advance the latch exactly as Advance's hook does (it arms inside the
+        // standoff), so this read is never a tick behind it.
+        bool const holding = Holds(tank, context, next);
+
+        DcRunState& run = DcRun::Of(context);
+        DungeonClearMath::BossRegroupLatch const& latch = run.bossRegroup;
+        uint32 const now = getMSTime();
+        uint32 const stamp = now != 0 ? now : 1u;
+        bool const latchReleased = latch.entry == next.entry && latch.released &&
+                                   DungeonClearMath::IsBossRegroupActive(latch, now, DC_BOSS_REGROUP_STALE_MS);
+        Creature* const boss = DcTargeting::GetLiveBoss(tank, context, next.entry);
+        bool const bossInCombat = boss && boss->IsInCombat();
+
+        // The refusal clock. Wider stale window than the latch: the blocking-trash
+        // trigger only asks while the between-pulls gate is green, and a loot or rest
+        // blip must not hand the cap a fresh start every time.
+        constexpr uint32 kClockStaleMs = 5000;
+        TrashPathClock& clock = run.pullGatherTrashClock;
+        bool const fresh = clock.entry != next.entry || clock.lastMs == 0 || now < clock.lastMs ||
+                           now - clock.lastMs > kClockStaleMs;
+        if (fresh)
+            clock = TrashPathClock{next.entry, stamp, 0u, false};
+        clock.lastMs = stamp;
+        uint32 const waited = now >= clock.sinceMs ? now - clock.sinceMs : 0u;
+
+        bool const released = TrashPathReleased(latchReleased, bossInCombat, holding, waited, row->timeoutMs);
+        if (!released && fresh)
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] pull gather: trash path stands down for {} at {:.1f}yd until the gather releases "
+                     "(Advance carries the tank to the standoff)",
+                     tank->GetName(), next.name, boss ? tank->GetExactDist(boss) : 0.0f);
+        else if (released && !latchReleased && !bossInCombat && !clock.escapeLogged)
+        {
+            clock.escapeLogged = true;
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] pull gather: never armed for {} after {} ms ({:.1f}yd) -> letting the trash path "
+                     "open him",
+                     tank->GetName(), next.name, waited, boss ? tank->GetExactDist(boss) : 0.0f);
+        }
+        return !TrashPathMayOpen(true, true, released);
+    }
 }

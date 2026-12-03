@@ -135,6 +135,10 @@ struct DcApproachState
     uint32 lastObjectiveDiagMs = 0;  // at-objective "near but not arrived" diag throttle (getMSTime)
     uint32 lastTargetEntry     = 0;  // committed boss entry the approach is for
     uint32 lootYieldStartMs    = 0;  // loot-yield commit anchor (getMSTime)
+    // The tank's loot-yield give-up was logged for this yield window (cleared with
+    // lootYieldStartMs). It logged every tick, 34 lines in ~6s (tr-20261203-124831-2).
+    bool lootYieldGiveUpLogged = false;
+    bool lootYieldHoldLogged   = false;  // same, for the looting-follower hold past it
     // The heal reposition's breadcrumb glide is in flight (healer only). The heal
     // trigger stops it the tick the heal target is healable again, so the healer
     // never rides it on past range into the boss's melee (DungeonClearHealReposition

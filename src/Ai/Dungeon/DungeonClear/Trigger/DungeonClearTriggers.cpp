@@ -759,10 +759,13 @@ bool DungeonClearBlockingTrashTrigger::IsActive()
         return false;
 
     // The scan nominates the next boss himself once his sphere is on the route,
-    // and the engage-trash walk-in would carry the tank across his aggro edge
-    // past every at-boss gate. For a pull-gather boss, hold here instead (Advance
-    // parks the tank) until the party is in. See DcPullGather.
-    if (trash->GetEntry() == next->entry && DcPullGather::Holds(bot, context, *next))
+    // and the engage-trash path would open him past every at-boss gate: walking in
+    // across his aggro edge (tr-20261203-040040-8), or tagging him with the ranged
+    // opener from 29.3yd, outside the gather's 26.9yd standoff, where Holds alone
+    // said "not holding" (tr-20261203-124831-2). For a pull-gather boss, stand down
+    // until his gather is released; Advance carries the tank to the standoff and
+    // parks it there. Bounded, see DcPullGather::TrashPathRefused.
+    if (DcPullGather::TrashPathRefused(bot, context, *next, trash->GetEntry()))
         return false;
 
     // Don't engage a pack on the FAR side of a closed door. Some doors aren't

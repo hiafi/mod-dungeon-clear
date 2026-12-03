@@ -516,11 +516,17 @@ bool DcPartyState::HasDeadSameMapMember(Player* bot)
 
 bool DcPartyState::IsAnyPartyMemberLooting(Player* bot)
 {
+    return FarthestLootingMemberDist(bot) >= 0.0f;
+}
+
+float DcPartyState::FarthestLootingMemberDist(Player* bot)
+{
+    float farthest = -1.0f;
     if (!bot)
-        return false;
+        return farthest;
     Group* group = bot->GetGroup();
     if (!group)
-        return false;  // Solo tank — no followers to wait on.
+        return farthest;  // Solo tank — no followers to wait on.
 
     for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
     {
@@ -541,9 +547,9 @@ bool DcPartyState::IsAnyPartyMemberLooting(Player* bot)
         AiObjectContext* memberCtx = memberAI->GetAiObjectContext();
         if (memberCtx->GetValue<bool>(DcKey::Stock::CanLoot)->Get() ||
             memberCtx->GetValue<bool>(DcKey::Stock::HasAvailableLoot)->Get())
-            return true;
+            farthest = std::max(farthest, bot->GetExactDist(member));
     }
-    return false;
+    return farthest;
 }
 std::string DcPartyState::DescribePartyNotReady(Player* bot,
                                                     float minHpPct, float minMpPct,

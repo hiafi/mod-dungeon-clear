@@ -804,11 +804,18 @@ bool DungeonClearEngageTrashAction::Execute(Event /*event*/)
     }
 
     // The action-side half of the blocking-trash trigger's pull-gather guard (the
-    // already-queued-basket race): the target is the next boss himself and the
-    // party is not in yet, so park at his aggro edge rather than walk in.
-    if (next->kind == DungeonAnchorKind::Boss && target->GetEntry() == next->entry &&
-        DcPullGather::Holds(bot, context, *next))
+    // already-queued-basket race, and the proximity pick, which can name him too):
+    // the target is the next boss himself and his gather is not released, so this
+    // path never opens him, not even with the ranged opener from outside the
+    // standoff (tr-20261203-124831-2). Inside the standoff, park at his aggro edge;
+    // short of it, yield the tick to Advance, whose glide reaches the standoff and
+    // arms the gather. Bounded, see DcPullGather::TrashPathRefused.
+    if (DcPullGather::TrashPathRefused(bot, context, *next, target->GetEntry()))
     {
+        if (stickyGuid == target->GetGUID())
+            context->GetValue<ObjectGuid>(DcKey::EngageTrashTarget)->Set(ObjectGuid::Empty);
+        if (!DcPullGather::Holds(bot, context, *next))
+            return false;
         DcMovement::StopBot(bot, DcMovement::Stop::Hold);
         DcFaceIfNeeded(bot, target);
         SetPhase(context, "gathering the party before " + next->name);

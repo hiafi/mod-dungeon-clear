@@ -113,6 +113,55 @@ namespace DcPullGather
     // per tick. False (and the latch untouched) for a boss with no row, a boss not
     // spawned or dead, or a tank not yet at the standoff.
     bool Holds(Player* tank, AiObjectContext* context, DungeonBossInfo const& next);
+
+    // TRASH PATH vs the gather. The corridor scan nominates the next boss himself as
+    // blocking trash out to DC_CORRIDOR_LOOKAHEAD (35yd), and engage-trash opens him
+    // with the tank's ranged opener (Shoot/Throw, 8-30yd) from wherever it stands.
+    // Gating that on Holds left 26.9-30yd open, because Holds is false outside the
+    // standoff (sphere 21.9 + buffer 5): heroic Gnomeregan tr-20261203-124831-2 tagged
+    // the Alert System from 29.3yd with the party 23.6yd behind, and the gather never
+    // armed. So for a boss with a row the trash path waits on the gather itself, not
+    // on the standoff distance: Advance carries the tank in (its glide is truncated
+    // at the sphere, so it crosses the standoff and arms the gather), and the at-boss
+    // engage or this path opens him once the latch is released.
+    //
+    // Pure: may the engage-trash path open `target`? Only the next boss with a
+    // gather row, before his gather is released, is refused.
+    inline bool TrashPathMayOpen(bool hasGatherRow, bool isNextBoss, bool released)
+    {
+        return !hasGatherRow || !isNextBoss || released;
+    }
+
+    // Pure: is the gather done with the trash path for this boss? Never a deadlock:
+    // a released latch (party in, the row's timeout, or a fight) and a boss already
+    // fighting both release; while the gather holds, its own timeout bounds the wait;
+    // short of the standoff (the gather never arms: an unreachable spot, a glide that
+    // keeps re-planning) the wait is bounded by `capMs` from the first refusal.
+    inline bool TrashPathReleased(bool latchReleased, bool bossInCombat, bool gatherHolding,
+                                  std::uint32_t unarmedWaitMs, std::uint32_t capMs)
+    {
+        if (latchReleased || bossInCombat)
+            return true;
+        if (gatherHolding)
+            return false;
+        return unarmedWaitMs >= capMs;
+    }
+
+    // The refusal clock behind `unarmedWaitMs`: first and last tick the trash path
+    // was refused for `entry`. Goes stale (a fresh wait) when nobody asks for a while.
+    struct TrashPathClock
+    {
+        std::uint32_t entry = 0;
+        std::uint32_t sinceMs = 0;
+        std::uint32_t lastMs = 0;
+        bool escapeLogged = false;
+    };
+
+    // Must the engage-trash path (trigger and action) stand down for `target`? Advances
+    // the gather latch the way Holds does and the refusal clock, logs the refusal and
+    // a cap escape once each. False for every boss without a row and every other target.
+    bool TrashPathRefused(Player* tank, AiObjectContext* context, DungeonBossInfo const& next,
+                          std::uint32_t targetEntry);
 }
 
 #endif  // _PLAYERBOT_DCPULLGATHER_H

@@ -110,3 +110,55 @@ TEST(DcPullGatherTest, BossAlreadyFightingReleasesAtOnce)
     EXPECT_FALSE(DungeonClearMath::ShouldHoldBossRegroup(true, false, entry, 1500, 15000, 2000, latch));
     EXPECT_TRUE(latch.released);
 }
+
+TEST(DcPullGatherTest, TrashPathRefusesOnlyTheUnreleasedGatherBoss)
+{
+    using DcPullGather::TrashPathMayOpen;
+    // No gather row: every boss keeps the old trash path.
+    EXPECT_TRUE(TrashPathMayOpen(/*hasGatherRow*/ false, /*isNextBoss*/ true, /*released*/ false));
+    // A gather boss, but the target is someone else (his trash).
+    EXPECT_TRUE(TrashPathMayOpen(true, false, false));
+    // The gather boss himself, gather not released: refused.
+    EXPECT_FALSE(TrashPathMayOpen(true, true, false));
+    // The gather boss himself, released: the path may open him.
+    EXPECT_TRUE(TrashPathMayOpen(true, true, true));
+}
+
+TEST(DcPullGatherTest, RangedOpenerOutsideTheStandoffIsRefused)
+{
+    // tr-20261203-124831-2: the tank shot the Alert System from 29.3yd (Shoot/Throw
+    // reach 30) while the standoff is sphere 21.9 + buffer 5 = 26.9yd. The old guard
+    // asked InStandoff, which is false there, so the path opened him.
+    float const tank = 29.3f;
+    float const sphere = 21.9f;
+    float const buffer = 5.0f;
+    float const openerReach = 30.0f;
+    EXPECT_FALSE(DcPullGather::InStandoff(tank, sphere, buffer));
+    EXPECT_TRUE(tank <= openerReach);
+    // The new guard does not look at the distance: unarmed, not fighting, 1s into
+    // the wait, the latch is not released, so the path stays shut.
+    bool const released =
+        DcPullGather::TrashPathReleased(/*latchReleased*/ false, /*bossInCombat*/ false, /*gatherHolding*/ false,
+                                        /*unarmedWaitMs*/ 1000, /*capMs*/ 15000);
+    EXPECT_FALSE(released);
+    EXPECT_FALSE(DcPullGather::TrashPathMayOpen(true, true, released));
+}
+
+TEST(DcPullGatherTest, TrashPathRefusalNeverDeadlocks)
+{
+    using DcPullGather::TrashPathReleased;
+    // Latch released (party in, the row's 15s timeout, or a fight): open.
+    EXPECT_TRUE(TrashPathReleased(true, false, false, 0, 15000));
+    // The boss is already fighting the party: open at once.
+    EXPECT_TRUE(TrashPathReleased(false, true, false, 0, 15000));
+    EXPECT_TRUE(TrashPathReleased(false, true, true, 0, 15000));
+    // The gather holds: its own timeout bounds it, the unarmed cap does not cut it short.
+    EXPECT_FALSE(TrashPathReleased(false, false, true, 40000, 15000));
+    // Never armed (an unreachable standoff): refused until the cap, then open.
+    EXPECT_FALSE(TrashPathReleased(false, false, false, 14999, 15000));
+    EXPECT_TRUE(TrashPathReleased(false, false, false, 15000, 15000));
+    // The Alert System's row caps it at its gather timeout.
+    DcPullGather::Row const* row = DcPullGather::Find(DcGnomeregan::MAP_ID, DcGnomeregan::NPC_ALERT_SYSTEM);
+    ASSERT_NE(row, nullptr);
+    EXPECT_TRUE(TrashPathReleased(false, false, false, row->timeoutMs, row->timeoutMs));
+}

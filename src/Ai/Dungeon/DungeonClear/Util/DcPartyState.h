@@ -197,6 +197,12 @@ public:
     // looting; the caller bounds the wait with a commit-timeout.
     static bool IsAnyPartyMemberLooting(Player* bot);
 
+    // The same walk, as the distance from `bot` to the FARTHEST such looting member
+    // (-1 when nobody is looting). The tank's loot-yield holds past its own timeout
+    // while that member is beyond the follow lag (DungeonClearMath::
+    // ShouldHoldForLootingFollower).
+    static float FarthestLootingMemberDist(Player* bot);
+
     // Builds a short, human-readable account of who the tank is waiting on to
     // become pull-ready, using the SAME thresholds IsPartyReady is called with
     // (so the description always matches the gate that actually holds the

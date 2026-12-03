@@ -741,11 +741,12 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
     // can burn the full yield timeout below; followers do the same in their
     // follow-tank yield, which is what actually shortens IsAnyPartyMemberLooting.
     DcLootPolicy::MaybeGiveUpCampedLoot(botAI, DC_LOOT_CAMP_TIMEOUT_MS, DC_LOOT_GIVEUP_TTL_MS);
-    uint32& lootYieldStart =
-        context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().lootYieldStartMs;
+    DcApproachState& appr = context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get();
+    uint32& lootYieldStart = appr.lootYieldStartMs;
+    float const farthestLooter = DcPartyState::FarthestLootingMemberDist(bot);
     bool const lootYield =
         AI_VALUE(bool, DcKey::Stock::HasAvailableLoot) || AI_VALUE(bool, DcKey::Stock::CanLoot) ||
-        DcPartyState::IsAnyPartyMemberLooting(bot);
+        farthestLooter >= 0.0f;
     if (lootYield)
     {
         uint32 const now = getMSTime();
@@ -759,10 +760,36 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
             // GiveUpCurrentLoot blacklists our committed loot; StripSkippedLoot
             // next tick removes it so the flags clear. Don't reset lootYieldStart
             // here: keep it expired so we keep advancing until the flags drop.
+            // Logged once per yield: a follower's flag keeps this branch live every
+            // tick (tr-20261203-124831-2 logged it 34 times in ~6s).
             DcLootPolicy::GiveUpCurrentLoot(botAI, DC_LOOT_GIVEUP_TTL_MS);
-            LOG_INFO("playerbots.dungeonclear",
-                     "[DC:{}] loot-yield timed out after {}ms -> giving up on corpse, advancing",
-                     bot->GetName(), now - lootYieldStart);
+            if (!appr.lootYieldGiveUpLogged)
+            {
+                appr.lootYieldGiveUpLogged = true;
+                LOG_INFO("playerbots.dungeonclear",
+                         "[DC:{}] loot-yield timed out after {}ms -> giving up on corpse, advancing",
+                         bot->GetName(), now - lootYieldStart);
+            }
+
+            // Our corpse is given up, but a follower still looting keeps its own
+            // window and stays on its corpse while we glide on: the party strung out
+            // behind the tank on the Alert System approach (tr-20261203-124831-2).
+            // Hold while that follower is beyond the follow lag, for at most one more
+            // timeout, so a corpse nobody can finish still lets us go.
+            if (DungeonClearMath::ShouldHoldForLootingFollower(
+                    farthestLooter, DcSettings::GetFloat(bot, "PullDynamicPartyLag"), now - lootYieldStart,
+                    DC_LOOT_YIELD_TIMEOUT_MS))
+            {
+                if (!appr.lootYieldHoldLogged)
+                {
+                    appr.lootYieldHoldLogged = true;
+                    LOG_INFO("playerbots.dungeonclear",
+                             "[DC:{}] loot-yield: holding for a follower still looting {:.1f}yd back",
+                             bot->GetName(), farthestLooter);
+                }
+                DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+                return Step::ReturnFalse;
+            }
         }
         else
         {
@@ -776,6 +803,8 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
     else
     {
         lootYieldStart = 0;  // not looting -> reset the commit timer
+        appr.lootYieldGiveUpLogged = false;
+        appr.lootYieldHoldLogged = false;
     }
     return Step::Continue;
 }

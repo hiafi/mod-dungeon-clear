@@ -393,6 +393,17 @@ namespace DungeonClearMath
                                  std::uint32_t stampMs, std::uint32_t now,
                                  std::uint32_t holdMs);
 
+    // The tank's loot-yield after its own commit-timeout (pure). Past the timeout
+    // the tank gives up its own corpse and advances, but a follower still looting
+    // keeps its own 15s window and stays on its corpse, so the tank glided ~6s
+    // ahead of it (tr-20261203-124831-2, Mobile Alert System approach). Returns
+    // true to keep HOLDING while a looting follower is more than `followLag` behind
+    // (`farthestLooterDist` < 0 = nobody looting). Bounded: never past a second
+    // `timeoutMs` from the yield's start, so a corpse nobody can finish still lets
+    // the tank go.
+    bool ShouldHoldForLootingFollower(float farthestLooterDist, float followLag,
+                                      std::uint32_t waitedMs, std::uint32_t timeoutMs);
+
     // The boss engage's last resort (pure): tag the boss from the standoff because
     // the walk-in is refused. The at-boss trigger fires the engage once the party is
     // ready, and the engage walks the tank at the boss; when stock finds no route

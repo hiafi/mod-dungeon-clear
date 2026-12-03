@@ -3994,3 +3994,22 @@ TEST(DungeonClearMathTest, RescueReanchorSetbackFitsInsideTheCampGate)
     // A degenerate gate never yields a negative setback.
     EXPECT_NEAR(RescueReanchorSetback(35.0f, 3.0f, true), 0.0f, 1e-5f);
 }
+
+TEST(DungeonClearMathTest, LootYieldHoldsForAFarLootingFollowerBounded)
+{
+    using DungeonClearMath::ShouldHoldForLootingFollower;
+    constexpr std::uint32_t kTimeout = 15000;
+    constexpr float kLag = 15.0f;
+
+    // tr-20261203-124831-2: a follower still looting ~24yd back, 15-21s into the
+    // tank's yield: hold instead of gliding on.
+    EXPECT_TRUE(ShouldHoldForLootingFollower(23.6f, kLag, 15029, kTimeout));
+    EXPECT_TRUE(ShouldHoldForLootingFollower(23.6f, kLag, 20807, kTimeout));
+    // Nobody looting, or the looter within the follow lag: no hold.
+    EXPECT_FALSE(ShouldHoldForLootingFollower(-1.0f, kLag, 16000, kTimeout));
+    EXPECT_FALSE(ShouldHoldForLootingFollower(15.0f, kLag, 16000, kTimeout));
+    EXPECT_FALSE(ShouldHoldForLootingFollower(8.0f, kLag, 16000, kTimeout));
+    // Bounded at a second timeout from the yield's start.
+    EXPECT_TRUE(ShouldHoldForLootingFollower(40.0f, kLag, 2 * kTimeout - 1, kTimeout));
+    EXPECT_FALSE(ShouldHoldForLootingFollower(40.0f, kLag, 2 * kTimeout, kTimeout));
+}

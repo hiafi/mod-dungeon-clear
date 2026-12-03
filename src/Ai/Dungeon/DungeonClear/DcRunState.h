@@ -20,6 +20,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Util/DcChessConductor.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcProgressWatchdog.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPullGather.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRunProgress.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRunWing.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcThrottle.h"
@@ -178,6 +179,11 @@ struct DcRunState
     // Followers read it on the leader to close in. See
     // DungeonClearMath::ShouldHoldBossRegroup.
     DungeonClearMath::BossRegroupLatch bossRegroup;
+
+    // How long the engage-trash path has been refused the next pull-gather boss while
+    // his gather has not armed (tr-20261203-124831-2). Bounds that refusal so a gather
+    // that never arms can't hold the run. See DcPullGather::TrashPathRefused.
+    DcPullGather::TrashPathClock pullGatherTrashClock;
 
     // === cross-bot leader-fight signals (were the g_* file-static maps) ============
     // Both are keyed, in the old design, by the LEADER's GUID and only ever read/
