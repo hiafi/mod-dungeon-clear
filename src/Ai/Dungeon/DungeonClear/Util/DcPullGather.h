@@ -118,7 +118,7 @@ namespace DcPullGather
     // blocking trash out to DC_CORRIDOR_LOOKAHEAD (35yd), and engage-trash opens him
     // with the tank's ranged opener (Shoot/Throw, 8-30yd) from wherever it stands.
     // Gating that on Holds left 26.9-30yd open, because Holds is false outside the
-    // standoff (sphere 21.9 + buffer 5): heroic Gnomeregan tr-20261203-124831-2 tagged
+    // standoff (then sphere 21.9 + buffer 5): heroic Gnomeregan tr-20261203-124831-2 tagged
     // the Alert System from 29.3yd with the party 23.6yd behind, and the gather never
     // armed. So for a boss with a row the trash path waits on the gather itself, not
     // on the standoff distance: Advance carries the tank in (its glide is truncated

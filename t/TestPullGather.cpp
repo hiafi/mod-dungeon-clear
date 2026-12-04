@@ -29,9 +29,9 @@ TEST(DcPullGatherTest, TheAlertSystemCarriesTheOnlyRow)
 {
     DcPullGather::Row const* row = DcPullGather::Find(DcGnomeregan::MAP_ID, DcGnomeregan::NPC_ALERT_SYSTEM);
     ASSERT_NE(row, nullptr);
-    EXPECT_FLOAT_EQ(row->radius, 8.0f);
+    EXPECT_FLOAT_EQ(row->radius, 5.0f);
     EXPECT_EQ(row->timeoutMs, 15000u);
-    EXPECT_GT(row->standoffBuffer, 0.0f);
+    EXPECT_FLOAT_EQ(row->standoffBuffer, 3.0f);
     // Bounded like the regroup it extends, never longer.
     EXPECT_LE(row->timeoutMs, DC_BOSS_REGROUP_TIMEOUT_MS);
     // Tighter than the generic regroup, or it would gather nobody new.
@@ -51,6 +51,30 @@ TEST(DcPullGatherTest, StandoffIsTheAggroSpherePlusTheBuffer)
     EXPECT_TRUE(DcPullGather::InStandoff(21.6f, 21.9f, 5.0f));
     EXPECT_FALSE(DcPullGather::InStandoff(27.0f, 21.9f, 5.0f));
     EXPECT_FALSE(DcPullGather::InStandoff(49.1f, 21.9f, 5.0f));
+}
+
+TEST(DcPullGatherTest, AlertGatherReleasesInsideTheCameraLine)
+{
+    // STAGE-HEROIC-6 GN2 DIAG, fix C: with buffer 5 and radius 8 the tank armed at
+    // 26.0yd and the party zoned in at 30.0-33.5yd, past his 30yd cameras.
+    DcPullGather::Row const* row = DcPullGather::Find(DcGnomeregan::MAP_ID, DcGnomeregan::NPC_ALERT_SYSTEM);
+    ASSERT_NE(row, nullptr);
+    float const sphere = 21.9f;      // AggroReach + PullEnRouteMargin, live
+    float const cameraLine = 30.0f;  // the cameras watch past this
+    // Worst case at the release: tank on the standoff edge, a member `radius` beyond it.
+    EXPECT_LE(sphere + row->standoffBuffer + row->radius, cameraLine);
+    EXPECT_TRUE(DcPullGather::InStandoff(24.9f, sphere, row->standoffBuffer));
+    EXPECT_FALSE(DcPullGather::InStandoff(25.0f, sphere, row->standoffBuffer));
+    // The old park spot no longer arms: Advance glides on.
+    EXPECT_FALSE(DcPullGather::InStandoff(26.0f, sphere, row->standoffBuffer));
+    // Advance still crosses the standoff: its glide is truncated on the sphere edge
+    // plus the edge backoff, which is inside the standoff, so the gather arms.
+    EXPECT_TRUE(DcPullGather::InStandoff(sphere + DC_AVOID_EDGE_BACKOFF, sphere, row->standoffBuffer));
+    EXPECT_LT(DC_AVOID_EDGE_BACKOFF, row->standoffBuffer);
+    // Follow-tank trails at the shipped FollowDistance 1.5 (<= 6yd), so the radius is
+    // reachable; a release at the radius is gathered, just past it is not.
+    EXPECT_TRUE(ReadParty({At(1.5f), At(5.0f)}, row->radius).gathered);
+    EXPECT_FALSE(ReadParty({At(1.5f), At(5.1f)}, row->radius).gathered);
 }
 
 TEST(DcPullGatherTest, StragglerPastTheRadiusHoldsTheGather)
@@ -127,11 +151,14 @@ TEST(DcPullGatherTest, TrashPathRefusesOnlyTheUnreleasedGatherBoss)
 TEST(DcPullGatherTest, RefusalOutsideTheStandoffDoesNotDependOnDistance)
 {
     // tr-20261203-124831-2: the tank shot the Alert System from 29.3yd (Shoot/Throw
-    // reach 30) while the standoff is sphere 21.9 + buffer 5 = 26.9yd. The old guard
-    // asked InStandoff, which is false there, so the path opened him.
+    // reach 30) while the standoff was sphere 21.9 + buffer 5 = 26.9yd (24.9yd since
+    // fix C). The old guard asked InStandoff, which is false there, so the path
+    // opened him. The live row's buffer keeps 29.3yd outside.
     float const tank = 29.3f;
     float const sphere = 21.9f;
-    float const buffer = 5.0f;
+    DcPullGather::Row const* row = DcPullGather::Find(DcGnomeregan::MAP_ID, DcGnomeregan::NPC_ALERT_SYSTEM);
+    ASSERT_NE(row, nullptr);
+    float const buffer = row->standoffBuffer;
     EXPECT_FALSE(DcPullGather::InStandoff(tank, sphere, buffer));
     // The new guard does not look at the distance: unarmed, not fighting, 1s into
     // the wait, the latch is not released, so the path stays shut.

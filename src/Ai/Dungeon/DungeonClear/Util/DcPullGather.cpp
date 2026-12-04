@@ -33,13 +33,16 @@ namespace DcPullGather
             // (gnomeregan-build STAGE-HEROIC-1 DIAG, fix B; since HEROIC-1 they warn
             // first, Spot only after a 2s hold and never in the pull's first 5s, and
             // a camera Spot no longer costs the heroic Self-destruct clock).
-            // The trash path opens him from where the gather parked the tank, the
-            // first tick inside the standoff (sphere 21.9 + buffer 5), so ~26-26.9yd
-            // with Shoot/Throw: a member 8yd behind can be ~35yd out, past 30yd. The
-            // 5s grace covers that; if a 0.5s camera ever returns, keep
-            // standoffBuffer + sphere + radius <= 30.
-            { DcGnomeregan::MAP_ID, DcGnomeregan::NPC_ALERT_SYSTEM, /*radius*/ 8.0f, /*timeoutMs*/ 15000,
-              /*standoffBuffer*/ 5.0f },
+            // The gather arms on the first tick inside the standoff (sphere 21.9 +
+            // buffer 3 = 24.9yd; the Advance glide stops at sphere + 1yd edge
+            // backoff = 22.9yd, so it always crosses it) and releases with every
+            // bot within 5yd of the tank: 21.9 + 3 + 5 = 29.9yd, so the party stands
+            // inside his 30yd camera line when he is tagged. With buffer 5 and
+            // radius 8 the tank parked at 26yd and members zoned in at 30-34yd; the
+            // heroic lights then kept them out past the 5s grace (STAGE-HEROIC-6
+            // GN2 DIAG, fix C). Keep standoffBuffer + sphere + radius <= 30.
+            { DcGnomeregan::MAP_ID, DcGnomeregan::NPC_ALERT_SYSTEM, /*radius*/ 5.0f, /*timeoutMs*/ 15000,
+              /*standoffBuffer*/ 3.0f },
         };
         return rows;
     }
