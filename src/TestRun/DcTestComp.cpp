@@ -141,7 +141,11 @@ namespace DcTestComp
 
     std::vector<Slot> BuildComp(std::uint32_t seed, std::size_t size, Roster roster)
     {
-        Quota const q = RoleQuota(size);
+        return BuildComp(seed, RoleQuota(size), roster);
+    }
+
+    std::vector<Slot> BuildComp(std::uint32_t seed, Quota const& q, Roster roster)
+    {
         std::uint32_t state = seed;
         std::map<std::uint8_t, std::size_t> classUse;
         std::vector<Slot> comp;

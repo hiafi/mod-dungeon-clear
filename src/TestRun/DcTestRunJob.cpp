@@ -14,6 +14,7 @@
 #include <set>
 
 #include "CharacterCache.h"
+#include "Config.h"
 #include "DBCStores.h"
 #include "Chat.h"
 #include "Creature.h"
@@ -58,6 +59,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "TestRun/DcDiagSnapshot.h"
 #include "TestRun/DcTestComp.h"
+#include "TestRun/DcRaidTestProfile.h"
 #include "Lab/DcLabOracles.h"
 #include "Lab/DcLabPaths.h"
 #include "Lab/DcLabRecorder.h"
@@ -285,6 +287,7 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     }
     _record.successPredicate = DcTestDungeonRegistry::DescribePredicate(row.success);
     _record.runId = MakeRunId();
+    InitRaidProfile();   // the raid test profile (its log line names the run id)
     _record.planId = planId;
     _record.dungeon = row.token;
     _record.dungeonName = row.name;
@@ -300,14 +303,14 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _record.overallS = _limits.overallTimeoutMs / 1000;
 
     // The core's next global reset for the difficulty this run will form at
-    // (SetupGroup: a raid at 10-man normal, a dungeon at heroic or normal).
+    // (SetupGroup: a raid at its run difficulty, a dungeon at heroic or normal).
     // Normal 5-mans have no reset time (0). Read now so the start message can
     // warn, and kept so a "left the dungeon" right after it reads as the reset.
     _resetAtS = 0;
     _resetWarning.clear();
     if (_isRaidMap || _heroic)
     {
-        Difficulty const difficulty = _isRaidMap ? RAID_DIFFICULTY_10MAN_NORMAL : DUNGEON_DIFFICULTY_HEROIC;
+        Difficulty const difficulty = Difficulty(DcTestDungeonRegistry::RunDifficulty(_isRaidMap, _heroic));
         _resetAtS = static_cast<int64>(sInstanceSaveMgr->GetResetTimeFor(_mapId, difficulty));
         _resetWarning = DcInstanceReset::StartWarning(static_cast<int64>(std::time(nullptr)),
                                                       static_cast<int64>(_record.overallS), _resetAtS);
@@ -315,6 +318,179 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
             LOG_WARN("playerbots.dungeonclear", "TESTRUN {} {} map={} difficulty={} reset_at={}", _record.runId,
                      _resetWarning, _mapId, static_cast<uint32>(difficulty), _resetAtS);
     }
+}
+
+void DcTestRunJob::InitRaidProfile()
+{
+    // Raid test profile (Zul'Gurub): the per-boss test health table is read once,
+    // here, so the run is reproducible from its own log whatever the conf says
+    // later. testhealth=N (SetTestHealthOverride) beats it for every boss.
+    _raidProfile = _isRaidMap ? DcRaidTestProfile::Find(_mapId) : nullptr;
+    _testHealthOverride = 0;
+    _testHealthTable.clear();
+    _profileSlotStates.fill(0);
+    _profileSlotsSeeded = false;
+    _profileWipes = 0;
+    _profileTickMs = 0;
+    _profileLastSummonMs = 0;
+    _profileLastArm = 0;
+    _profileKnobSilentLogged = false;
+    _successHeldMs = 0;
+    _profileOptInInstance = 0;
+    if (_raidProfile && _raidProfile->healthConfKey[0])
+    {
+        std::string bad;
+        std::string const text = sConfigMgr->GetOption<std::string>(_raidProfile->healthConfKey, "", false);
+        _testHealthTable = DcRaidTestProfile::ParseHealthTable(*_raidProfile, text, &bad);
+        if (!bad.empty())
+            LOG_WARN("playerbots.dungeonclear", "TESTRUN {} {} ignores the pairs it cannot read: {}",
+                     _record.runId, _raidProfile->healthConfKey, bad);
+        LOG_INFO("playerbots.dungeonclear",
+                 "TESTRUN {} raid test profile map {}: {} difficulty, test health table '{}' ({} bosses), wipe cap "
+                 "{}, kill tail {} ms",
+                 _record.runId, _mapId, _heroic ? "raid heroic (2)" : "normal (0)", text, _testHealthTable.size(),
+                 _raidProfile->wipeCap, _raidProfile->killTailMs);
+    }
+}
+
+bool DcTestRunJob::SetTestHealthOverride(uint32 pct)
+{
+    if (!_raidProfile)
+        return false;
+    _testHealthOverride = pct;
+    LOG_INFO("playerbots.dungeonclear", "TESTRUN {} testhealth={} on every boss pull (over the conf table)",
+             _record.runId, pct);
+    return true;
+}
+
+void DcTestRunJob::ApplyProfileOptIns(AiObjectContext* ctx)
+{
+    if (!_raidProfile || _isScenario || !ctx)
+        return;
+    // Once per run instance, as ApplyScenarioSkips opts a focus in: a summoned
+    // encounter the run itself skipped later (its event failed) stays skipped.
+    uint32 const runInstance = ctx->GetValue<uint32>(DcKey::RunInstance)->Get();
+    if (runInstance == _profileOptInInstance)
+        return;
+    std::unordered_set<uint32>& skipped = ctx->GetValue<std::unordered_set<uint32>&>(DcKey::Skipped)->Get();
+    for (std::size_t i = 0; i < _raidProfile->encounterCount; ++i)
+        if (_raidProfile->encounters[i].summon)
+            skipped.erase(_raidProfile->encounters[i].entry);
+    _profileOptInInstance = runInstance;
+}
+
+std::string DcTestRunJob::TickRaidProfile(Player* tank, AiObjectContext* ctx, uint32 dt)
+{
+    if (!_raidProfile || !tank || !ctx)
+        return "";
+    _profileTickMs += dt;
+    if (_profileTickMs < 1000)
+        return "";
+    _profileTickMs = 0;
+    InstanceScript* inst = DcTargeting::GetInstanceScript(tank);
+    if (!inst)
+        return "";
+    DcRaidTestProfile::Profile const& p = *_raidProfile;
+
+    // The wipe cap: an attempt that ended without a kill (IN_PROGRESS back to
+    // NOT_STARTED or FAIL) on any encounter slot counts one.
+    bool anyFightLive = false;
+    for (std::size_t i = 0; i < p.encounterCount; ++i)
+    {
+        DcZulGurub::Encounter const& e = p.encounters[i];
+        if (e.slot >= _profileSlotStates.size())
+            continue;
+        uint32 const state = static_cast<uint32>(inst->GetBossState(e.slot));
+        if (state == DcZulGurub::STATE_IN_PROGRESS)
+            anyFightLive = true;
+        if (_profileSlotsSeeded && DcRaidTestProfile::AttemptEnded(_profileSlotStates[e.slot], state))
+        {
+            ++_profileWipes;
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} wipe {} on {} (slot {} {} -> {}), cap {}", _record.runId,
+                     _profileWipes, std::string(e.key), e.slot, _profileSlotStates[e.slot], state, p.wipeCap);
+        }
+        _profileSlotStates[e.slot] = state;
+    }
+    _profileSlotsSeeded = true;
+    if (DcRaidTestProfile::WipeCapHit(_profileWipes, p.wipeCap))
+        return "wipe cap: " + std::to_string(_profileWipes) + " wipes (at most " + std::to_string(p.wipeCap - 1) +
+               " allowed)" + DcTestRun::BlameSuffix(DeathBlame());
+
+    std::optional<DungeonBossInfo> const next =
+        ctx->GetValue<std::optional<DungeonBossInfo>>(DcKey::NextDungeonBoss)->Get();
+    if (!next.has_value())
+        return "";
+    DcZulGurub::Encounter const* enc = DcRaidTestProfile::EncounterOf(p, next->entry);
+    if (!enc)
+        return "";
+    uint32 const slotState = static_cast<uint32>(inst->GetBossState(enc->slot));
+
+    // The test health scale (section 7 #11 A): armed before every pull of the
+    // next boss, the retry after a wipe included (the knob is next-pull only and
+    // lapses after 10 min, so it is re-armed whenever it reads unarmed).
+    if (p.testHealthDataId)
+    {
+        uint32 const want = DcRaidTestProfile::HealthFor(_testHealthTable, enc->key, _testHealthOverride);
+        uint32 const armedNow = inst->GetData(p.testHealthDataId);
+        if (uint32 const write = DcRaidTestProfile::ArmValue(want, slotState, anyFightLive, armedNow))
+        {
+            inst->SetData(p.testHealthDataId, write);
+            uint32 const after = inst->GetData(p.testHealthDataId);
+            bool const took = write == 100 ? after == 0 : after == write;
+            if (took && write != _profileLastArm)
+                LOG_INFO("playerbots.dungeonclear", "TESTRUN {} test health {} for {} (next pull only)",
+                         _record.runId, write == 100 ? std::string("cleared") : std::to_string(write) + "%",
+                         std::string(enc->key));
+            else if (!took && !_profileKnobSilentLogged)
+            {
+                _profileKnobSilentLogged = true;
+                LOG_WARN("playerbots.dungeonclear",
+                         "TESTRUN {} test health {} for {} not taken: instance data {} reads {} (does the instance "
+                         "forward it to the raid test knob?); the boss fights at full health",
+                         _record.runId, write, std::string(enc->key), p.testHealthDataId, after);
+            }
+            _profileLastArm = write;
+        }
+    }
+
+    // The summoned encounters (Df-36): the instance's one summon path, flagged
+    // as a test, once the tank is near the anchor and no body of it lives.
+    if (enc->summon && p.summonDataId)
+    {
+        bool bodyAlive = false;
+        for (uint32 const body : enc->bodies)
+            if (body && DcTargeting::FindLiveCreatureOnMap(tank, body))
+                bodyAlive = true;
+        bool const near = tank->GetDistance2d(next->x, next->y) <= p.summonNearYd;
+        // The staging ground's pre-clear (the event's ClearRadius step) must be
+        // done first: the tank on its center, out of combat, and no listed trash
+        // left inside it (the same reach-filtered scan the step judges by).
+        bool groundClear = true;
+        if (DcZulGurub::PointClear const* clear = DcZulGurub::SummonPreClear(enc->summon))
+        {
+            static std::vector<uint32> const kGahzTrash(DcZulGurub::GAHZ_BANK_TRASH.begin(),
+                                                        DcZulGurub::GAHZ_BANK_TRASH.end());
+            static std::vector<uint32> const kEdgeTrash(DcZulGurub::EDGE_BRAZIER_TRASH.begin(),
+                                                        DcZulGurub::EDGE_BRAZIER_TRASH.end());
+            std::vector<uint32> const& trash = enc->summon == DcZulGurub::SUMMON_EDGE ? kEdgeTrash : kGahzTrash;
+            bool const onCentre = tank->GetExactDist(clear->center.x, clear->center.y, clear->center.z) <=
+                                  DcZulGurub::PRE_CLEAR_JUDGE_RADIUS;
+            groundClear = onCentre && !tank->IsInCombat() &&
+                          !DcTargeting::NearestHostileNearPoint(tank, ctx, clear->center.x, clear->center.y,
+                                                                clear->center.z, clear->radius, clear->zBand,
+                                                                &trash);
+        }
+        bool const cooled = _profileLastSummonMs == 0 || _monitorMs - _profileLastSummonMs >= 15000;
+        if (cooled && DcRaidTestProfile::SummonDue(slotState, bodyAlive, near, groundClear))
+        {
+            _profileLastSummonMs = _monitorMs ? _monitorMs : 1;
+            inst->SetData(p.summonDataId, enc->summon | p.summonByGm);
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} test summon {} (instance data {} = {}): verdict {}",
+                     _record.runId, std::string(enc->key), p.summonDataId, enc->summon | p.summonByGm,
+                     inst->GetData(p.summonDataId));
+        }
+    }
+    return "";
 }
 
 std::unique_ptr<DcTestRunJob> DcTestRunJob::Create(Player* gm, DcTestDungeonRegistry::Row const& row,
@@ -344,12 +520,18 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::Create(Player* gm, DcTestDungeonRegi
 
     // size 0 keeps the classic 5-man draw (distinct classes) bit-for-bit; a
     // requested size uses the quota'd raid comp (duplicates spread evenly).
+    // A raid test profile map (Zul'Gurub) draws its own role quotas: 2 / 4 / 14 at 20.
     std::vector<DcTestComp::Slot> comp;
+    MapEntry const* mapEntry = sMapStore.LookupEntry(row.mapId);
+    DcRaidTestProfile::Profile const* profile =
+        mapEntry && mapEntry->IsRaid() ? DcRaidTestProfile::Find(row.mapId) : nullptr;
     if (size == 0)
     {
         auto const classic = DcTestComp::BuildComp(seed, roster);
         comp.assign(classic.begin(), classic.end());
     }
+    else if (profile)
+        comp = DcTestComp::BuildComp(seed, DcRaidTestProfile::RaidQuota(size), roster);
     else
         comp = DcTestComp::BuildComp(seed, size, roster);
     return CreateWithComp(gm, row, level, seed, heroic, gear, comp, reservedGuids, planId, err);
@@ -376,7 +558,11 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateWithComp(Player* gm, DcTestDun
     // Resolve the gear ceiling against the conf once, here: a run that took 40
     // minutes must be reproducible from its record even if somebody reloaded
     // the config while it was in the dungeon.
-    job->_gear = DcTestGearTiers::Resolve(gear, DC_PB_CONFIG(AutoGearScoreLimit, autoGearScoreLimit),
+    // A raid test profile run fills the fields it left at the server default from
+    // the profile (section 7 #12 A: ilvl 66 normal, 76 heroic, epic).
+    DcTestGearTiers::Spec const effectiveGear =
+        job->_raidProfile ? DcRaidTestProfile::DefaultGear(*job->_raidProfile, heroic, gear) : gear;
+    job->_gear = DcTestGearTiers::Resolve(effectiveGear, DC_PB_CONFIG(AutoGearScoreLimit, autoGearScoreLimit),
                                           DC_PB_CONFIG(AutoGearQualityLimit, autoGearQualityLimit));
     job->_record.gearIlvl = job->_gear.ilvl;
     job->_record.gearQuality = job->_gear.quality;
@@ -1161,10 +1347,12 @@ void DcTestRunJob::TickGrouping()
             group->SetGroupMemberFlag(tank->GetGUID(), true, MEMBER_FLAG_MAINTANK);
         }
         if (IsRaidMap())
-            // Classic raids run at raid difficulty 0 (10-man normal); the
-            // heroic flag is a dungeon-mode concept and never reaches here for
-            // a raid row (the registry validation refuses it).
-            group->SetRaidDifficulty(RAID_DIFFICULTY_10MAN_NORMAL);
+            // Classic raids run at raid difficulty 0 (10-man normal). A raid
+            // row that offers heroic (heroicLevel, the registry validation
+            // refuses the rest) runs the raid heroic, difficulty 2: Zul'Gurub's
+            // rework (309 / 2, F57). Set before the teleport, as the client's
+            // raid difficulty menu would.
+            group->SetRaidDifficulty(_heroic ? RAID_DIFFICULTY_10MAN_HEROIC : RAID_DIFFICULTY_10MAN_NORMAL);
         else
             group->SetDungeonDifficulty(_heroic ? DUNGEON_DIFFICULTY_HEROIC
                                                 : DUNGEON_DIFFICULTY_NORMAL);
@@ -1560,6 +1748,10 @@ void DcTestRunJob::TickStarting()
         // focuses one counts its focus below.
         _record.bossesTotal = static_cast<uint32>(std::count_if(
             bosses.begin(), bosses.end(), [](DungeonBossInfo const& b) { return !b.optionalByDesign; }));
+        // A raid test profile's full clear runs its summoned encounters too
+        // (ApplyProfileOptIns): they count.
+        if (_raidProfile && !_isScenario)
+            _record.bossesTotal = static_cast<uint32>(bosses.size());
 
         // SCENARIO: the run is scoped to its focus. Every focus entry must be
         // on this map's live roster — the registry gtest can only check the
@@ -1661,6 +1853,12 @@ void DcTestRunJob::TickStarting()
                      _record.successPredicate.empty() ? "all-cleared" : _record.successPredicate,
                      _success.IsSet() ? " + " + std::to_string(_successGraceMs / 1000) + "s grace"
                                       : std::string());
+        }
+        else if (_raidProfile)
+        {
+            // The same transition first (it wipes Skipped), then the opt-in.
+            DcTargeting::ResetCompletionLatchesForNewInstance(tank, ctx);
+            ApplyProfileOptIns(ctx);
         }
         if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
             _lastMask = inst->GetCompletedEncounterMask();
@@ -2099,6 +2297,19 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
         AiObjectContext* ctx = tankAI->GetAiObjectContext();
         DcRunState const& rs = DcRun::Of(ctx);
 
+        // Raid test profile knobs (Zul'Gurub): the test health scale, the test
+        // summon and the wipe cap.
+        if (_raidProfile)
+        {
+            ApplyProfileOptIns(ctx);
+            std::string const capped = TickRaidProfile(tank, ctx, dt);
+            if (!capped.empty())
+            {
+                Finish(DcTestRun::Verdict::FailPartyWiped, capped);
+                return;
+            }
+        }
+
         // Scenario scope + success. The skip fill is re-asserted every tick (see
         // ApplyScenarioSkips); the predicate is read straight off the instance
         // and latched by the pure grace clock, whose verdict the kernel folds in.
@@ -2383,6 +2594,14 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
     DcTestRun::Verdict const verdict = DcTestRun::Classify(obs, _limits);
     if (!DcTestRun::IsTerminal(verdict))
         return;
+
+    // A raid test profile run ends its kill tail first (3 s: the kill, loot and
+    // chest lines land in the log before the teardown).
+    if (_raidProfile && DcTestRun::IsSuccess(verdict) && _successHeldMs < _raidProfile->killTailMs)
+    {
+        _successHeldMs += dt;
+        return;
+    }
 
     if (DcTestRun::IsSuccess(verdict))
     {

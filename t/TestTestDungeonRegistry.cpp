@@ -6,12 +6,14 @@
 #include "gtest/gtest.h"
 
 #include <cmath>
+#include <iterator>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "TestRun/DcTestDungeonRegistry.h"
 
@@ -57,12 +59,21 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
     for (Row const& row : All())
     {
         if (DcTestDungeonRegistry::IsScenario(row))
-            EXPECT_EQ(row.heroicLevel, 0u) << row.token;   // a scenario inherits no heroic mode (zf-pool)
+        {
+            // A scenario inherits no heroic mode (zf-pool), except the slices of a
+            // raid heroic, at the parent's level (the zg-<boss> rows).
+            Row const* parent = Find(row.scenarioOf);
+            ASSERT_NE(parent, nullptr) << row.token;
+            if (row.mapId == 309u)
+                EXPECT_EQ(row.heroicLevel, parent->heroicLevel) << row.token;
+            else
+                EXPECT_EQ(row.heroicLevel, 0u) << row.token;
+        }
         else if (tbcMaps.count(row.mapId))
             EXPECT_EQ(row.heroicLevel, 70u) << row.token;
         else if (wotlkMaps.count(row.mapId))
             EXPECT_EQ(row.heroicLevel, 80u) << row.token;
-        else if (classicHeroicMaps.count(row.mapId))
+        else if (classicHeroicMaps.count(row.mapId) || row.mapId == 309u)   // 309: Zul'Gurub's raid heroic
             EXPECT_EQ(row.heroicLevel, 60u) << row.token;
         else
             EXPECT_EQ(row.heroicLevel, 0u) << row.token;
@@ -220,6 +231,91 @@ TEST(DcTestDungeonRegistryTest, ZulFarrakPoolIsAScenarioOfZf)
     EXPECT_NEAR(row->x, 1213.52f, 0.01f);
     EXPECT_EQ(DcTestDungeonRegistry::ValidateScenario(*row, DcTestDungeonRegistry::All()), "");
     EXPECT_STREQ(Find("209")->token, "zf");
+}
+
+TEST(DcTestDungeonRegistryTest, ZulGurubOffersTheRaidHeroicAndOneRowPerEncounter)
+{
+    // The rework (HANDOFF section 3.12): `zg` is the full clear, normal or the raid
+    // heroic (difficulty 2) at 60, three hours; one scenario per encounter, landing
+    // on its staging spot (ZulGurubData.h, `.dbtest zg go <boss>`).
+    Row const* zg = Find("zg");
+    ASSERT_NE(zg, nullptr);
+    EXPECT_EQ(zg->mapId, 309u);
+    EXPECT_EQ(zg->recommendedLevel, 60u);
+    EXPECT_EQ(zg->heroicLevel, 60u);
+    EXPECT_EQ(zg->overallTimeoutS, 10800u);
+    EXPECT_FALSE(DcTestDungeonRegistry::IsScenario(*zg));
+    EXPECT_EQ(Find("309"), zg);   // the numeric lookup ignores the scenarios
+
+    namespace Z = DcZulGurub;
+    struct Want
+    {
+        char const* token;
+        std::uint32_t focus;
+        Z::Spot spot;
+    };
+    Want const wants[] = {
+        { "zg-jeklik", Z::NPC_JEKLIK, Z::JEKLIK_GROUND },
+        { "zg-venoxis", Z::NPC_VENOXIS, Z::STAGE_VENOXIS },
+        { "zg-marli", Z::NPC_MARLI, Z::STAGE_MARLI },
+        { "zg-thekal", Z::NPC_THEKAL, Z::STAGE_THEKAL },
+        { "zg-arlokk", Z::NPC_ARLOKK, Z::STAGE_ARLOKK },
+        { "zg-mandokir", Z::NPC_MANDOKIR, Z::MANDOKIR_FIGHT },
+        { "zg-gahzranka", 0x4F000000u | Z::OBJ_GAHZRANKA, Z::GAHZ_BANK },
+        { "zg-edge", 0x4F000000u | Z::OBJ_EDGE, Z::EDGE_BRAZIER },
+        { "zg-jindo", Z::NPC_JINDO, Z::STAGE_JINDO },
+        { "zg-hakkar", Z::NPC_HAKKAR, Z::STAGE_HAKKAR },
+    };
+    std::size_t zgScenarios = 0;
+    for (Row const& row : All())
+        if (DcTestDungeonRegistry::IsScenario(row) && row.mapId == 309u)
+            ++zgScenarios;
+    EXPECT_EQ(zgScenarios, std::size(wants));
+    for (Want const& w : wants)
+    {
+        Row const* row = Find(w.token);
+        ASSERT_NE(row, nullptr) << w.token;
+        EXPECT_STREQ(row->scenarioOf, "zg") << w.token;
+        EXPECT_EQ(row->mapId, 309u) << w.token;
+        EXPECT_EQ(row->recommendedLevel, 60u) << w.token;
+        EXPECT_EQ(row->heroicLevel, 60u) << w.token;
+        ASSERT_EQ(row->focusEntries.size(), 1u) << w.token;
+        EXPECT_EQ(row->focusEntries[0], w.focus) << w.token;
+        EXPECT_FLOAT_EQ(row->x, w.spot.x) << w.token;
+        EXPECT_FLOAT_EQ(row->y, w.spot.y) << w.token;
+        EXPECT_FLOAT_EQ(row->z, w.spot.z) << w.token;
+        EXPECT_FALSE(row->success.IsSet()) << w.token;   // all-cleared on the focus = the kill
+        EXPECT_EQ(row->overallTimeoutS, 2700u) << w.token;
+        EXPECT_EQ(DcTestDungeonRegistry::ValidateScenario(*row, All()), "") << w.token;
+    }
+}
+
+TEST(DcTestDungeonRegistryTest, RunDifficultyNamesTheRaidHeroic)
+{
+    // F57: a raid row run `heroic` forms its group at RAID_DIFFICULTY_10MAN_HEROIC (2),
+    // a dungeon at DUNGEON_DIFFICULTY_HEROIC (1); normal is 0 for both.
+    EXPECT_EQ(DcTestDungeonRegistry::RunDifficulty(/*isRaid*/ true, /*heroic*/ true), 2u);
+    EXPECT_EQ(DcTestDungeonRegistry::RunDifficulty(true, false), 0u);
+    EXPECT_EQ(DcTestDungeonRegistry::RunDifficulty(false, true), 1u);
+    EXPECT_EQ(DcTestDungeonRegistry::RunDifficulty(false, false), 0u);
+}
+
+TEST(DcTestDungeonRegistryTest, ScenarioHeroicMustMatchItsParent)
+{
+    // A scenario may carry heroic only at its parent's level; a parent with none
+    // refuses it.
+    std::vector<Row> rows = {
+        { "p", "Parent", 309, 1.f, 1.f, 1.f, 0.f, 60, "", 60 },
+        { "q", "No heroic", 309, 1.f, 1.f, 1.f, 0.f, 60, "" },
+    };
+    Row ok{ "p-a", "Slice", 309, 2.f, 2.f, 2.f, 0.f, 60, "", 60, "p", { 14517 } };
+    Row wrongLevel{ "p-b", "Slice", 309, 2.f, 2.f, 2.f, 0.f, 60, "", 70, "p", { 14517 } };
+    Row noParentHeroic{ "q-a", "Slice", 309, 2.f, 2.f, 2.f, 0.f, 60, "", 60, "q", { 14517 } };
+    Row normalOnly{ "q-b", "Slice", 309, 2.f, 2.f, 2.f, 0.f, 60, "", 0, "q", { 14517 } };
+    EXPECT_EQ(DcTestDungeonRegistry::ValidateScenario(ok, rows), "");
+    EXPECT_NE(DcTestDungeonRegistry::ValidateScenario(wrongLevel, rows), "");
+    EXPECT_NE(DcTestDungeonRegistry::ValidateScenario(noParentHeroic, rows), "");
+    EXPECT_EQ(DcTestDungeonRegistry::ValidateScenario(normalOnly, rows), "");
 }
 
 TEST(DcTestDungeonRegistryTest, FindByNumericMapId)
@@ -611,7 +707,7 @@ TEST(DcTestDungeonRegistryTest, MalformedScenariosAreRefused)
 
     r = ChessRow();
     r.heroicLevel = 70;
-    EXPECT_NE(ValidateScenario(r, rows), "");  // scenarios have no heroic
+    EXPECT_NE(ValidateScenario(r, rows), "");  // no heroic: its parent (kara) offers none
 
     // A scenario of a scenario.
     rows.push_back(ChessRow());

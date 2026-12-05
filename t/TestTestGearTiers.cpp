@@ -51,7 +51,7 @@ TEST(DcTestGearTiersTest, EveryRegistryRowIsClassified)
         {
             EXPECT_EQ(row.heroicLevel, cap) << row.token;
             // Classic heroics are the reworks' own; each is a decision.
-            if (exp == Expansion::Classic)
+            if (exp == Expansion::Classic && row.mapId != 309u)   // 309: Zul'Gurub's raid heroic, also a decision
             {
                 // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery
                 EXPECT_TRUE(row.mapId == 389u || row.mapId == 209u || row.mapId == 90u || row.mapId == 70u ||

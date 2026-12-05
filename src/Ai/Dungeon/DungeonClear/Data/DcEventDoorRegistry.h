@@ -475,6 +475,14 @@ namespace DcEventDoorRegistry
             case 124370:  // Uldaman: Echomok Door
             case 141869:  // Uldaman: Temple Door (Archaedas's chamber)
                 return true;
+            // Zul'Gurub (309), the rework: Arlokk's Forcefield (180497, guid 28665,
+            // at the plaza's north mouth). The instance's DoorData (DOOR_TYPE_ROOM on
+            // slot 3) shuts it for exactly her fight and opens it on her death or a
+            // wipe; lock-free and spawned open, so only this list keeps a bot that
+            // was left outside (a late rez) from fighting the script for its state.
+            // Navigation-ignored too (below).
+            case 180497:  // Zul'Gurub: Forcefield (Arlokk's room)
+                return true;
             default:
                 return false;
         }
@@ -563,6 +571,21 @@ namespace DcEventDoorRegistry
             case 124369:  // Uldaman: The Ancient Vault
             case 124370:  // Uldaman: Echomok Door
             case 141869:  // Uldaman: Temple Door (Archaedas's chamber)
+                return true;
+            // Zul'Gurub (309), the rework: the map's two door-type GOs, ignored as
+            // one cluster (NAVMESH-REPORT: the navmesh routes through both).
+            //   * Arlokk's Forcefield (180497, IsScriptOnly above) shuts only while
+            //     she fights, with the raid inside her plaza; the gong event that
+            //     starts her runs inside it. A member left outside (a rez at the
+            //     graveyard) must not read it as a corridor blocker and auto-pause
+            //     the raid mid-fight (the Scholomance gate reason); it opens itself
+            //     at her death or a wipe.
+            //   * The Gates of Zul'Gurub (180323, guid 28668) stand 9 yd behind the
+            //     entrance, shut, on no route; nothing opens them.
+            // No other door GO is spawned on the map (the gongs, altars, brazier
+            // and Tablet are goobers, chests and quest givers, never doors).
+            case 180497:  // Zul'Gurub: Forcefield (Arlokk's room)
+            case 180323:  // Zul'Gurub: Gates of Zul'Gurub (behind the entrance)
                 return true;
             // Blackrock Depths — the Black Vault's other shut door GOs. With the
             // Dark Coffer ignored, the blocking-door value flagged the next shut

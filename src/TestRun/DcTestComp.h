@@ -142,6 +142,10 @@ namespace DcTestComp
     // always preferred. size is clamped to [kMinPartySize, kMaxPartySize].
     std::vector<Slot> BuildComp(std::uint32_t seed, std::size_t size, Roster roster);
 
+    // Explicit-quota form (a raid test profile's comp, DcRaidTestProfile::RaidQuota): the same seeded draw over
+    // the given role counts. BuildComp(seed, size, roster) == BuildComp(seed, RoleQuota(size), roster).
+    std::vector<Slot> BuildComp(std::uint32_t seed, Quota const& quota, Roster roster);
+
     // The pool backing a role token ("tank" | "heal" | "dps"), for callers that
     // must substitute an alternative class when the drawn one has no available
     // pool character. Empty for an unknown token. Takes `roster` for the same

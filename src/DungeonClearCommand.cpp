@@ -430,8 +430,8 @@ public:
 
         static constexpr char const* kUsage =
             "Usage: .dc test start <dungeon> [heroic] [size=N|10|25] [level=N] [seed=N] "
-            "[ilvl=N|none] [quality=normal|uncommon|rare|epic|legendary] [trace=1]\n"
-            "   or: .dc test start <dungeon> party=Tank,Heal,Dps1,Dps2,... [heroic] [trace=1]";
+            "[ilvl=N|none] [quality=normal|uncommon|rare|epic|legendary] [testhealth=N] [trace=1]\n"
+            "   or: .dc test start <dungeon> party=Tank,Heal,Dps1,Dps2,... [heroic] [testhealth=N] [trace=1]";
 
         std::string token;
         std::string party;
@@ -441,6 +441,9 @@ public:
         DcTestGearTiers::Spec gear;
         bool heroic = false;
         bool trace = false;  // Pull Lab trace + oracles (lab_traces/<runId>.jsonl)
+        // Raid test profile maps (Zul'Gurub): the boss test health scale for every pull of the run (1-99; 100 =
+        // full health), over the DungeonClear.TestRun.ZulGurub.TestHealth table. 0 = not given.
+        uint32 testHealth = 0;
         std::istringstream in{std::string(args)};
         std::string word;
         while (in >> word)
@@ -477,6 +480,15 @@ public:
                 heroic = true;
             else if (word.rfind("trace=", 0) == 0)
                 trace = word.substr(6) == "1" || word.substr(6) == "on";
+            else if (word.rfind("testhealth=", 0) == 0)
+            {
+                testHealth = static_cast<uint32>(std::strtoul(word.c_str() + 11, nullptr, 10));
+                if (testHealth < 1 || testHealth > 100)
+                {
+                    handler->SendSysMessage("testhealth must be 1-100 (100 = full health).");
+                    return true;
+                }
+            }
             else if (token.empty())
                 token = word;
             // Raid-size presets: a bare 10/25 AFTER the dungeon token reads as
@@ -525,6 +537,10 @@ public:
         }
         if (trace && !runId.empty() && DcTestRunManager::Instance().EnableTrace(runId))
             msg += " [trace armed: oracles scored at teardown]";
+        if (testHealth && !runId.empty())
+            msg += DcTestRunManager::Instance().SetTestHealth(runId, testHealth)
+                       ? " [test health " + std::to_string(testHealth) + "% on every boss pull]"
+                       : std::string(" [testhealth ignored: this map has no raid test profile]");
         handler->SendSysMessage(msg);
         return true;
     }

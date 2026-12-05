@@ -94,7 +94,14 @@ namespace
             // a floor point the tank stood on in that run, 14yd from her. Her
             // script turns combat movement off, so the force skips AttackStart
             // (see DcForceBossAggroOnTank): it would cancel that flight.
-            { 309, 14517, -12286.9f, -1384.0f, 132.9f, 40.0f, false },
+            //
+            // The rework (Zul'Gurub build section 7 #24 A) lands her at a fixed
+            // ground spot in the bowl's open middle, 116yd from the ledge: the
+            // camp is that spot (DcZulGurub::JEKLIK_GROUND, her roster anchor),
+            // the tank walks out under the ledge to force her from 40yd and runs
+            // home, and she flies down to the raid. The old camp was the west
+            // rim (-12286.9, -1384.0), 2.5yd of clearance against a wall.
+            { 309, 14517, -12209.2f, -1462.2f, 130.8f, 40.0f, false },
         };
         return rows;
     }
