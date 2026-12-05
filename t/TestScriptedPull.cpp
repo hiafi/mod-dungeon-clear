@@ -806,6 +806,11 @@ TEST(DcScriptedPullTest, AFollowerRecallThatRunsAwayIsCaught)
     // The live sequence is caught at 20.1yd, not 85.
     EXPECT_TRUE(CampRecallRanAway(5.3f, 20.1f));
 
+    // A stranded-recovery teleport trips it too: closest 6.5yd mid-recall, then
+    // 36.6yd after landing at the tank (tr-20261203-121406-1). That is why the
+    // rescue resets the latch itself rather than relying on this detector.
+    EXPECT_TRUE(CampRecallRanAway(6.5f, 36.6f));
+
     // It must sit well past the ratchet, so a stolen leg the ratchet can take back
     // is re-issued several times before the recall is given up on.
     EXPECT_GE(DC_CAMP_RECALL_RUNAWAY, DC_SCRIPTED_PULL_LOSE_GROUND * 4.0f);

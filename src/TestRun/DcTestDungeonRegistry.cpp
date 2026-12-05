@@ -76,13 +76,15 @@ namespace DcTestDungeonRegistry
             // (the areatrigger / lfg_dungeon_template spot) and its token IS the
             // run wing. The rework's section aliases sm-s1..sm-s4 name the same
             // rows. Levels: the section's boss level (the hub: Graveyard 32,
-            // Library 34-35, Armory 37, Cathedral 40).
+            // Library 34-35, Armory 37, Cathedral 40); heroic 60 at the classic cap.
             { "sm-gy",           "Scarlet Monastery: Graveyard",  189,  1688.99f,  1053.48f,   18.68f, 0.001f, 32,
-              "Graveyard" },
-            { "sm-lib",          "Scarlet Monastery: Library",    189,   255.35f,  -209.09f,   18.68f, 6.267f, 35, "Library" },
+              "Graveyard", /*heroicLevel*/ 60 },
+            { "sm-lib",          "Scarlet Monastery: Library",    189,   255.35f,  -209.09f,   18.68f, 6.267f, 35,
+              "Library", /*heroicLevel*/ 60 },
             { "sm-arm",          "Scarlet Monastery: Armory",     189,  1610.83f,  -323.43f,   18.67f, 6.280f, 37,
-              "Armory" },
-            { "sm-cath",         "Scarlet Monastery: Cathedral",  189,   855.68f,  1321.50f,   18.67f, 0.002f, 40, "Cathedral" },
+              "Armory", /*heroicLevel*/ 60 },
+            { "sm-cath",         "Scarlet Monastery: Cathedral",  189,   855.68f,  1321.50f,   18.67f, 0.002f, 40,
+              "Cathedral", /*heroicLevel*/ 60 },
             { "rfd",             "Razorfen Downs",                129,  2592.55f,  1107.50f,   51.29f, 4.740f, 40, "" },
             // Uldaman: level 40 against the rework's level 39-40 bosses (section 1's
             // three are 39, the rest 40); heroic 60 at the classic cap. Three Finder

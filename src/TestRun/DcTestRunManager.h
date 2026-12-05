@@ -18,6 +18,7 @@
 #include "TestRun/DcTestGearTiers.h"
 #include "TestRun/DcTestRunJob.h"
 
+class Creature;
 class Player;
 
 // Registry of live `.dc test` runs. Each run is a DcTestRunJob owning its own
@@ -176,6 +177,10 @@ public:
     // receives here; routed to the monitoring job whose party holds `looter`
     // (no-op otherwise).
     void OnLoot(Player* looter, DcTestRunRecord::LootEntry const& entry);
+
+    // Observer: the core's OnPlayerKilledByCreature; routed like OnLoot to the
+    // monitoring job whose party holds `killed`, which files it with the death.
+    void OnKilledByCreature(Player* killed, Creature* killer);
 
 private:
     DcTestRunManager() = default;

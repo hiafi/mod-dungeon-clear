@@ -34,6 +34,7 @@
 #include "ServerFacade.h"
 #include "SharedDefines.h"
 #include "Ai/Dungeon/DungeonClear/DcApproachState.h"
+#include "Ai/Dungeon/DungeonClear/DcPullContext.h"
 #include "Ai/Dungeon/DungeonClear/Data/BossPullbackRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DcEventDoorRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
@@ -50,6 +51,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcDoorPolicy.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcMovement.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPathWorker.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPullGather.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSocialQuarantine.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTickMemo.h"
@@ -653,6 +655,23 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryEngageHold(Advance
     return Step::Continue;
 }
 
+// Pull gather (DcPullGather): a boss whose engagement pulls the whole party is
+// approached to just outside his aggro sphere and no further until every living
+// bot is in. Ahead of the engage-walk yield, so a walk-in already in flight on him
+// is stopped here too. Owns the tick while it holds, so nothing else glides the
+// tank in; bounded by the row's timeout and released by any fight.
+DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryPullGatherHold(AdvanceState const& st)
+{
+    if (!DcPullGather::Holds(bot, context, *st.next))
+        return Step::Continue;
+    DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+    if (st.liveBoss)
+        DcFaceIfNeeded(bot, st.liveBoss);
+    ClearStall(context);
+    SetPhase(context, "gathering the party before " + st.next->name);
+    return Step::ReturnTrue;
+}
+
 // Engage-trash walk-in yield. Engage-trash outranks Advance, but its trigger can
 // hold on only alternate ticks; Advance then won every other tick, read the walk's
 // POINT generator as "no glide running" and re-issued its spline over it, and the
@@ -723,11 +742,23 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
     // can burn the full yield timeout below; followers do the same in their
     // follow-tank yield, which is what actually shortens IsAnyPartyMemberLooting.
     DcLootPolicy::MaybeGiveUpCampedLoot(botAI, DC_LOOT_CAMP_TIMEOUT_MS, DC_LOOT_GIVEUP_TTL_MS);
-    uint32& lootYieldStart =
-        context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().lootYieldStartMs;
+    DcApproachState& appr = context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get();
+    uint32& lootYieldStart = appr.lootYieldStartMs;
+    // A yield that went a while without a tick (Advance does not run in combat)
+    // starts a fresh window: the corpses after an unplanned fight are new loot.
+    uint32 const tickNow = getMSTime();
+    if (lootYieldStart != 0 &&
+        DungeonClearMath::LootYieldWindowStale(appr.lootYieldLastTickMs, tickNow, DC_LOOT_YIELD_STALE_MS))
+    {
+        lootYieldStart = 0;
+        appr.lootYieldGiveUpLogged = false;
+        appr.lootYieldHoldLogged = false;
+    }
+    appr.lootYieldLastTickMs = tickNow != 0 ? tickNow : 1u;
+    float const farthestLooter = DcPartyState::FarthestLootingMemberDist(bot);
     bool const lootYield =
         AI_VALUE(bool, DcKey::Stock::HasAvailableLoot) || AI_VALUE(bool, DcKey::Stock::CanLoot) ||
-        DcPartyState::IsAnyPartyMemberLooting(bot);
+        farthestLooter >= 0.0f;
     if (lootYield)
     {
         uint32 const now = getMSTime();
@@ -741,10 +772,39 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
             // GiveUpCurrentLoot blacklists our committed loot; StripSkippedLoot
             // next tick removes it so the flags clear. Don't reset lootYieldStart
             // here: keep it expired so we keep advancing until the flags drop.
+            // Logged once per yield: a follower's flag keeps this branch live every
+            // tick (tr-20261203-124831-2 logged it 34 times in ~6s).
             DcLootPolicy::GiveUpCurrentLoot(botAI, DC_LOOT_GIVEUP_TTL_MS);
-            LOG_INFO("playerbots.dungeonclear",
-                     "[DC:{}] loot-yield timed out after {}ms -> giving up on corpse, advancing",
-                     bot->GetName(), now - lootYieldStart);
+            if (!appr.lootYieldGiveUpLogged)
+            {
+                appr.lootYieldGiveUpLogged = true;
+                LOG_INFO("playerbots.dungeonclear",
+                         "[DC:{}] loot-yield timed out after {}ms -> giving up on corpse, advancing",
+                         bot->GetName(), now - lootYieldStart);
+            }
+
+            // Our corpse is given up, but a follower still looting keeps its own
+            // window and stays on its corpse while we glide on: the party strung out
+            // behind the tank on the Alert System approach (tr-20261203-124831-2).
+            // Hold while that follower is beyond the follow lag, for at most one more
+            // timeout, so a corpse nobody can finish still lets us go. Not in pull mode
+            // with a camp set: camp hold keeps that follower behind anyway.
+            bool const partyCampHeld = AI_VALUE(bool, DcKey::PullModeCurrent) &&
+                                       AI_VALUE(DcPullContext&, DcKey::PullContext).HasCamp();
+            if (DungeonClearMath::ShouldHoldForLootingFollower(
+                    partyCampHeld, farthestLooter, DcSettings::GetFloat(bot, "PullDynamicPartyLag"),
+                    now - lootYieldStart, DC_LOOT_YIELD_TIMEOUT_MS))
+            {
+                if (!appr.lootYieldHoldLogged)
+                {
+                    appr.lootYieldHoldLogged = true;
+                    LOG_INFO("playerbots.dungeonclear",
+                             "[DC:{}] loot-yield: holding for a follower still looting {:.1f}yd back",
+                             bot->GetName(), farthestLooter);
+                }
+                DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+                return Step::ReturnFalse;
+            }
         }
         else
         {
@@ -758,6 +818,8 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
     else
     {
         lootYieldStart = 0;  // not looting -> reset the commit timer
+        appr.lootYieldGiveUpLogged = false;
+        appr.lootYieldHoldLogged = false;
     }
     return Step::Continue;
 }
@@ -2307,6 +2369,8 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
     if (Step s = TryLootYield(st); s != Step::Continue)
         return s == Step::ReturnTrue;
     if (Step s = TryEngageHold(st); s != Step::Continue)
+        return s == Step::ReturnTrue;
+    if (Step s = TryPullGatherHold(st); s != Step::Continue)
         return s == Step::ReturnTrue;
     if (Step s = TryEngageWalkYield(st); s != Step::Continue)
         return s == Step::ReturnTrue;

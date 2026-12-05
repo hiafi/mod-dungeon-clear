@@ -114,6 +114,12 @@ public:
     // also rejects every lane with a negative margin (its walk, tag spot or drag
     // inside a keep-away). nullopt when no bearing passes — the caller defers the
     // pack, or on its last resort falls back to the walk-in and trail camp.
+    // `bossHardRadius` > 0 (the last resort) also rejects every lane whose tag spot
+    // or drag comes within it of the boss (DungeonClearMath::
+    // StraightPullLaneClearsBoss); `refusedByBossFloor`, when given, is set when a
+    // lane was dropped for that floor: by the pure pre-check on the unsnapped lane
+    // (it misses by more than a snap can move it, so it spends no validation), or
+    // after passing every other check, on its snapped spots.
     struct RoomClearLane
     {
         Position stand;
@@ -126,7 +132,9 @@ public:
                                                              float standDist,
                                                              float setback,
                                                              float safeRadius,
-                                                             bool requireClean);
+                                                             bool requireClean,
+                                                             float bossHardRadius = 0.0f,
+                                                             bool* refusedByBossFloor = nullptr);
 
     // Lean, target-less twin of ComputeSafeCamp for the Idle SCOUT phase: returns
     // a point `setback` back along the breadcrumb trail behind the tank (the

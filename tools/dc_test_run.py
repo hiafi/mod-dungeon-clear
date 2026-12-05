@@ -645,7 +645,9 @@ def render_bosses(rec, live_rec):
     out = []
     roster = rec.get("bossRoster") or []
     timeline = rec.get("bossTimeline") or []
-    killed = {b.get("name"): b for b in timeline}
+    # A "mask-unowned" entry is a completed slot no roster ref owns: shown as
+    # information, never as a kill.
+    killed = {b.get("name"): b for b in timeline if b.get("via") != "mask-unowned"}
     total = rec.get("bossesTotal", (live_rec or {}).get("bossesTotal", 0))
     got = rec.get("bossesKilled", (live_rec or {}).get("bossesKilled", 0))
     out.append(f"  {got}/{total} killed")
@@ -657,7 +659,8 @@ def render_bosses(rec, live_rec):
                      (k or {}).get("entry", "")])
     for k in timeline:
         if k.get("name") not in roster:
-            rows.append(["✓", k.get("name", "?"), mmss(k.get("t")), k.get("via", ""), k.get("entry", "")])
+            mark = "i" if k.get("via") == "mask-unowned" else "✓"
+            rows.append([mark, k.get("name", "?"), mmss(k.get("t")), k.get("via", ""), k.get("entry", "")])
     out += table(rows, ["", "boss", "at", "via", "entry"])
     # Objective-driven dungeons record an empty bossRoster and a generic
     # "objective" timeline entry; the diag roster is the only place the real
@@ -699,10 +702,19 @@ def render_deaths(rec):
     deaths = rec.get("deaths") or []
     if not deaths:
         return ["  (none)"]
-    rows = [[mmss(d.get("t")), d.get("name", "?"), d.get("opponent", "?"),
-             d.get("opponentEntry", ""), "ON BOSS" if d.get("onBoss") else ""]
-            for d in deaths]
-    return table(rows, ["at", "who", "killed by", "entry", ""])
+    # "killed by" is the killing blow when the record has one (DeathEntry.killer,
+    # the core's OnPlayerKilledByCreature); older records and deaths the core named
+    # no creature for fall back to what the party was engaged with, marked so.
+    rows = []
+    for d in deaths:
+        killer = d.get("killer") or ""
+        if killer:
+            by, entry = killer, d.get("killerEntry", "")
+        else:
+            by, entry = f'{d.get("opponent", "?")} (engaged)', d.get("opponentEntry", "")
+        rows.append([mmss(d.get("t")), d.get("name", "?"), by, entry,
+                     d.get("opponent", ""), "ON BOSS" if d.get("onBoss") else ""])
+    return table(rows, ["at", "who", "killed by", "entry", "fighting", ""])
 
 
 def render_releases(rec):

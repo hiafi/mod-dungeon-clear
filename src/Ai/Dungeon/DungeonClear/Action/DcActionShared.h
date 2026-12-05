@@ -93,6 +93,12 @@ namespace DcActionShared
     // wedge. This is the "reasonable timeout, then move on" window.
     inline constexpr uint32 DC_LOOT_YIELD_TIMEOUT_MS = 15 * 1000;
 
+    // The tank's loot-yield window restarts when its yield went this long without a
+    // tick: Advance does not run in combat, so a yield live before an unplanned fight
+    // was found already past both timeouts on the first tick after it, and the new
+    // corpse was given up at once (R5 F7). See DungeonClearMath::LootYieldWindowStale.
+    inline constexpr uint32 DC_LOOT_YIELD_STALE_MS = 5 * 1000;
+
     // How long a loot the bot abandoned (its yield above timed out on it) stays
     // on the per-corpse give-up list. While listed, DungeonClearUtil::Strip-
     // SkippedLoot keeps it out of both the loot flags and stock's nearest-target

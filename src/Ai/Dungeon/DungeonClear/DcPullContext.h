@@ -344,6 +344,14 @@ struct DcPullContext
     std::vector<ObjectGuid> laneRefused;
     uint32      laneRefusedLive = 0;             // live room trash when the list
                                                  // was last written
+    // Room trash the last resort left standing for this boss (SM Library heroic,
+    // tr-20261203-072134-3): every lane it would have taken put the tag spot or
+    // the drag within the boss's own aggro reach plus DungeonClearMath::
+    // RoomLaneBossHardMarginYd. Out of the room-trash set (DungeonClearRoomTrash
+    // Value) while `roomSkippedBoss` is the boss being cleared; it comes with him
+    // or not at all, which beats walking into him for it.
+    std::vector<ObjectGuid> roomSkipped;
+    uint32      roomSkippedBoss = 0;
 
     // --- CC-assist gate ---------------------------------------------------
     uint32      ccSince    = 0;                  // getMSTime() the tank's CURRENT
@@ -593,6 +601,19 @@ struct DcPullContext
     // still an ownership decision": a successful camp computation that the
     // hysteresis keeps must still hold the camp against Advance's trailing.
     void TouchCampOwnership(uint32 nowMs) { campPublishedMs = nowMs; }
+
+    // A pull gave up on `target` (tag timeout, chase give-up, navmesh wedge, fizzle
+    // handoff): latch it so it is not re-pulled. When it is the room-clear lane's
+    // pack the lane is spent too, as stranded recovery does: a live pack that
+    // outlived its pull must not keep the scout trail yielding to its lane camp
+    // (DcPullPlanner::MaintainScoutCamp). laneTarget is kept, so the cached resolve
+    // closes on that pack the old way instead of measuring the same lane again.
+    void AbortPullOf(ObjectGuid target)
+    {
+        abortTarget = target;
+        if (target == laneTarget)
+            laneOk = false;
+    }
 };
 
 #endif

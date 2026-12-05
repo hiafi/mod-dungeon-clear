@@ -370,8 +370,16 @@ public:
     DungeonClearTestRunLootScript()
         : PlayerScript("DungeonClearTestRunLootScript", {
             PLAYERHOOK_ON_LOOT_ITEM,
-            PLAYERHOOK_ON_GROUP_ROLL_REWARD_ITEM
+            PLAYERHOOK_ON_GROUP_ROLL_REWARD_ITEM,
+            PLAYERHOOK_ON_PLAYER_KILLED_BY_CREATURE
         }) {}
+
+    // The killing blow for the test run's death log (DeathEntry::killer): the
+    // "killed by" column used to be whatever the party was engaged with.
+    void OnPlayerKilledByCreature(Creature* killer, Player* killed) override
+    {
+        DcTestRunManager::Instance().OnKilledByCreature(killed, killer);
+    }
 
     void OnPlayerLootItem(Player* player, Item* item, uint32 count, ObjectGuid lootguid) override
     {

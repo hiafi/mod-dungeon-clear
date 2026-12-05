@@ -919,33 +919,75 @@ namespace
     }
 }
 
-TEST(RoomAggroRegistryTest, GnomereganFalloutClearsTheCaveRoundAreaC)
+TEST(RoomAggroRegistryTest, GnomereganFalloutClearsTheWholeCave)
 {
     namespace G = DcGnomeregan;
     RoomAggroBoss const* r = RoomAggroRegistry::Find(G::MAP_ID, G::NPC_FALLOUT);
     ASSERT_NE(r, nullptr);
     EXPECT_FLOAT_EQ(r->radius, G::FALLOUT_ROOM_RADIUS);
     EXPECT_FLOAT_EQ(r->pullOutRadius, G::FALLOUT_ROOM_PULLOUT);
-    EXPECT_TRUE(r->memberEntries.empty());
+    // STAGE-HEROIC-2 F: the paths keep 25yd off him (pets pulled him at 11yd).
+    EXPECT_FLOAT_EQ(r->skirtRadius, G::FALLOUT_ROOM_SKIRT);
+    EXPECT_FLOAT_EQ(RoomAggroRegistry::SkirtOverride(G::MAP_ID, G::NPC_FALLOUT), 25.0f);
+    EXPECT_GT(r->skirtRadius, r->pullOutRadius);
+    // The cave's own three entries, nothing else.
+    EXPECT_EQ(r->memberEntries.size(), 3u);
+    EXPECT_TRUE(RoomAggroRegistry::IsMemberEntry(*r, G::NPC_IRRADIATED_SLIME));
+    EXPECT_TRUE(RoomAggroRegistry::IsMemberEntry(*r, G::NPC_CORROSIVE_LURKER));
+    EXPECT_TRUE(RoomAggroRegistry::IsMemberEntry(*r, G::NPC_IRRADIATED_HORROR));
+    for (uint32 other : { 6206u, 6207u, 6329u, 6233u, 6391u, 6392u, 6407u, G::NPC_STOCK_ALERT })
+        EXPECT_FALSE(RoomAggroRegistry::IsMemberEntry(*r, other)) << other;
     GnPos const c{ G::FALLOUT_X, G::FALLOUT_Y, G::FALLOUT_Z };
-    // The five in the room, each at its spawn and at its wander's nearest (5yd).
-    for (GnPos const& p : { GnPos{ -398.1f, 137.2f, -210.6f },     // Horror 30260
-                            GnPos{ -373.5f, 131.9f, -208.9f },     // Slime 30146
-                            GnPos{ -409.0f, 107.9f, -210.3f },     // Slime 30259
-                            GnPos{ -407.5f, 159.1f, -209.5f },     // Slime 30263
-                            GnPos{ -380.7f, 97.9f, -210.4f } })    // Horror 30151
+    // The 17 cave units beyond the pull-out (spawn, entry, wander), each at its
+    // spawn, at its wander's nearest and at its farthest from C (the other two,
+    // within reach of 15yd, are below).
+    struct S { GnPos p; uint32 entry; float wander; };
+    for (S const& s : { S{ { -409.0f, 107.9f, -210.3f }, 6218u, 5.0f },    // Slime 30259 30.1
+                        S{ { -407.5f, 159.1f, -209.5f }, 6218u, 5.0f },    // Slime 30263 31.7
+                        S{ { -380.7f, 97.9f, -210.4f }, 6220u, 5.0f },     // Horror 30151 35.7
+                        S{ { -429.9f, 138.0f, -211.7f }, 6218u, 5.0f },    // Slime 30267 39.4
+                        S{ { -430.1f, 94.2f, -209.4f }, 6219u, 5.0f },     // Lurker 30264 54.4
+                        S{ { -409.4f, 73.8f, -211.0f }, 6219u, 5.0f },     // Lurker 30150 61.1
+                        S{ { -452.9f, 118.5f, -210.3f }, 6220u, 5.0f },    // Horror 30154 63.3
+                        S{ { -392.8f, 66.1f, -209.8f }, 6219u, 5.0f },     // Lurker 30145 66.0
+                        S{ { -445.0f, 174.4f, -208.7f }, 6220u, 5.0f },    // Horror 30149 68.6
+                        S{ { -456.8f, 92.3f, -210.0f }, 6218u, 5.0f },     // Slime 30148 76.9
+                        S{ { -401.6f, 51.4f, -209.1f }, 6218u, 3.0f },     // Slime 30266 81.3
+                        S{ { -475.9f, 108.4f, -210.5f }, 6218u, 5.0f },    // Slime 30261 88.1
+                        S{ { -477.5f, 165.4f, -208.4f }, 6220u, 5.0f },    // Horror 30262 92.8
+                        S{ { -472.2f, 67.7f, -208.5f }, 6220u, 5.0f },     // Horror 30147 103.6
+                        S{ { -497.7f, 130.6f, -209.2f }, 6218u, 5.0f },    // Slime 30152 106.7
+                        S{ { -491.2f, 82.4f, -206.4f }, 6219u, 5.0f },     // Lurker 30265 111.9
+                        S{ { -472.9f, 49.6f, -207.9f }, 6219u, 3.0f } })   // Lurker 30153 116.2
     {
-        float const d = GnDist(c, p);
-        EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*r, 6218, d, r->pullOutRadius)) << p.x << ", " << p.y;
-        EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*r, 6218, d - 5.0f, r->pullOutRadius)) << p.x << ", " << p.y;
+        float const d = GnDist(c, s.p);
+        EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*r, s.entry, d, r->pullOutRadius)) << s.p.x << ", " << s.p.y;
+        EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*r, s.entry, d + s.wander, r->pullOutRadius))
+            << s.p.x << ", " << s.p.y;
+        EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*r, s.entry, d - s.wander, r->pullOutRadius))
+            << s.p.x << ", " << s.p.y;
     }
-    // The Horror's nearest (3.9yd) is still dragged out.
-    EXPECT_LT(r->pullOutRadius, GnDist(c, { -398.1f, 137.2f, -210.6f }) - 5.0f);
-    // Out: Slime 30267 (39.4yd), Lurker 30264 (54.4), and the second room's
-    // Pillager 30227 overhead (14yd off horizontally, 55yd up).
-    EXPECT_GT(GnDist(c, { -429.9f, 138.0f, -211.7f }), r->radius);
-    EXPECT_GT(GnDist(c, { -430.1f, 94.2f, -209.4f }), r->radius);
-    EXPECT_GT(GnDist(c, { -367.3f, 126.7f, -154.7f }), r->radius);
+    // STAGE-HEROIC-3 fix 4: within 15yd of him a unit is his add, never a
+    // lane. Horror 30260 (8.9yd, wander 5) always comes with him; Slime 30146
+    // (17.5yd, wander 5) is room trash at its spawn and his add when it has
+    // wandered inside 15yd. Every other cave unit stays outside 15yd.
+    EXPECT_FLOAT_EQ(r->pullOutRadius, 15.0f);
+    GnPos const horror{ -398.1f, 137.2f, -210.6f };
+    GnPos const slime{ -373.5f, 131.9f, -208.9f };
+    EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 6220, GnDist(c, horror), r->pullOutRadius));
+    EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 6220, GnDist(c, horror) + 5.0f, r->pullOutRadius));
+    EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*r, 6218, GnDist(c, slime), r->pullOutRadius));
+    EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 6218, GnDist(c, slime) - 5.0f, r->pullOutRadius));
+    EXPECT_GT(GnDist(c, { -409.0f, 107.9f, -210.3f }) - 5.0f, r->pullOutRadius);    // the next one in, 30.1yd
+    EXPECT_LT(r->pullOutRadius, r->skirtRadius);
+    // In the radius but not the cave's: the second room's Pillager 30227
+    // overhead (14yd off horizontally, 55yd up) and the north mouth's stock
+    // Alert System 30142 (99.1yd) are other entries.
+    EXPECT_LT(GnDist(c, { -367.3f, 126.7f, -154.7f }), r->radius);
+    EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 6329, GnDist(c, { -367.3f, 126.7f, -154.7f }),
+                                                r->pullOutRadius));
+    EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, G::NPC_STOCK_ALERT, GnDist(c, { -428.1f, 223.9f, -211.5f }),
+                                                r->pullOutRadius));
 }
 
 TEST(RoomAggroRegistryTest, GnomereganThermapluggClearsTheConsolePack)

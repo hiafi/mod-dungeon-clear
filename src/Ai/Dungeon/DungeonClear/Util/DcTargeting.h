@@ -329,6 +329,15 @@ public:
     static bool HasUnrefusedRoomTrash(Player* bot, AiObjectContext* ctx, Unit* except);
     static bool IsRoomLaneRefused(Player* bot, AiObjectContext* ctx, ObjectGuid guid);
 
+    // The last resort's skips (DcPullContext::roomSkipped), on `bot`'s own pull
+    // context. SkipRoomTrash records `trash` and every live room-trash unit within
+    // `packRadius` of it on its floor (its formation) for `bossEntry`; a different
+    // boss starts a fresh list. IsRoomTrashSkipped is the membership test for the
+    // boss being cleared.
+    static void SkipRoomTrash(Player* bot, AiObjectContext* ctx, Unit* trash,
+                              float packRadius, uint32 bossEntry);
+    static bool IsRoomTrashSkipped(AiObjectContext* ctx, ObjectGuid guid, uint32 bossEntry);
+
     // The nearest reachable, attackable hostile within `radius` (2D) of the point
     // (px,py,pz) and within `zBand` vertically — or nullptr. Backs the ClearRadius
     // event step (a POINT-anchored room pre-clear, e.g. Sunken Temple's central

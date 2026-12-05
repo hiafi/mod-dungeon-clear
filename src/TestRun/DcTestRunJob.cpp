@@ -4,6 +4,7 @@
  */
 
 #include "TestRun/DcTestRunJob.h"
+#include "TestRun/DcInstanceReset.h"
 
 #include <algorithm>
 #include <array>
@@ -51,6 +52,7 @@
 #include "Ai/Dungeon/DungeonClear/DcPullContext.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcBossStandDown.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRunWing.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
@@ -296,6 +298,23 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _record.stallGraceS = _limits.stallGraceMs / 1000;
     _record.noProgressS = _limits.noProgressMs / 1000;
     _record.overallS = _limits.overallTimeoutMs / 1000;
+
+    // The core's next global reset for the difficulty this run will form at
+    // (SetupGroup: a raid at 10-man normal, a dungeon at heroic or normal).
+    // Normal 5-mans have no reset time (0). Read now so the start message can
+    // warn, and kept so a "left the dungeon" right after it reads as the reset.
+    _resetAtS = 0;
+    _resetWarning.clear();
+    if (_isRaidMap || _heroic)
+    {
+        Difficulty const difficulty = _isRaidMap ? RAID_DIFFICULTY_10MAN_NORMAL : DUNGEON_DIFFICULTY_HEROIC;
+        _resetAtS = static_cast<int64>(sInstanceSaveMgr->GetResetTimeFor(_mapId, difficulty));
+        _resetWarning = DcInstanceReset::StartWarning(static_cast<int64>(std::time(nullptr)),
+                                                      static_cast<int64>(_record.overallS), _resetAtS);
+        if (!_resetWarning.empty())
+            LOG_WARN("playerbots.dungeonclear", "TESTRUN {} {} map={} difficulty={} reset_at={}", _record.runId,
+                     _resetWarning, _mapId, static_cast<uint32>(difficulty), _resetAtS);
+    }
 }
 
 std::unique_ptr<DcTestRunJob> DcTestRunJob::Create(Player* gm, DcTestDungeonRegistry::Row const& row,
@@ -1776,6 +1795,23 @@ void DcTestRunJob::TrackDeaths(Player* tank)
         death.opponent = _engaged.name;
         death.opponentEntry = _engaged.entry;
         death.onBoss = _engaged.isBoss;
+        // The real killing blow, when the core named a creature for it (SM Library
+        // heroic: the "killed by" column read Hollis for deaths to trash and
+        // Infernals in a corner 25yd from him).
+        {
+            std::lock_guard<std::mutex> lock(_obsMutex);
+            if (auto const k = _killers.find(member->GetGUID()); k != _killers.end())
+            {
+                // Only a blow from this death (R4-m4): an older note was a death
+                // the member came back from before the sample saw it.
+                if (DcTestRunRecord::KillerNoteFits(k->second.atMs, getMSTime()))
+                {
+                    death.killer = k->second.killer;
+                    death.killerEntry = k->second.entry;
+                }
+                _killers.erase(k);
+            }
+        }
         _record.deaths.push_back(death);
         // Deliberately overwritten even when the latch is empty: this means
         // "what the LAST death was to", not "the last death that had a killer".
@@ -2138,8 +2174,14 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
                         if (ref.isBoss)
                             break;
                     }
+                // A bit no roster ref owns is information, not a kill (Zul'Farrak's
+                // Velratha slot 0 while the pool objective owns slot 1): it stays
+                // in the timeline but CountedKills skips it.
                 if (kill.name.empty())
-                    kill.name = "encounter #" + std::to_string(bit);
+                {
+                    kill.name = "slot " + std::to_string(bit) + " done (not in the roster)";
+                    kill.via = std::string(DcTestRunRecord::kViaMaskUnowned);
+                }
                 _record.bossTimeline.push_back(kill);
                 progressed = true;
             }
@@ -2159,9 +2201,7 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
             progressed = true;
         }
         if (progressed)
-            _record.bossesKilled =
-                std::min<uint32>(static_cast<uint32>(_record.bossTimeline.size()),
-                                 _record.bossesTotal);
+            _record.bossesKilled = DcTestRunRecord::CountedKills(_record.bossTimeline, _record.bossesTotal);
 
         // A kill is not the only evidence a run is alive. Keyed on kills alone
         // the watchdog fails runs that are working perfectly: a party can
@@ -2319,10 +2359,21 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
         obs.wipedForMs = _wipedForMs;
 
         stallReason = ctx->GetValue<std::string&>(DcKey::StallReason)->Get();
-        if (!stallReason.empty())
-            _stalledForMs += dt;
-        else
+        // The stall clock holds (no accrual, no reset) while the active objective's
+        // own encounter is live, its slot IN_PROGRESS: a stall reason left standing
+        // into the fight is not a wedge (tr-20261127-114119-5 timed out mid-fight
+        // on Gahz'rilla). One boss-state read; the fallback's own ClearStall covers
+        // the pull before the slot goes live (CLEAR-2 DIAG 3.3).
+        bool objectiveFightLive = false;
+        if (!stallReason.empty() && next.has_value() && next->doneBossStateIndex >= 0)
+            if (InstanceScript const* const inst = DcTargeting::GetInstanceScript(tank))
+                objectiveFightLive = DcBossStandDown::ObjectiveEncounterLive(
+                    next->kind == DungeonAnchorKind::Objective, next->doneBossStateIndex,
+                    uint32(inst->GetBossState(uint32(next->doneBossStateIndex))));
+        if (stallReason.empty())
             _stalledForMs = 0;
+        else if (!objectiveFightLive)
+            _stalledForMs += dt;
         obs.stalled = !stallReason.empty();
         obs.stalledForMs = _stalledForMs;
 
@@ -2356,6 +2407,15 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
                 reason = _disableReason;
             }
             failReason = "run disabled: " + DcTestRun::StripResumeHint(reason);
+            // The core's global reset repopped the party to the graveyard: not
+            // the run's fault, and not worth a diagnosis.
+            if (DcInstanceReset::IsLeftDungeonReason(reason) &&
+                DcInstanceReset::IsResetExit(static_cast<int64>(std::time(nullptr)), _resetAtS))
+            {
+                failReason = "instance reset (the core's reset at " + std::to_string(_resetAtS) +
+                             " sent the party to the graveyard)";
+                break;
+            }
             // The rez-recovery bailouts ("no one left alive can resurrect",
             // "couldn't get X resurrected in time") name the corpse but never
             // what put it there — and both fire after combat has ended, so the
@@ -2708,6 +2768,17 @@ void DcTestRunJob::OnRunDisabled(std::string const& reason)
     _disableFired = true;
     _disableReason = reason;
     _disableAllCleared = reason == DcActionShared::kReasonAllCleared;
+}
+
+void DcTestRunJob::OnKilledByCreature(ObjectGuid victim, std::string killer,
+                                      std::uint32_t killerEntry)
+{
+    if (_stage.load() != Stage::Monitoring)
+        return;
+    LOG_INFO("playerbots.dungeonclear", "TESTRUN {} death: {} killed by {} ({})", _record.runId,
+             victim.ToString(), killer, killerEntry);
+    std::lock_guard<std::mutex> lock(_obsMutex);
+    _killers[victim] = KillerNote{std::move(killer), killerEntry, getMSTime()};
 }
 
 void DcTestRunJob::OnLoot(DcTestRunRecord::LootEntry entry)

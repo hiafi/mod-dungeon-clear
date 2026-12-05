@@ -61,6 +61,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBreadcrumb.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPathWorker.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPullGather.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullPlanner.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStrandedRecovery.h"
@@ -802,6 +803,25 @@ bool DungeonClearEngageTrashAction::Execute(Event /*event*/)
         return false;
     }
 
+    // The action-side half of the blocking-trash trigger's pull-gather guard (the
+    // already-queued-basket race, and the proximity pick, which can name him too):
+    // the target is the next boss himself and his gather is not released, so this
+    // path never opens him, not even with the ranged opener from outside the
+    // standoff (tr-20261203-124831-2). Inside the standoff, park at his aggro edge;
+    // short of it, yield the tick to Advance, whose glide reaches the standoff and
+    // arms the gather. Bounded, see DcPullGather::TrashPathRefused.
+    if (DcPullGather::TrashPathRefused(bot, context, *next, target->GetEntry()))
+    {
+        if (stickyGuid == target->GetGUID())
+            context->GetValue<ObjectGuid>(DcKey::EngageTrashTarget)->Set(ObjectGuid::Empty);
+        if (!DcPullGather::Holds(bot, context, *next))
+            return false;
+        DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+        DcFaceIfNeeded(bot, target);
+        SetPhase(context, "gathering the party before " + next->name);
+        return true;
+    }
+
     // Pin the chosen target so the next tick doesn't reconsider it.
     if (target->GetGUID() != stickyGuid)
         context->GetValue<ObjectGuid>(DcKey::EngageTrashTarget)->Set(target->GetGUID());
@@ -1331,7 +1351,23 @@ bool DungeonClearClearStalledAction::Execute(Event /*event*/)
         DcStatusPublisher::SendAddonMessage(botAI, "CHAT\tClearing path \xe2\x80\x94 pulling " + std::string(target->GetName()) + ".");
     }
 
-    // The stall stays until this pull is done (top of this action).
+    // The stall stays until this pull is done (top of this action), unless the
+    // pick is the objective's own fight: the active event step's creature or a
+    // roster boss. That pull resolves the stall now, so the reason does not stand
+    // through the encounter (CLEAR-2 DIAG 3.3).
+    uint32 engageEntry = 0;   // stays 0 when there is no active engage step
+    float engageSearch = 0.0f;
+    DungeonEventExecutor::ActiveEngageStep(context, engageEntry, engageSearch, /*anyStep*/ true);
+    if (DungeonClearMath::StallPullResolvesStall(target->GetEntry(), engageEntry,
+                                                 DcTargeting::IsDungeonBossEntry(context, target->GetEntry())))
+    {
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] clear stalled: the pull {} ({}) is the objective's own fight -> stall cleared",
+                 bot->GetName(), target->GetName(), target->GetEntry());
+        context->GetValue<ObjectGuid>(DcKey::FallbackTarget)->Set(ObjectGuid::Empty);
+        context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().stuckCount = 0;
+        ClearStall(context);
+    }
     return EngageDirect(target);
 }
 

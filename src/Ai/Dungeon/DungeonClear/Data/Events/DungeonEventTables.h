@@ -354,6 +354,15 @@ namespace DcZulFarrak
     constexpr float POOL_BANK_X = 1645.0f;
     constexpr float POOL_BANK_Y = 1165.5f;
     constexpr float POOL_BANK_Z = 9.3f;
+    // The pool objective's anchor is Velratha's spawn, where step 0 pulls her:
+    // she idles there until the pull (no patrol), 70yd from the bank. An anchor
+    // on the bank made the arrive rung (walk to her) and Advance (walk back to
+    // the bank) fight at the 12yd edge until the stuck ladder stalled
+    // (CLEAR-2 DIAG 3.1). Her spawn is on the shore (clearance 10.7yd, HANDOFF
+    // pool row); the bank stays the post-gong hold below.
+    constexpr float POOL_ANCHOR_X = 1698.2f;
+    constexpr float POOL_ANCHOR_Y = 1210.7f;
+    constexpr float POOL_ANCHOR_Z = 9.4f;
     constexpr float POOL_ARRIVE_RADIUS = 12.0f;
     constexpr float POOL_HOLD_RADIUS = 40.0f;
 
@@ -622,18 +631,39 @@ namespace DcGnomeregan
     // Room pre-clears (RoomAggroRegistry). No boss calls or answers assistance
     // (flags + NoAssist every tick); the rows clear what each fight runs into.
     //   Viscous Fallout at area C (-391, 132, -209.1), his patrol dropped (S0).
-    //     His fight holds the cleared floor within about 30yd of C, and the
-    //     cave's units wander 5yd: every unit whose spawn is within 36yd (3D) of
-    //     C: Horror 30260 8.9yd, Slime 30146 17.5, Slime 30259 30.1, Slime 30263
-    //     31.7, Horror 30151 35.7. Slime 30267 (39.4) and Lurker 30264 (54.4)
-    //     stay out; Pillager 30227, 14yd off horizontally, stands 55yd up in the
-    //     second room. The Horror's closest is 3.9yd (8.9 less its wander), so
-    //     the pull-out sits under it and the room clear drags it out.
+    //     The WHOLE cave floor (STAGE-HEROIC-2 F): his heroic fight walks the
+    //     cave (the drag-outs off his pools took him 60yd south, into Lurkers a
+    //     36yd row left standing; tr-20261203-045246-10). The room is the cave's
+    //     own units, by entry (Irradiated Slime 6218, Corrosive Lurker 6219,
+    //     Irradiated Horror 6220): all 19 spawns of the three, 8.9yd (Horror
+    //     30260) to 116.2yd (Lurker 30153, wander 3) from C, all on the cave
+    //     floor. The whitelist keeps out the second room 55yd overhead (Pillagers
+    //     6329, Technicians 6206, 6207: other entries), the stock Alert Systems
+    //     7849 and Sentries 6233 at the cave's north mouth (y 219-228, 99-107yd)
+    //     and the upper ledge (6391/6392/6407, 16yd up, 120yd and out). Radius
+    //     125 = the farthest spawn plus its wander plus a margin.
+    //     Pull-out 15yd (STAGE-HEROIC-3 fix 4; was 3.5, under the Horror's
+    //     closest): a unit within 15yd of him is HIS add, never a room-clear
+    //     lane. The last lane of tr-20261203-064313-1 went to Horror 30260
+    //     7.5yd off him and pulled him with six packs up and the party 60yd
+    //     away. Now the rest of the cave is cleared first and he is pulled on
+    //     purpose, party formed, with whatever stands within 15yd: Horror 30260
+    //     (spawn 8.9yd, 3.9-13.9 with its wander) always, Slime 30146 (17.5yd,
+    //     12.5-22.5) when it has wandered in.
+    //     Skirt 25yd: the tank's paths in the room (the lanes, the old-way
+    //     close-in, the camps' keep) stay 25yd off him, so the trailing party
+    //     and its pets stay about 20yd off. The computed sphere (19yd) let an
+    //     old-way walk to a deferred Horror pass him at 16.5yd and a felguard
+    //     pulled him at 11yd (the same run).
     constexpr float FALLOUT_X = -391.0f;
     constexpr float FALLOUT_Y = 132.0f;
     constexpr float FALLOUT_Z = -209.1f;
-    constexpr float FALLOUT_ROOM_RADIUS  = 36.0f;
-    constexpr float FALLOUT_ROOM_PULLOUT = 3.5f;
+    constexpr float FALLOUT_ROOM_RADIUS  = 125.0f;
+    constexpr float FALLOUT_ROOM_PULLOUT = 15.0f;
+    constexpr float FALLOUT_ROOM_SKIRT   = 25.0f;
+    constexpr uint32 NPC_IRRADIATED_SLIME  = 6218;
+    constexpr uint32 NPC_CORROSIVE_LURKER  = 6219;
+    constexpr uint32 NPC_IRRADIATED_HORROR = 6220;
     //   Thermaplugg: the console pack on the room's south entrance, the way in
     //     (5 Machinesmiths, wander 2, and 2 Guardians, wander 5; 59.9 to 63.4yd
     //     from him, 10 to 14yd from the console). Nothing else within 97yd.

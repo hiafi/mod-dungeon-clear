@@ -41,6 +41,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DcHazardRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcNoStopZone.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPullGather.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPlayerbotCompat.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRegroupDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRaidMuster.h"
@@ -147,6 +148,11 @@ namespace
     // Bounded and released once per attempt: see ShouldHoldBossRegroup.
     bool BossRegroupHolds(Player* bot, AiObjectContext* context, DungeonBossInfo const& next)
     {
+        // A boss whose engagement pulls the whole party gathers tighter and
+        // earlier, at its aggro edge, on the same latch. See DcPullGather.
+        if (DcPullGather::Find(bot->GetMapId(), next.entry))
+            return DcPullGather::Holds(bot, context, next);
+
         Creature* const boss = DcTargeting::GetLiveBoss(bot, context, next.entry);
         bool const bossInCombat = boss && boss->IsInCombat();
 
@@ -750,6 +756,16 @@ bool DungeonClearBlockingTrashTrigger::IsActive()
             bot, *next, DC_TRASH_CONE_RANGE, DC_TRASH_CONE_HALF_ANGLE, candidates);
 
     if (!trash)
+        return false;
+
+    // The scan nominates the next boss himself once his sphere is on the route,
+    // and the engage-trash path would open him past every at-boss gate: walking in
+    // across his aggro edge (tr-20261203-040040-8), or tagging him with the ranged
+    // opener from 29.3yd, outside the gather's 26.9yd standoff, where Holds alone
+    // said "not holding" (tr-20261203-124831-2). For a pull-gather boss, stand down
+    // until his gather is released; Advance carries the tank to the standoff and
+    // parks it there. Bounded, see DcPullGather::TrashPathRefused.
+    if (DcPullGather::TrashPathRefused(bot, context, *next, trash->GetEntry()))
         return false;
 
     // Don't engage a pack on the FAR side of a closed door. Some doors aren't

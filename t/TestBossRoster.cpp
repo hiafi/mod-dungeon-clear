@@ -286,8 +286,12 @@ TEST(BossRosterRegistryTest, ZfObjectivesFinishOnTheInstanceState)
         else if (o.eventId == Z::EVENT_POOL)
         {
             EXPECT_EQ(o.doneBossStateIndex, 1);
-            EXPECT_NEAR(o.x, 1645.0f, 0.01f);   // the gong's bank, Velratha's fight spot (F-1d)
-            EXPECT_NEAR(o.y, 1165.5f, 0.01f);
+            // Velratha's spawn, where step 0 pulls her, not the gong's bank (the
+            // post-gong hold): an anchor 70yd from her deadlocked arrive against
+            // Advance (CLEAR-2 DIAG 3.1).
+            EXPECT_NEAR(o.x, 1698.2f, 0.01f);
+            EXPECT_NEAR(o.y, 1210.7f, 0.01f);
+            EXPECT_LT(std::hypot(o.x - 1698.24f, o.y - 1210.74f), o.arriveRadius);
             EXPECT_TRUE(o.optionalByDesign);
         }
         else

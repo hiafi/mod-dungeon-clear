@@ -219,6 +219,22 @@ bool DungeonClearMath::ShouldYieldToEngageWalk(bool walkStamped, bool targetAliv
     return now - stampMs <= holdMs;
 }
 
+bool DungeonClearMath::ShouldHoldForLootingFollower(bool partyCampHeld, float farthestLooterDist,
+                                                    float followLag, std::uint32_t waitedMs,
+                                                    std::uint32_t timeoutMs)
+{
+    if (partyCampHeld || farthestLooterDist < 0.0f || farthestLooterDist <= followLag)
+        return false;
+    return waitedMs < 2u * timeoutMs;
+}
+
+bool DungeonClearMath::LootYieldWindowStale(std::uint32_t lastTickMs, std::uint32_t nowMs, std::uint32_t staleMs)
+{
+    if (lastTickMs == 0)
+        return false;
+    return nowMs < lastTickMs || nowMs - lastTickMs > staleMs;
+}
+
 bool DungeonClearMath::ShouldTagBossFromStandoff(bool walkRefused, bool botMoving, bool inLos,
                                                  float dist, float maxRange,
                                                  std::uint32_t refusedSinceMs, std::uint32_t now,

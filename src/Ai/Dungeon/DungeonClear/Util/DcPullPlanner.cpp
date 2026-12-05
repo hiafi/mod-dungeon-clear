@@ -1310,8 +1310,11 @@ std::optional<Position> DcPullPlanner::ComputeSafeCamp(PlayerbotAI* botAI, Unit*
 }
 std::optional<DcPullPlanner::RoomClearLane> DcPullPlanner::ComputeRoomClearLane(
     PlayerbotAI* botAI, Unit* target, Unit* boss, float bossRadius, float standDist,
-    float setback, float safeRadius, bool requireClean)
+    float setback, float safeRadius, bool requireClean, float bossHardRadius,
+    bool* refusedByBossFloor)
 {
+    if (refusedByBossFloor)
+        *refusedByBossFloor = false;
     if (!botAI || !target || !boss)
         return std::nullopt;
     Player* bot = botAI->GetBot();
@@ -1377,6 +1380,19 @@ std::optional<DcPullPlanner::RoomClearLane> DcPullPlanner::ComputeRoomClearLane(
         // can sit behind an unclean one that is merely closer.
         if (requireClean && lane.margin < 0.0f)
             continue;
+        // The last resort's floor on the unsnapped lane first (R4-m1): pure math, so
+        // a lane plainly inside it never spends a validation. A snap shifts a spot by
+        // at most kMaxSnapShift, so only lanes that miss by more than that are
+        // dropped here; the rest are re-judged on their snapped spots below.
+        if (!DungeonClearMath::StraightPullLaneClearsBoss(
+                boss->GetPositionX(), boss->GetPositionY(),
+                bossHardRadius > 0.0f ? bossHardRadius - kMaxSnapShift : 0.0f,
+                lane.standX, lane.standY, lane.campX, lane.campY))
+        {
+            if (refusedByBossFloor)
+                *refusedByBossFloor = true;
+            continue;
+        }
         if (tried++ >= kMaxValidated)
             break;
         std::optional<Position> stand = snapOnFloor(lane.standX, lane.standY);
@@ -1395,6 +1411,19 @@ std::optional<DcPullPlanner::RoomClearLane> DcPullPlanner::ComputeRoomClearLane(
         if (CampOverZoneLine(bot, *camp) || !IsNavReachable(bot, *camp) ||
             CampBlockedByDoor(bot, *camp) || CampInHazard(bot, live, *camp))
             continue;
+
+        // The last resort's hard floor (SM Library heroic): judged on the snapped
+        // spots, after every other check, so a lane dropped here is one the old
+        // last resort would have taken. It still counts against kMaxValidated.
+        if (!DungeonClearMath::StraightPullLaneClearsBoss(
+                boss->GetPositionX(), boss->GetPositionY(), bossHardRadius,
+                stand->GetPositionX(), stand->GetPositionY(), camp->GetPositionX(),
+                camp->GetPositionY()))
+        {
+            if (refusedByBossFloor)
+                *refusedByBossFloor = true;
+            continue;
+        }
 
         float const face = stand->GetAngle(target);
         stand->SetOrientation(face);
@@ -1592,11 +1621,31 @@ void DcPullPlanner::MaintainScoutCamp(PlayerbotAI* botAI, AiObjectContext* ctx)
     if (bot->IsInCombat() || pull.phase != DcPullPhase::Idle || pullOwnsCamp)
         return;
 
+    // A LIVE ROOM-CLEAR LANE OWNS ITS CAMP past the freshness window. The lane
+    // publishes its camp only on ticks the pull trigger fires, and the publish
+    // itself closes the trigger's camp-anchored ready gate (the party is suddenly
+    // far from the new camp), so the stamp goes stale while the party is still
+    // walking there. tr-20261203-121406-1: lane camp 50.9yd from the tank, trail
+    // 37.7yd, and the two writers swapped the camp for two minutes. The pack must
+    // still be alive: laneOk is not cleared on a kill. The room clear must still be
+    // running, and the yield is capped in time since the lane last owned the camp.
+    // See ScoutTrailYieldsToLane.
+    if (!campUnset && pull.laneOk)
+    {
+        Unit* const laneUnit = ObjectAccessor::GetUnit(*bot, pull.laneTarget);
+        if (DungeonClearMath::ScoutTrailYieldsToLane(DcTargeting::IsRoomClearActive(bot, ctx),
+                                                     laneUnit && laneUnit->IsAlive(),
+                                                     camp.GetExactDist2d(&pull.laneCamp),
+                                                     getMSTimeDiff(pull.campPublishedMs, getMSTime())))
+            return;
+    }
+
     if (std::optional<Position> trail = ComputeTrailCamp(botAI, setback, maxDrag))
     {
         Position const tankPos(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
         if (campUnset ||
-            trail->GetExactDist2d(&tankPos) + 3.0f < camp.GetExactDist2d(&tankPos))
+            DungeonClearMath::TrailReclaimsCamp(trail->GetExactDist2d(&tankPos),
+                                                camp.GetExactDist2d(&tankPos)))
         {
             camp = *trail;
             DC_PULL_TRACE("[DC:{}] scout: trailing camp -> ({:.1f},{:.1f},{:.1f}) "

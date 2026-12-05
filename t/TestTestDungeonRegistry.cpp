@@ -48,8 +48,8 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
     // gate, and a heroic run is run at its expansion's cap: TBC rows carry 70,
     // WotLK rows 80. Classic dungeons have no stock heroic difficulty, so 0,
     // except a rework whose heroic is offered to the bots: the classic cap, 60.
-    // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman
-    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70};
+    // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery
+    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189};
     std::set<std::uint32_t> const tbcMaps =
         {543, 542, 547, 546, 557, 558, 556, 560, 555, 545, 540, 269, 553, 554, 552, 585};
     std::set<std::uint32_t> const wotlkMaps =
@@ -386,7 +386,7 @@ TEST(DcTestDungeonRegistryTest, ScarletMonasterySectionAliasesNameTheWingRows)
     EXPECT_NEAR(gy->x, 1688.99f, 0.01f);
     EXPECT_NEAR(gy->y, 1053.48f, 0.01f);
     EXPECT_EQ(gy->recommendedLevel, 32u);
-    EXPECT_EQ(gy->heroicLevel, 0u);
+    EXPECT_EQ(gy->heroicLevel, 60u);   // .dc test start sm-sN heroic
 
     Row const* lib = Find("sm-s2");
     ASSERT_NE(lib, nullptr);
@@ -394,7 +394,7 @@ TEST(DcTestDungeonRegistryTest, ScarletMonasterySectionAliasesNameTheWingRows)
     EXPECT_NEAR(lib->x, 255.35f, 0.01f);
     EXPECT_NEAR(lib->y, -209.09f, 0.01f);
     EXPECT_EQ(lib->recommendedLevel, 35u);
-    EXPECT_EQ(lib->heroicLevel, 0u);
+    EXPECT_EQ(lib->heroicLevel, 60u);   // .dc test start sm-sN heroic
 
     // Sections 3 and 4: the Finder starts (lfg_dungeon_template 163 / 164) and
     // the hub's boss levels (Armory 37, Cathedral 40).
@@ -404,7 +404,7 @@ TEST(DcTestDungeonRegistryTest, ScarletMonasterySectionAliasesNameTheWingRows)
     EXPECT_NEAR(arm->x, 1610.83f, 0.01f);
     EXPECT_NEAR(arm->y, -323.43f, 0.01f);
     EXPECT_EQ(arm->recommendedLevel, 37u);
-    EXPECT_EQ(arm->heroicLevel, 0u);
+    EXPECT_EQ(arm->heroicLevel, 60u);   // .dc test start sm-sN heroic
 
     Row const* cath = Find("sm-s4");
     ASSERT_NE(cath, nullptr);
@@ -412,7 +412,7 @@ TEST(DcTestDungeonRegistryTest, ScarletMonasterySectionAliasesNameTheWingRows)
     EXPECT_NEAR(cath->x, 855.68f, 0.01f);
     EXPECT_NEAR(cath->y, 1321.50f, 0.01f);
     EXPECT_EQ(cath->recommendedLevel, 40u);
-    EXPECT_EQ(cath->heroicLevel, 0u);
+    EXPECT_EQ(cath->heroicLevel, 60u);   // .dc test start sm-sN heroic
 
     // Every token resolves to a wing of the map's layout.
     DungeonWingLayout const* layout = DungeonWingRegistry::Get(189);

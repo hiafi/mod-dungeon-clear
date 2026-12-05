@@ -53,8 +53,9 @@ TEST(DcTestGearTiersTest, EveryRegistryRowIsClassified)
             // Classic heroics are the reworks' own; each is a decision.
             if (exp == Expansion::Classic)
             {
-                // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman
-                EXPECT_TRUE(row.mapId == 389u || row.mapId == 209u || row.mapId == 90u || row.mapId == 70u)
+                // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery
+                EXPECT_TRUE(row.mapId == 389u || row.mapId == 209u || row.mapId == 90u || row.mapId == 70u ||
+                            row.mapId == 189u)
                     << row.token;
             }
         }

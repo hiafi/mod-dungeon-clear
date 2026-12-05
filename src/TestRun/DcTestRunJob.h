@@ -180,6 +180,10 @@ public:
     // A rare-or-better item reached a member's bags (core loot hooks, map
     // thread). Stamps `t` and queues it for the record; Monitoring only.
     void OnLoot(DcTestRunRecord::LootEntry entry);
+    // A member died to a creature's blow (the core's OnPlayerKilledByCreature, map
+    // thread): kept until TrackDeaths files that death, which takes the killer
+    // from here instead of the engagement latch. Monitoring only.
+    void OnKilledByCreature(ObjectGuid victim, std::string killer, std::uint32_t killerEntry);
 
     ObjectGuid TankGuid() const { return _tankGuid; }
     // The catalogue row's drop point (fixed at Create).
@@ -201,6 +205,10 @@ public:
 
     // One-line status for `.dc test status` and the start message.
     std::string StatusLine() const;
+
+    // The start warning when this run's overall budget crosses the core's next
+    // instance reset for its map and difficulty ("" otherwise).
+    std::string const& ResetWarning() const { return _resetWarning; }
 
     // Snapshot for the live-status file (takes _obsMutex).
     DcTestRunLive::RunSnapshot Snapshot() const;
@@ -401,6 +409,8 @@ private:
     float _x = 0.f, _y = 0.f, _z = 0.f, _o = 0.f;
     uint32 _level = 0;
     bool _heroic = false;  // run at DUNGEON_DIFFICULTY_HEROIC
+    int64 _resetAtS = 0;   // the core's next instance reset at start (unix s), 0 = none
+    std::string _resetWarning;
 
     // Is the run's map a RAID map (drives raid grouping, raid difficulty,
     // bind hygiene and the budget check's difficulty read)? Derived once from
@@ -527,6 +537,16 @@ private:
     // the map is being seeded, never reported — the first sample must not file
     // a death for someone who was already down when monitoring opened.
     std::unordered_map<ObjectGuid, bool> _aliveLast;
+    // The killing blow per member, from OnKilledByCreature, waiting for TrackDeaths
+    // to file the death (guarded by _obsMutex: the hook runs on the map thread).
+    // Each note carries the getMSTime of the blow (DcTestRunRecord::KillerNoteFits).
+    struct KillerNote
+    {
+        std::string killer;
+        std::uint32_t entry = 0;
+        std::uint32_t atMs = 0;
+    };
+    std::unordered_map<ObjectGuid, KillerNote> _killers;
     // The engagement latched at the most recent death. The live latch clears the
     // moment the survivors drop combat, so a run that ends on a failed rez has
     // nothing left to blame; this keeps the killer alive for the post-mortem.

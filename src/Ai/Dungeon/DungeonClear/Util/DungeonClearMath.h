@@ -393,6 +393,26 @@ namespace DungeonClearMath
                                  std::uint32_t stampMs, std::uint32_t now,
                                  std::uint32_t holdMs);
 
+    // The tank's loot-yield after its own commit-timeout (pure). Past the timeout
+    // the tank gives up its own corpse and advances, but a follower still looting
+    // keeps its own 15s window and stays on its corpse, so the tank glided ~6s
+    // ahead of it (tr-20261203-124831-2, Mobile Alert System approach). Returns
+    // true to keep HOLDING while a looting follower is more than `followLag` behind
+    // (`farthestLooterDist` < 0 = nobody looting). Bounded: never past a second
+    // `timeoutMs` from the yield's start, so a corpse nobody can finish still lets
+    // the tank go.
+    // `partyCampHeld` (pull mode with a camp set): the followers are held at the camp,
+    // up to PullSetback behind the tank, so a looter past the lag will not close the
+    // gap by waiting; no hold (R5 F2).
+    bool ShouldHoldForLootingFollower(bool partyCampHeld, float farthestLooterDist, float followLag,
+                                      std::uint32_t waitedMs, std::uint32_t timeoutMs);
+
+    // Has the tank's loot-yield window gone stale (pure)? True when its last tick was
+    // more than `staleMs` ago, or `nowMs` is before it (getMSTime wrap). 0 = never
+    // ticked. The caller restarts the window: Advance does not run in combat, so
+    // without this a yield live before a fight is already expired after it (R5 F7).
+    bool LootYieldWindowStale(std::uint32_t lastTickMs, std::uint32_t nowMs, std::uint32_t staleMs);
+
     // The boss engage's last resort (pure): tag the boss from the standoff because
     // the walk-in is refused. The at-boss trigger fires the engage once the party is
     // ready, and the engage walks the tank at the boss; when stock finds no route
@@ -1718,6 +1738,66 @@ namespace DungeonClearMath
         return out;
     }
 
+    // --- Room-clear last resort: the boss's hard floor --------------------------
+    //
+    // SM Library heroic (tr-20261203-072134-3): with every pack left refused, the
+    // last resort took the best lane "whatever its margin" and stood the tank 7.8yd
+    // off Lector Hollis Grey (keep 28, worst margin -24.2yd); he woke at 9.2yd on
+    // the walk out, the camp dragged him 38yd off his pocket and five trash left
+    // standing joined the fight. The last resort may still take a lane that cuts
+    // another pack's clearance or the room sphere, but never one whose tag spot or
+    // straight drag comes within the boss's own aggro reach plus this margin. The
+    // walk out to the stand spot is not judged on the straight line: it is the
+    // skirt's (MoveToStandSkirtingRoomAggro orbits the room sphere), so a lane on
+    // the far side of the boss stays open by walking round him.
+    inline constexpr float RoomLaneBossHardMarginYd = 5.0f;
+
+    // Does the lane (its tag spot and its straight drag to the camp) keep at least
+    // `hardRadius` from (bx, by)? hardRadius <= 0: no floor.
+    inline bool StraightPullLaneClearsBoss(float bx, float by, float hardRadius,
+                                           float standX, float standY,
+                                           float campX, float campY)
+    {
+        if (hardRadius <= 0.0f)
+            return true;
+        return PointSegmentDist2d(bx, by, standX, standY, campX, campY) >= hardRadius;
+    }
+
+    // What the room clear does with a pack on its last resort.
+    enum class RoomLaneLastResort
+    {
+        Take,           // a lane clears the boss's hard floor: pull on it
+        SkipPack,       // the only lanes that would have been taken break the floor:
+                        // leave the pack (and its formation) for this boss
+        CloseOldWay,    // no lane at all, floor or not: the old walk-in (unchanged)
+    };
+
+    // `refusedByFloor`: a lane was dropped for the boss's floor, either by the pure
+    // pre-check on the unsnapped lane (before any validation is spent, R4-m1) or
+    // after passing every other check (snap, reach, sight, camp) on its snapped
+    // spots — a lane the old last resort would have tried. Without one the outcome
+    // is the old one.
+    inline RoomLaneLastResort RoomLaneLastResortVerdict(bool laneFound, bool refusedByFloor)
+    {
+        if (laneFound)
+            return RoomLaneLastResort::Take;
+        return refusedByFloor ? RoomLaneLastResort::SkipPack : RoomLaneLastResort::CloseOldWay;
+    }
+
+    // An unplanned aggro while the tank scouts or forms / tags an advanced pull is
+    // dragged back to a camp: fine for trash, wrong for a boss. A roster boss that
+    // takes the tank that way is fought where he stands (SM Library heroic, the same
+    // run: Hollis was dragged 38yd off his pocket into the hall's last trash). A
+    // planned pull of the boss (a pull-back in flight, or the pull's own target is
+    // the boss) keeps its drag, and so does any attacker with a BossPullbackRegistry
+    // row (R4-M1): his own spot is where he must not be fought (The Beast evades past
+    // y -505; Plugger Spazzring's bar kills the party), so he goes to his anchor.
+    inline bool BossAggroFightsInPlace(bool attackerIsRosterBoss, bool plannedBossPull,
+                                       bool hasPullbackRow)
+    {
+        return attackerIsRosterBoss && !plannedBossPull && !hasPullbackRow;
+    }
+
     // Which room-trash unit a room clear pulls next: the nearest one whose lane has
     // not been refused, else — everything left is refused — the nearest of all, so
     // the clear can never stall on its own refusals. -1 when there is nothing.
@@ -1827,6 +1907,19 @@ namespace DungeonClearMath
         return !pullTargetAlive && !inCombat;
     }
 
+    // ...unless the stall's pull IS the objective's own fight: the target is the
+    // creature the active event step waits to engage, or a roster boss. Then the
+    // stall is resolved the moment the pull starts, and the reason must not stand
+    // through the whole encounter (tr-20261127-114119-5: the fallback pulled
+    // Velratha, the reason stood through her and Gahz'rilla, and the 120s stall
+    // watchdog ended the run mid-fight). Trash keeps StallPullIsDone above.
+    inline bool StallPullResolvesStall(uint32 targetEntry, uint32 activeEngageEntry, bool targetIsRosterBoss)
+    {
+        if (targetIsRosterBoss)
+            return true;
+        return activeEngageEntry != 0 && targetEntry == activeEngageEntry;
+    }
+
     // Advance's per-point MoveTo fallback: does this refused move count toward
     // DC_STUCK_LIMIT? Not when the movement arbiter only deferred it — an
     // equal-or-higher priority move still holds, which is a wait, not a shut way.
@@ -1924,6 +2017,58 @@ namespace DungeonClearMath
             endY = targetY + dy / toBot * range;
         }
         return std::sqrt((endX - bossX) * (endX - bossX) + (endY - bossY) * (endY - bossY));
+    }
+
+    // Scout-trail forward-only reclaim (pure): the trail adopts its new trailing
+    // point only when it sits more than 3yd closer to the tank than the current
+    // camp, so tick jitter never churns the camp or drags the party backward.
+    // Extracted from DcPullPlanner::MaintainScoutCamp unchanged.
+    inline bool TrailReclaimsCamp(float trailToTank, float campToTank)
+    {
+        return trailToTank + 3.0f < campToTank;
+    }
+
+    // Scout trail yields to a live room-clear lane camp (pure).
+    //
+    // tr-20261203-121406-1 (Gnomeregan heroic, before Viscous Fallout): the lane for
+    // a wandering Corrosive Lurker published its camp 50.9yd from the tank. The
+    // publishing tick also closed the 25yd camp gate (the party stood 50-80yd from
+    // the new camp), so the pull trigger went dead and stopped refreshing
+    // campPublishedMs. One second later the scout trail saw its own point 37.7yd
+    // from the tank, passed TrailReclaimsCamp and took the camp back; the party
+    // walked back, the gate passed, the lane republished, and the two writers
+    // swapped the camp for two minutes. The trail now stands down while the camp
+    // IS the lane camp (within 1yd), a lane is Ok and its pack is alive. The caller
+    // tests laneOk; every pull abort of the lane pack clears it
+    // (DcPullContext::AbortPullOf), as stranded recovery does.
+    // `laneTargetAlive` is required because laneOk is never cleared on a kill:
+    // without it the trail would freeze for good once the lane pack dies.
+    // `roomClearActive` (DcTargeting::IsRoomClearActive) keeps a lane left over from
+    // a finished or abandoned room clear from pinning the camp, and the yield ends
+    // ScoutTrailLaneYieldCapMs after the lane last published or touched the camp
+    // (campPublishedMs) as a backstop: the GN1 walk to the lane camp took ~12s.
+    inline constexpr std::uint32_t ScoutTrailLaneYieldCapMs = 30000;
+
+    inline bool ScoutTrailYieldsToLane(bool roomClearActive, bool laneTargetAlive, float campToLaneCamp,
+                                       std::uint32_t sinceCampPublishMs)
+    {
+        return roomClearActive && laneTargetAlive && campToLaneCamp <= 1.0f &&
+               sinceCampPublishMs < ScoutTrailLaneYieldCapMs;
+    }
+
+    // Stranded-recovery re-anchor setback (pure). The rescue teleports strays to
+    // the tank, then re-anchors the camp PullSetback behind it on the trail. When
+    // the ready gate is camp-anchored, a setback past the gate's radius puts every
+    // rescued member outside it the moment they land: heroic PullSetback 35 against
+    // the 25yd gate re-anchored the camp 37.7yd from the tank in
+    // tr-20261203-121406-1, so the rescue re-teleported members who were already
+    // correct every 60s. Cap it 5yd inside the gate (heroic 35 and 25 -> 20), the
+    // fit DcStrandedDecision::IsStranded already assumes. Never negative.
+    inline float RescueReanchorSetback(float setback, float campSpread, bool campAnchored)
+    {
+        if (!campAnchored)
+            return setback;
+        return std::max(0.0f, std::min(setback, campSpread - 5.0f));
     }
 }
 

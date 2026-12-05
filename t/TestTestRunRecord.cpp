@@ -7,6 +7,7 @@
 
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "Ai/Dungeon/DungeonClear/DcRunState.h"
 #include "TestRun/DcTestRunRecord.h"
@@ -134,14 +135,16 @@ TEST(DcTestRunRecordTest, DeathsSerializeWhoDiedAndToWhat)
     r.result = "disabled";
     r.failReason = "run disabled: Bero died and no one left alive can resurrect "
                    "\xe2\x80\x94 killed by Anzu";
-    r.deaths.push_back({410, "Bero", "Anzu", 23035, true});
-    r.deaths.push_back({413, "Olanne", "Anzu", 23035, true});
+    r.deaths.push_back({410, "Bero", "Anzu", 23035, true, "Anzu", 23035});
+    r.deaths.push_back({413, "Olanne", "Anzu", 23035, true, "", 0});
 
     std::string const line = ToJsonl(r);
     EXPECT_NE(line.find("\"deaths\":[{\"t\":410,\"name\":\"Bero\",\"opponent\":\"Anzu\","
-                        "\"opponentEntry\":23035,\"onBoss\":true},"
+                        "\"opponentEntry\":23035,\"onBoss\":true,\"killer\":\"Anzu\","
+                        "\"killerEntry\":23035},"
                         "{\"t\":413,\"name\":\"Olanne\",\"opponent\":\"Anzu\","
-                        "\"opponentEntry\":23035,\"onBoss\":true}]"),
+                        "\"opponentEntry\":23035,\"onBoss\":true,\"killer\":\"\","
+                        "\"killerEntry\":0}]"),
               std::string::npos);
     EXPECT_EQ(Count(line, "\"name\":\"Olanne\""), 1u);
 }
@@ -151,11 +154,51 @@ TEST(DcTestRunRecordTest, DeathOutOfCombatCarriesNoOpponent)
     // A fall, a hazard — nothing was on the party, and the record must say so
     // rather than borrow the last boss the party fought.
     Record r = SampleRecord();
-    r.deaths.push_back({88, "Tzaihran", "", 0, false});
+    r.deaths.push_back({88, "Tzaihran", "", 0, false, "", 0});
 
     std::string const line = ToJsonl(r);
     EXPECT_NE(line.find("\"opponent\":\"\",\"opponentEntry\":0,\"onBoss\":false"),
               std::string::npos);
+}
+
+TEST(DcTestRunRecordTest, DeathCarriesTheKillingBlowApartFromTheEngagement)
+{
+    // SM Library heroic (tr-20261203-072134-3): Klethul died in the hall's SE
+    // corner to trash and Infernals while the party was engaged with Lector Hollis
+    // Grey 25yd away; the engaged boss stays the "fighting" column, the killing
+    // blow is its own field, an add named with its summoner.
+    Record r = SampleRecord();
+    r.deaths.push_back({1203, "Klethul", "Lector Hollis Grey", 300913, true,
+                        DcTestRunRecord::KillerLabel("Infernal", "Lector Hollis Grey"), 300915});
+
+    std::string const line = ToJsonl(r);
+    EXPECT_NE(line.find("\"opponent\":\"Lector Hollis Grey\",\"opponentEntry\":300913,"
+                        "\"onBoss\":true,\"killer\":\"Infernal (Lector Hollis Grey)\","
+                        "\"killerEntry\":300915}"),
+              std::string::npos);
+}
+
+TEST(DcTestRunRecordTest, AKillerNoteOnlyLabelsTheDeathItCameFrom)
+{
+    using DcTestRunRecord::KillerNoteFits;
+    using DcTestRunRecord::KillerNoteWindowMs;
+    // The blow and the sample that sees the corpse: within a monitor step or two.
+    EXPECT_TRUE(KillerNoteFits(100000, 100000));
+    EXPECT_TRUE(KillerNoteFits(100000, 100000 + KillerNoteWindowMs));
+    // R4-m4: died, self-ressed before the sample, died again later to a fall: the
+    // old note is stale and must not name the second death's killer.
+    EXPECT_FALSE(KillerNoteFits(100000, 100000 + KillerNoteWindowMs + 1));
+    EXPECT_FALSE(KillerNoteFits(100000, 160000));
+    // Across the getMSTime wrap.
+    EXPECT_TRUE(KillerNoteFits(0xFFFFFF00u, 0x00000400u));
+}
+
+TEST(DcTestRunRecordTest, KillerLabelNamesTheSummonerOnlyWhenItDiffers)
+{
+    using DcTestRunRecord::KillerLabel;
+    EXPECT_EQ(KillerLabel("Scarlet Monk", ""), "Scarlet Monk");
+    EXPECT_EQ(KillerLabel("Anzu", "Anzu"), "Anzu");
+    EXPECT_EQ(KillerLabel("Infernal", "Lector Hollis Grey"), "Infernal (Lector Hollis Grey)");
 }
 
 TEST(DcTestRunRecordTest, DeathsAndRosterKeysArePresentWhenEmpty)
@@ -469,4 +512,23 @@ TEST(DcRunStateTelemetryTest, TelemetrySurvivesResetUntilExplicitlyCleared)
     EXPECT_EQ(rs.eventProgressSeq, 0u);
     EXPECT_TRUE(rs.testExtras.empty());
     EXPECT_TRUE(rs.releaseLog.empty());
+}
+
+// tr-20261127-114119-5 (zf-pool): Velratha's slot 0, which no roster ref owns,
+// read as bosses=1/1 while the pool objective (slot 1) was not done. An unowned
+// bit stays in the timeline as information but is not a kill.
+TEST(DcTestRunRecordTest, AnUnownedMaskBitIsNotAKill)
+{
+    using DcTestRunRecord::BossKill;
+    using DcTestRunRecord::CountedKills;
+    std::vector<BossKill> timeline;
+    timeline.push_back({697, 0, "slot 0 done (not in the roster)",
+                        std::string(DcTestRunRecord::kViaMaskUnowned)});
+    EXPECT_EQ(CountedKills(timeline, 1), 0u);
+
+    timeline.push_back({810, 7273, "The pool (Velratha and Gahz'rilla)", "mask"});
+    timeline.push_back({811, 0, "objective", "anchor"});
+    EXPECT_EQ(CountedKills(timeline, 5), 2u);
+    // Capped at the total, as before.
+    EXPECT_EQ(CountedKills(timeline, 1), 1u);
 }

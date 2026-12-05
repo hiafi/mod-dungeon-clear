@@ -3408,6 +3408,140 @@ TEST(DungeonClearStraightPullTest, AKeepAwayTheTankStandsInDoesNotSinkEveryWalk)
     EXPECT_LT(std::cos(lanes.front().bearing), -0.7f);  // pulled west, away from it
 }
 
+// --- Room-clear last resort: the boss's hard floor --------------------------
+//
+// SM Library heroic, tr-20261203-072134-3: the last resort took the lane to
+// Chaplain Low 53 with its stand spot 7.8yd off Lector Hollis Grey (pocket
+// (254.8,-389.2), "keep 28"); he woke on the walk out.
+namespace
+{
+    constexpr float kHollisX = 254.8f, kHollisY = -389.2f;
+    // The east-end pack (Chaplain Low 53, 15.8yd off him) and the tank's spot north
+    // of him; standDist 23.5 and the 35yd setback are the logged lane's.
+    constexpr float kChaplainX = 253.8f, kChaplainY = -405.0f;
+    constexpr float kHollisTankX = 264.8f, kHollisTankY = -346.0f;
+    // His floor at the logged sphere: keep 28 = AggroReach + RoomAggroPathPadding 3,
+    // so AggroReach 25 and the floor 25 + RoomLaneBossHardMarginYd.
+    constexpr float kHollisFloor = 25.0f + DungeonClearMath::RoomLaneBossHardMarginYd;
+}
+
+TEST(DungeonClearStraightPullTest, LastResortNeverStandsInsideTheBossFloor)
+{
+    using DungeonClearMath::StraightPullLaneClearsBoss;
+    // The lane the run took: stand (253.8,-381.5), camp (253.8,-346.5).
+    EXPECT_NEAR(DungeonClearMath::PointSegmentDist2d(kHollisX, kHollisY, 253.8f, -381.5f,
+                                                     253.8f, -346.5f),
+                7.8f, 0.1f);
+    EXPECT_FALSE(StraightPullLaneClearsBoss(kHollisX, kHollisY, kHollisFloor, 253.8f, -381.5f,
+                                            253.8f, -346.5f));
+    // Even at the smallest reach a boss has (5yd aggro, reaches, margin: ~15yd).
+    EXPECT_FALSE(StraightPullLaneClearsBoss(kHollisX, kHollisY, 15.0f, 253.8f, -381.5f,
+                                            253.8f, -346.5f));
+    // A lane down the hall's north lane (x 276-279), 21-24yd off him, clears a 15yd
+    // floor; the drag counts as well as the tag spot.
+    EXPECT_TRUE(StraightPullLaneClearsBoss(kHollisX, kHollisY, 15.0f, 277.0f, -400.0f,
+                                           277.0f, -365.0f));
+    EXPECT_FALSE(StraightPullLaneClearsBoss(kHollisX, kHollisY, 15.0f, 277.0f, -400.0f,
+                                            250.0f, -380.0f));
+    // No floor (every clean lane, every non-last-resort call): anything passes.
+    EXPECT_TRUE(StraightPullLaneClearsBoss(kHollisX, kHollisY, 0.0f, 253.8f, -381.5f,
+                                           253.8f, -346.5f));
+}
+
+TEST(DungeonClearStraightPullTest, HollisChaplainLanesThatBreakTheFloorAreExactlyTheNearOnes)
+{
+    std::vector<DungeonClearMath::LaneKeepAway> const keep = {{kHollisX, kHollisY, 28.0f}};
+    auto const lanes = DungeonClearMath::RankStraightPullLanes(
+        kChaplainX, kChaplainY, kHollisTankX, kHollisTankY, 23.5f, 35.0f, 17.5f, keep, false,
+        0, 0, 0, 0);
+    ASSERT_EQ(lanes.size(), 24u);
+    bool sawLogged = false;
+    for (auto const& l : lanes)
+    {
+        float const clear = DungeonClearMath::PointSegmentDist2d(kHollisX, kHollisY, l.standX,
+                                                                 l.standY, l.campX, l.campY);
+        EXPECT_EQ(DungeonClearMath::StraightPullLaneClearsBoss(kHollisX, kHollisY, kHollisFloor,
+                                                               l.standX, l.standY, l.campX,
+                                                               l.campY),
+                  clear >= kHollisFloor);
+        if (std::fabs(l.standX - 253.8f) < 0.2f && std::fabs(l.standY + 381.5f) < 0.2f)
+        {
+            sawLogged = true;   // bearing 90: north, straight past him
+            EXPECT_FALSE(DungeonClearMath::StraightPullLaneClearsBoss(
+                kHollisX, kHollisY, kHollisFloor, l.standX, l.standY, l.campX, l.campY));
+        }
+    }
+    EXPECT_TRUE(sawLogged);
+}
+
+TEST(DungeonClearStraightPullTest, ThePreCheckDropsOnlyLanesNoSnapCouldSave)
+{
+    // R4-m1: ComputeRoomClearLane judges the unsnapped lane against the floor less
+    // kMaxSnapShift (3yd) before spending a validation, and the snapped spots
+    // against the full floor after. The logged 7.8yd lane never costs a path build;
+    // a lane 1yd inside the floor still gets validated (a snap could move it out).
+    using DungeonClearMath::StraightPullLaneClearsBoss;
+    float const pre = kHollisFloor - 3.0f;
+    EXPECT_FALSE(StraightPullLaneClearsBoss(kHollisX, kHollisY, pre, 253.8f, -381.5f,
+                                            253.8f, -346.5f));
+    float const y = kHollisY - (kHollisFloor - 1.0f);  // stand 29yd due south, drag south
+    EXPECT_TRUE(StraightPullLaneClearsBoss(kHollisX, kHollisY, pre, kHollisX, y, kHollisX,
+                                           y - 30.0f));
+    EXPECT_FALSE(StraightPullLaneClearsBoss(kHollisX, kHollisY, kHollisFloor, kHollisX, y,
+                                            kHollisX, y - 30.0f));
+}
+
+TEST(DungeonClearStraightPullTest, TheFloorLeavesACleanLaneAlone)
+{
+    // Moroes' best (clean) lane stands 40yd+ off him: a floor at his sphere plus two
+    // (keep 32 = AggroReach + 3, floor AggroReach + 5) never touches it, so a room
+    // whose lanes were fine before keeps them.
+    auto const lanes = MoroesLanes();
+    ASSERT_FALSE(lanes.empty());
+    auto const& best = lanes.front();
+    EXPECT_GE(best.margin, 0.0f);
+    EXPECT_TRUE(DungeonClearMath::StraightPullLaneClearsBoss(
+        kMoroesX, kMoroesY, 32.0f - 3.0f + DungeonClearMath::RoomLaneBossHardMarginYd,
+        best.standX, best.standY, best.campX, best.campY));
+}
+
+TEST(DungeonClearStraightPullTest, LastResortVerdict)
+{
+    using DungeonClearMath::RoomLaneLastResort;
+    using DungeonClearMath::RoomLaneLastResortVerdict;
+    EXPECT_EQ(RoomLaneLastResortVerdict(true, false), RoomLaneLastResort::Take);
+    EXPECT_EQ(RoomLaneLastResortVerdict(true, true), RoomLaneLastResort::Take);
+    // The lane the old last resort would have taken breaks the floor: skip the pack.
+    EXPECT_EQ(RoomLaneLastResortVerdict(false, true), RoomLaneLastResort::SkipPack);
+    // No lane at all, floor or not: the old walk-in, unchanged for every other room.
+    EXPECT_EQ(RoomLaneLastResortVerdict(false, false), RoomLaneLastResort::CloseOldWay);
+}
+
+TEST(DungeonClearPullTest, ARosterBossTakingTheTankIsFoughtInPlace)
+{
+    using DungeonClearMath::BossAggroFightsInPlace;
+    // Hollis woke on the room clear's walk and was dragged 38.3yd off his pocket.
+    EXPECT_TRUE(BossAggroFightsInPlace(/*attackerIsRosterBoss*/ true, /*planned*/ false,
+                                       /*hasPullbackRow*/ false));
+    // A pull-back in flight (or a pull aimed at the boss) keeps its drag.
+    EXPECT_FALSE(BossAggroFightsInPlace(true, true, false));
+    // Trash keeps the camp drag.
+    EXPECT_FALSE(BossAggroFightsInPlace(false, false, false));
+    EXPECT_FALSE(BossAggroFightsInPlace(false, true, false));
+}
+
+TEST(DungeonClearPullTest, APullbackBossIsNeverFoughtInPlace)
+{
+    // R4-M1: The Beast (UBRS 229/10430) evades past y -505 and Plugger Spazzring
+    // (BRD 230/9499) must never be fought in his bar. A BossPullbackRegistry row
+    // keeps the drag (to the row's anchor) even when he takes the tank before his
+    // planned pull, with no pull-back in flight yet.
+    using DungeonClearMath::BossAggroFightsInPlace;
+    EXPECT_FALSE(BossAggroFightsInPlace(/*attackerIsRosterBoss*/ true, /*planned*/ false,
+                                        /*hasPullbackRow*/ true));
+    EXPECT_FALSE(BossAggroFightsInPlace(true, true, true));
+}
+
 TEST(DungeonClearRoomTrashTest, NearestUnrefusedPackGoesFirst)
 {
     std::vector<float> const dist = {10.0f, 20.0f, 30.0f};
@@ -3553,6 +3687,25 @@ TEST(DungeonClearStallTest, TheStallEndsWithItsPull)
     EXPECT_FALSE(DungeonClearMath::StallPullIsDone(true, false));
     EXPECT_FALSE(DungeonClearMath::StallPullIsDone(false, true));
     EXPECT_FALSE(DungeonClearMath::StallPullIsDone(true, true));
+}
+
+// tr-20261127-114119-5: the fallback pulled Velratha (the pool objective's step 0
+// creature) and the reason stood through her and Gahz'rilla until the 120s stall
+// watchdog ended the run mid-fight. The objective's own fight resolves the stall.
+TEST(DungeonClearStallTest, TheObjectivesOwnFightResolvesTheStall)
+{
+    uint32 const velratha = 7795;
+    uint32 const trash = 7246;
+    // The active engage step's creature.
+    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(velratha, velratha, false));
+    // A roster boss, with or without an active engage step.
+    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(7267, velratha, true));
+    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(7267, 0, true));
+    // Ordinary trash keeps the stall until its pull is done.
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(trash, velratha, false));
+    // No active engage step: an entry of 0 never matches.
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(trash, 0, false));
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(0, 0, false));
 }
 
 TEST(DungeonClearStallTest, AnArbiterDeferralIsNotStuck)
@@ -3801,4 +3954,99 @@ TEST(DungeonClearMathTest, BossRegroupNeverWaitsOnAFightingBossAndIsBounded)
     for (t = 500; t < 1 + budget; t += 500)
         EXPECT_TRUE(ShouldHoldBossRegroup(false, false, boss, t, budget, stale, zero)) << t;
     EXPECT_FALSE(ShouldHoldBossRegroup(false, false, boss, 1 + budget, budget, stale, zero));
+}
+
+TEST(DungeonClearMathTest, ScoutTrailYieldsToALiveRoomClearLaneCamp)
+{
+    using DungeonClearMath::ScoutTrailYieldsToLane;
+    using DungeonClearMath::TrailReclaimsCamp;
+
+    // tr-20261203-121406-1: lane camp A 50.9yd from the tank, trail camp B 37.7yd.
+    // The forward-only hysteresis on its own reclaims A for B (the ping-pong)...
+    EXPECT_TRUE(TrailReclaimsCamp(37.7f, 50.9f));
+    // ...and leaves the north lane camp (21.7yd) alone, as it always did.
+    EXPECT_FALSE(TrailReclaimsCamp(37.7f, 21.7f));
+    // Inside the 3yd hysteresis: no churn.
+    EXPECT_FALSE(TrailReclaimsCamp(37.7f, 40.7f));
+
+    // The camp IS the live lane camp during a room clear, 12s after the lane last
+    // owned it (the GN1 walk): the trail stands down.
+    EXPECT_TRUE(ScoutTrailYieldsToLane(true, true, 0.0f, 12000));
+    EXPECT_TRUE(ScoutTrailYieldsToLane(true, true, 1.0f, 12000));
+    // A dead lane pack (laneOk is never cleared on a kill), or a camp that is no
+    // longer the lane camp: the trail runs as before.
+    EXPECT_FALSE(ScoutTrailYieldsToLane(true, false, 0.0f, 12000));
+    EXPECT_FALSE(ScoutTrailYieldsToLane(true, true, 1.5f, 12000));
+}
+
+TEST(DungeonClearMathTest, ScoutTrailLaneYieldNeedsALiveRoomClearAndIsCapped)
+{
+    using DungeonClearMath::ScoutTrailLaneYieldCapMs;
+    using DungeonClearMath::ScoutTrailYieldsToLane;
+
+    // R5 F1: a lane pack that outlived its pull (the room clear finished or was
+    // left, the boss died) must not pin the camp, however alive the pack is.
+    EXPECT_FALSE(ScoutTrailYieldsToLane(false, true, 0.0f, 12000));
+    EXPECT_FALSE(ScoutTrailYieldsToLane(false, true, 0.0f, 0));
+
+    // The backstop: about 30s after the lane last published or touched the camp the
+    // trail takes the camp back, even with the room clear still running.
+    EXPECT_EQ(ScoutTrailLaneYieldCapMs, 30000u);
+    EXPECT_TRUE(ScoutTrailYieldsToLane(true, true, 0.0f, ScoutTrailLaneYieldCapMs - 1));
+    EXPECT_FALSE(ScoutTrailYieldsToLane(true, true, 0.0f, ScoutTrailLaneYieldCapMs));
+    EXPECT_FALSE(ScoutTrailYieldsToLane(true, true, 0.0f, 120000));
+}
+
+TEST(DungeonClearMathTest, RescueReanchorSetbackFitsInsideTheCampGate)
+{
+    using DungeonClearMath::RescueReanchorSetback;
+
+    // Heroic: PullSetback 35 against the 25yd camp gate -> 20 (tr-20261203-121406-1).
+    EXPECT_NEAR(RescueReanchorSetback(35.0f, 25.0f, true), 20.0f, 1e-5f);
+    // Normal: setback 25 still capped 5yd inside the 25yd gate.
+    EXPECT_NEAR(RescueReanchorSetback(25.0f, 25.0f, true), 20.0f, 1e-5f);
+    // A setback already inside the gate is kept.
+    EXPECT_NEAR(RescueReanchorSetback(15.0f, 25.0f, true), 15.0f, 1e-5f);
+    // Tank-anchored gate: the setback is untouched.
+    EXPECT_NEAR(RescueReanchorSetback(35.0f, 0.0f, false), 35.0f, 1e-5f);
+    // A degenerate gate never yields a negative setback.
+    EXPECT_NEAR(RescueReanchorSetback(35.0f, 3.0f, true), 0.0f, 1e-5f);
+}
+
+TEST(DungeonClearMathTest, LootYieldHoldsForAFarLootingFollowerBounded)
+{
+    using DungeonClearMath::ShouldHoldForLootingFollower;
+    constexpr std::uint32_t kTimeout = 15000;
+    constexpr float kLag = 15.0f;
+
+    // tr-20261203-124831-2: a follower still looting ~24yd back, 15-21s into the
+    // tank's yield: hold instead of gliding on.
+    EXPECT_TRUE(ShouldHoldForLootingFollower(false, 23.6f, kLag, 15029, kTimeout));
+    EXPECT_TRUE(ShouldHoldForLootingFollower(false, 23.6f, kLag, 20807, kTimeout));
+    // Nobody looting, or the looter within the follow lag: no hold.
+    EXPECT_FALSE(ShouldHoldForLootingFollower(false, -1.0f, kLag, 16000, kTimeout));
+    EXPECT_FALSE(ShouldHoldForLootingFollower(false, 15.0f, kLag, 16000, kTimeout));
+    EXPECT_FALSE(ShouldHoldForLootingFollower(false, 8.0f, kLag, 16000, kTimeout));
+    // Bounded at a second timeout from the yield's start.
+    EXPECT_TRUE(ShouldHoldForLootingFollower(false, 40.0f, kLag, 2 * kTimeout - 1, kTimeout));
+    EXPECT_FALSE(ShouldHoldForLootingFollower(false, 40.0f, kLag, 2 * kTimeout, kTimeout));
+    // Pull mode with a camp set: camp hold keeps the looter behind, so no hold (R5 F2).
+    EXPECT_FALSE(ShouldHoldForLootingFollower(true, 23.6f, kLag, 15029, kTimeout));
+}
+
+TEST(DungeonClearMathTest, LootYieldWindowGoesStaleAcrossAFight)
+{
+    using DungeonClearMath::LootYieldWindowStale;
+    constexpr std::uint32_t kStale = 5000;
+
+    // Never ticked: nothing to restart.
+    EXPECT_FALSE(LootYieldWindowStale(0, 100000, kStale));
+    // Ticking every few hundred ms through the yield: the window keeps running.
+    EXPECT_FALSE(LootYieldWindowStale(100000, 100400, kStale));
+    EXPECT_FALSE(LootYieldWindowStale(100000, 100000 + kStale, kStale));
+    // R5 F7: a fight in between (Advance does not tick in combat) restarts it.
+    EXPECT_TRUE(LootYieldWindowStale(100000, 100000 + kStale + 1, kStale));
+    EXPECT_TRUE(LootYieldWindowStale(100000, 130000, kStale));
+    // getMSTime wrap.
+    EXPECT_TRUE(LootYieldWindowStale(0xFFFFF000u, 200, kStale));
 }
