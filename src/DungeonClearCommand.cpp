@@ -39,6 +39,7 @@
 #include "DungeonQueueFill/DcDungeonQueueFillManager.h"
 #include "Lab/DcLabManager.h"
 #include "TestRun/DcTestDriver.h"
+#include "TestRun/DcRaidTestProfile.h"
 #include "TestRun/DcTestDungeonRegistry.h"
 #include "TestRun/DcTestGearTiers.h"
 #include "TestRun/DcTestPlan.h"
@@ -430,8 +431,10 @@ public:
 
         static constexpr char const* kUsage =
             "Usage: .dc test start <dungeon> [heroic] [size=N|10|25] [level=N] [seed=N] "
-            "[ilvl=N|none] [quality=normal|uncommon|rare|epic|legendary] [testhealth=N] [trace=1]\n"
-            "   or: .dc test start <dungeon> party=Tank,Heal,Dps1,Dps2,... [heroic] [testhealth=N] [trace=1]";
+            "[ilvl=N|none] [quality=normal|uncommon|rare|epic|legendary] [testhealth=N] [skip=boss,boss,...] "
+            "[trace=1]\n"
+            "   or: .dc test start <dungeon> party=Tank,Heal,Dps1,Dps2,... [heroic] [testhealth=N] "
+            "[skip=boss,boss,...] [trace=1]";
 
         std::string token;
         std::string party;
@@ -444,6 +447,10 @@ public:
         // Raid test profile maps (Zul'Gurub): the boss test health scale for every pull of the run (1-99; 100 =
         // full health), over the DungeonClear.TestRun.ZulGurub.TestHealth table. 0 = not given.
         uint32 testHealth = 0;
+        // Raid test profile maps: `skip=jeklik,marli` takes those bosses out of the run (focus on the ones not
+        // killed yet). Validated against the map's profile once the dungeon token is known.
+        std::string skipText;
+        bool skipGiven = false;
         std::istringstream in{std::string(args)};
         std::string word;
         while (in >> word)
@@ -489,6 +496,11 @@ public:
                     return true;
                 }
             }
+            else if (word.rfind("skip=", 0) == 0)
+            {
+                skipText = word.substr(5);
+                skipGiven = true;
+            }
             else if (token.empty())
                 token = word;
             // Raid-size presets: a bare 10/25 AFTER the dungeon token reads as
@@ -506,6 +518,24 @@ public:
         {
             handler->SendSysMessage(kUsage);
             return true;
+        }
+
+        std::vector<std::size_t> skipBosses;
+        if (skipGiven)
+        {
+            DcTestDungeonRegistry::Row const* row = DcTestDungeonRegistry::Find(token);
+            DcRaidTestProfile::Profile const* profile = row ? DcRaidTestProfile::Find(row->mapId) : nullptr;
+            if (!profile || !profile->deferOnWipe)
+            {
+                handler->SendSysMessage("skip= applies only to a raid test profile map (Zul'Gurub: zg).");
+                return true;
+            }
+            std::string err;
+            if (!DcRaidTestProfile::ParseSkipList(*profile, skipText, &skipBosses, &err))
+            {
+                handler->SendSysMessage(err);
+                return true;
+            }
         }
 
         std::string msg;
@@ -541,6 +571,10 @@ public:
             msg += DcTestRunManager::Instance().SetTestHealth(runId, testHealth)
                        ? " [test health " + std::to_string(testHealth) + "% on every boss pull]"
                        : std::string(" [testhealth ignored: this map has no raid test profile]");
+        if (skipGiven && !runId.empty())
+            msg += DcTestRunManager::Instance().SetSkipBosses(runId, skipBosses)
+                       ? " [skipped for the whole run: " + std::to_string(skipBosses.size()) + " boss(es)]"
+                       : std::string(" [skip= ignored: this map has no raid test profile]");
         handler->SendSysMessage(msg);
         return true;
     }

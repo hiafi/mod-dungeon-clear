@@ -169,6 +169,9 @@ public:
     // `.dc test start ... testhealth=N` (DcTestRunManager::SetTestHealth): the test health scale for every boss
     // pull of a raid test profile run (1-99; 100 = full health). False on a map with no profile.
     bool SetTestHealthOverride(uint32 pct);
+    // `.dc test start ... skip=<keys>` (DcTestRunManager::SetSkipBosses): the profile encounters (indexes, from
+    // DcRaidTestProfile::ParseSkipList) skipped for the whole run. False on a map whose profile does not defer.
+    bool SetSkipBosses(std::vector<std::size_t> const& encounters);
     bool IsMonitoring() const { return _stage.load() == Stage::Monitoring; }
     bool IsLab() const { return _lab != nullptr; }
     bool InLabStage() const { return _stage.load() == Stage::Lab; }
@@ -446,6 +449,13 @@ private:
     std::vector<DcRaidTestProfile::BossProgress> _deferProgress;
     std::vector<DcRaidTestProfile::Disposition> _deferShown;
     std::vector<uint32> _deferShownWipes;
+    bool _profileAnyFightLive = false;                     // an encounter slot read IN_PROGRESS on the last scan
+    std::string _lastWipeKey;                              // the boss of the last counted wipe ("" = none yet)
+    uint32 _lastWipeAtMs = 0;                              // _monitorMs of that wipe
+    uint32 _fullWipeRecoveries = 0;                        // full raid wipes recovered (bounded by the profile)
+    bool _fullWipeWaitLogged = false;                      // "waiting for the fight to reset", once per full wipe
+    std::string _profileLiveKey;                           // the first encounter read IN_PROGRESS on the last scan
+    DcRaidTestProfile::PendingMove _pendingMove;           // a move off a deferred boss held while a fight is live
     // InitIdentity's part: find the map's profile, read its test health table, reset the knobs' state.
     void InitRaidProfile();
     // A full profile clear (not a scenario) opts the summoned encounters in: they
@@ -455,7 +465,11 @@ private:
     std::string TickRaidProfile(Player* tank, AiObjectContext* ctx, uint32 dt);
     // The deferral's part, every monitor tick: (re)asserts each encounter's disposition into DcKey::Skipped,
     // logs the changes and returns the fail reason when nothing is left to try.
-    std::string ApplyDeferral(AiObjectContext* ctx);
+    std::string ApplyDeferral(Player* tank, AiObjectContext* ctx);
+    // Break combat, drop targets, revive the dead and move the raid to the entrance (DcRezRecovery::
+    // RegroupAtEntrance), after a defer or a give-up of `bossKey` or a full raid wipe. Counts and logs a full
+    // wipe recovery when every member was dead. False when the raid could not be moved.
+    bool MoveRaidOff(Player* tank, std::string const& bossKey, char const* why);
 
     // Setup-stage timeout scaled to the party size (see the bases in the .cpp).
     uint32 Scaled(uint32 baseMs) const
