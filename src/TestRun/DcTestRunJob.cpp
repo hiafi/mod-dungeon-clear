@@ -337,6 +337,15 @@ void DcTestRunJob::InitRaidProfile()
     _profileKnobSilentLogged = false;
     _successHeldMs = 0;
     _profileOptInInstance = 0;
+    _deferProgress.clear();
+    _deferShown.clear();
+    _deferShownWipes.clear();
+    if (_raidProfile && _raidProfile->deferOnWipe)
+    {
+        _deferProgress.assign(_raidProfile->encounterCount, DcRaidTestProfile::BossProgress{});
+        _deferShown.assign(_raidProfile->encounterCount, DcRaidTestProfile::Disposition::Open);
+        _deferShownWipes.assign(_raidProfile->encounterCount, 0);
+    }
     if (_raidProfile && _raidProfile->healthConfKey[0])
     {
         std::string bad;
@@ -347,9 +356,10 @@ void DcTestRunJob::InitRaidProfile()
                      _record.runId, _raidProfile->healthConfKey, bad);
         LOG_INFO("playerbots.dungeonclear",
                  "TESTRUN {} raid test profile map {}: {} difficulty, test health table '{}' ({} bosses), wipe cap "
-                 "{}, kill tail {} ms",
+                 "{}, defer on wipe {} ({} attempts per boss, final boss {}), kill tail {} ms",
                  _record.runId, _mapId, _heroic ? "raid heroic (2)" : "normal (0)", text, _testHealthTable.size(),
-                 _raidProfile->wipeCap, _raidProfile->killTailMs);
+                 _raidProfile->wipeCap, _raidProfile->deferOnWipe ? "on" : "off", _raidProfile->attemptsPerBoss,
+                 _raidProfile->finalBossEntry, _raidProfile->killTailMs);
     }
 }
 
@@ -383,17 +393,18 @@ std::string DcTestRunJob::TickRaidProfile(Player* tank, AiObjectContext* ctx, ui
 {
     if (!_raidProfile || !tank || !ctx)
         return "";
-    _profileTickMs += dt;
-    if (_profileTickMs < 1000)
-        return "";
-    _profileTickMs = 0;
     InstanceScript* inst = DcTargeting::GetInstanceScript(tank);
     if (!inst)
         return "";
     DcRaidTestProfile::Profile const& p = *_raidProfile;
 
-    // The wipe cap: an attempt that ended without a kill (IN_PROGRESS back to
-    // NOT_STARTED or FAIL) on any encounter slot counts one.
+    // The slot scan runs every monitor tick, unthrottled: a deferral or a
+    // release has to land in DcKey::Skipped before DC's all-cleared settle
+    // (3 s) reads an empty target list as the end of the run. An attempt that
+    // ended without a kill (IN_PROGRESS back to NOT_STARTED or FAIL) on any
+    // encounter slot counts one wipe: toward the wipe cap, and with
+    // deferOnWipe toward that encounter's attempts.
+    bool const defer = p.deferOnWipe && _deferProgress.size() == p.encounterCount;
     bool anyFightLive = false;
     for (std::size_t i = 0; i < p.encounterCount; ++i)
     {
@@ -406,15 +417,30 @@ std::string DcTestRunJob::TickRaidProfile(Player* tank, AiObjectContext* ctx, ui
         if (_profileSlotsSeeded && DcRaidTestProfile::AttemptEnded(_profileSlotStates[e.slot], state))
         {
             ++_profileWipes;
-            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} wipe {} on {} (slot {} {} -> {}), cap {}", _record.runId,
-                     _profileWipes, std::string(e.key), e.slot, _profileSlotStates[e.slot], state, p.wipeCap);
+            if (defer)
+                ++_deferProgress[i].wipes;
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} wipe {} on {} (slot {} {} -> {}), cap {}{}", _record.runId,
+                     _profileWipes, std::string(e.key), e.slot, _profileSlotStates[e.slot], state, p.wipeCap,
+                     defer ? ", attempt " + std::to_string(_deferProgress[i].wipes) + " of " +
+                                 std::to_string(p.attemptsPerBoss)
+                           : std::string());
         }
+        if (defer && state == DcZulGurub::STATE_DONE)
+            _deferProgress[i].killed = true;
         _profileSlotStates[e.slot] = state;
     }
     _profileSlotsSeeded = true;
     if (DcRaidTestProfile::WipeCapHit(_profileWipes, p.wipeCap))
         return "wipe cap: " + std::to_string(_profileWipes) + " wipes (at most " + std::to_string(p.wipeCap - 1) +
                " allowed)" + DcTestRun::BlameSuffix(DeathBlame());
+    if (defer)
+        if (std::string const over = ApplyDeferral(ctx); !over.empty())
+            return over;
+
+    _profileTickMs += dt;
+    if (_profileTickMs < 1000)
+        return "";
+    _profileTickMs = 0;
 
     std::optional<DungeonBossInfo> const next =
         ctx->GetValue<std::optional<DungeonBossInfo>>(DcKey::NextDungeonBoss)->Get();
@@ -491,6 +517,60 @@ std::string DcTestRunJob::TickRaidProfile(Player* tank, AiObjectContext* ctx, ui
         }
     }
     return "";
+}
+
+std::string DcTestRunJob::ApplyDeferral(AiObjectContext* ctx)
+{
+    using DcRaidTestProfile::Disposition;
+    DcRaidTestProfile::Profile const& p = *_raidProfile;
+    std::unordered_set<uint32>& skipped = ctx->GetValue<std::unordered_set<uint32>&>(DcKey::Skipped)->Get();
+    for (std::size_t i = 0; i < p.encounterCount; ++i)
+    {
+        DcZulGurub::Encounter const& e = p.encounters[i];
+        Disposition const now = DcRaidTestProfile::DispositionOf(p, _deferProgress, i);
+        Disposition const was = _deferShown[i];
+        uint32 const wipes = _deferProgress[i].wipes;
+        // Re-asserted every tick, like a scenario's scope: a run-instance
+        // change or `dc on` clears the set, and ApplyProfileOptIns takes the
+        // summoned encounters off it once per run instance.
+        if (DcRaidTestProfile::SkipNow(now))
+            skipped.insert(e.entry);
+        else if (DcRaidTestProfile::SkipNow(was))
+            skipped.erase(e.entry);
+
+        std::string const key(e.key);
+        std::string const attempt = std::to_string(wipes + 1) + " of " + std::to_string(p.attemptsPerBoss);
+        if (now == Disposition::Deferred && was != Disposition::Deferred)
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} defer {}: {} wipe(s), skipped until every other boss is killed or tried",
+                     _record.runId, key, wipes);
+        else if (now == Disposition::GivenUp && was != Disposition::GivenUp)
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} give up {}: {} wipes of {} attempts, skipped for the rest of the run", _record.runId,
+                     key, wipes, p.attemptsPerBoss);
+        else if (now == Disposition::Held && was != Disposition::Held)
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} hold {} (final boss) until every other boss is killed or out of attempts",
+                     _record.runId, key);
+        else if (now == Disposition::Open && was == Disposition::Held)
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} release {} (final boss): every other boss is killed or out of attempts (attempt {})",
+                     _record.runId, key, attempt);
+        else if (now == Disposition::Open && was == Disposition::Deferred)
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} retry release {}: every other boss is killed or tried (attempt {})", _record.runId,
+                     key, attempt);
+        else if (now == Disposition::Open && was == Disposition::Open && wipes != _deferShownWipes[i])
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} retry {} at once: every other boss is already killed or tried (attempt {})",
+                     _record.runId, key, attempt);
+        _deferShown[i] = now;
+        _deferShownWipes[i] = wipes;
+    }
+    if (!DcRaidTestProfile::DeferEndNow(p, _deferProgress))
+        return "";
+    return "nothing left to try, " + DcRaidTestProfile::NotKilledReason(p, _deferProgress) +
+           DcTestRun::BlameSuffix(DeathBlame());
 }
 
 std::unique_ptr<DcTestRunJob> DcTestRunJob::Create(Player* gm, DcTestDungeonRegistry::Row const& row,
@@ -2603,6 +2683,15 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
         return;
     }
 
+    // A deferring profile run succeeds only when every encounter died: a
+    // final boss kill with a boss given up on ends here, failed, naming them.
+    if (_raidProfile && _raidProfile->deferOnWipe && DcTestRun::IsSuccess(verdict) &&
+        !DcRaidTestProfile::AllKilled(_deferProgress))
+    {
+        Finish(DcTestRun::Verdict::FailPartyWiped, DcRaidTestProfile::NotKilledReason(*_raidProfile, _deferProgress));
+        return;
+    }
+
     if (DcTestRun::IsSuccess(verdict))
     {
         _record.successBy = DcTestRun::SuccessBy(obs, verdict);
@@ -2701,6 +2790,10 @@ void DcTestRunJob::Finish(DcTestRun::Verdict verdict, std::string const& failRea
 {
     _record.result = DcTestRun::VerdictName(verdict);
     _record.failReason = failReason;
+    if (_raidProfile && _raidProfile->deferOnWipe && !_deferProgress.empty())
+        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} boss summary ({}): {}", _record.runId,
+                 DcRaidTestProfile::AllKilled(_deferProgress) ? "all killed" : "not all killed",
+                 DcRaidTestProfile::Summary(*_raidProfile, _deferProgress));
     // Last look at the event's extras: an event that published its final
     // counters in the tick the run ended has not been sampled yet.
     CaptureExtras(FindTank());

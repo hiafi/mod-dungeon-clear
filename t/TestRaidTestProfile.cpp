@@ -13,6 +13,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
@@ -56,7 +57,10 @@ TEST(DcRaidTestProfileTest, ZulGurubProfileMatchesTheRulings)
     EXPECT_EQ(p.gearIlvlHeroic, 76u);
     EXPECT_EQ(p.gearQuality, 4u);           // epic
     EXPECT_EQ(p.resetHourUtc, 4u);          // Df-33
-    EXPECT_EQ(p.wipeCap, 2u);               // at most one wipe (section 7 #10 A)
+    EXPECT_EQ(p.wipeCap, 0u);               // replaced by the deferral (user 2026-12-06)
+    EXPECT_TRUE(p.deferOnWipe);
+    EXPECT_EQ(p.attemptsPerBoss, 2u);       // the first pull plus one retry
+    EXPECT_EQ(p.finalBossEntry, Z::NPC_HAKKAR);
     EXPECT_EQ(p.killTailMs, 3000u);         // end 3 s after the kill (section 3.12)
     EXPECT_EQ(p.testHealthDataId, Z::DATA_TEST_HEALTH);
     EXPECT_EQ(p.summonDataId, Z::DATA_SUMMON);
@@ -293,4 +297,194 @@ TEST(DcRaidTestProfileTest, WipesCountAttemptsThatEndedWithoutAKill)
     EXPECT_FALSE(P::WipeCapHit(1, 2));   // one wipe is allowed
     EXPECT_TRUE(P::WipeCapHit(2, 2));
     EXPECT_FALSE(P::WipeCapHit(9, 0));   // no cap
+}
+
+// ---- Wipe deferral (user 2026-12-06: "skip that boss until we have tried them all except Hakkar") ----------------
+namespace
+{
+    using D = P::Disposition;
+
+    struct Run
+    {
+        P::Profile const& p = Zg();
+        std::vector<P::BossProgress> prog = std::vector<P::BossProgress>(Zg().encounterCount);
+
+        std::size_t Idx(char const* key) const
+        {
+            P::Profile const& zg = p;
+            for (std::size_t i = 0; i < zg.encounterCount; ++i)
+                if (zg.encounters[i].key == std::string_view(key))
+                    return i;
+            throw std::runtime_error(std::string("no encounter ") + key);
+        }
+        void Wipe(char const* key) { ++prog[Idx(key)].wipes; }
+        void Kill(char const* key) { prog[Idx(key)].killed = true; }
+        D Of(char const* key) const { return P::DispositionOf(p, prog, Idx(key)); }
+        void KillAllBut(std::vector<std::string> const& keep)
+        {
+            for (std::size_t i = 0; i < p.encounterCount; ++i)
+                if (std::find(keep.begin(), keep.end(), std::string(p.encounters[i].key)) == keep.end() &&
+                    !P::IsFinal(p, i))
+                    prog[i].killed = true;
+        }
+    };
+}
+
+TEST(DcRaidTestProfileTest, DeferralHoldsOnlyHakkarAtTheStart)
+{
+    Run r;
+    EXPECT_TRUE(P::IsFinal(r.p, r.Idx("hakkar")));
+    EXPECT_FALSE(P::IsFinal(r.p, r.Idx("mandokir")));
+    for (std::size_t i = 0; i < r.p.encounterCount; ++i)
+        EXPECT_EQ(P::DispositionOf(r.p, r.prog, i), P::IsFinal(r.p, i) ? D::Held : D::Open) << r.p.encounters[i].key;
+    EXPECT_TRUE(P::SkipNow(D::Held));
+    EXPECT_TRUE(P::SkipNow(D::Deferred));
+    EXPECT_TRUE(P::SkipNow(D::GivenUp));
+    EXPECT_FALSE(P::SkipNow(D::Open));
+    EXPECT_FALSE(P::SkipNow(D::Killed));
+    EXPECT_FALSE(P::DeferRunOver(r.p, r.prog));
+    EXPECT_FALSE(P::DeferEndNow(r.p, r.prog));
+}
+
+TEST(DcRaidTestProfileTest, FirstRoundWipeDefersAndTheRunGoesOn)
+{
+    Run r;
+    r.Kill("jeklik");
+    r.Wipe("venoxis");
+    EXPECT_EQ(r.Of("venoxis"), D::Deferred);
+    EXPECT_EQ(r.Of("jeklik"), D::Killed);
+    EXPECT_EQ(r.Of("marli"), D::Open);       // the next boss in route order is a target
+    EXPECT_EQ(r.Of("hakkar"), D::Held);
+    EXPECT_FALSE(P::DeferEndNow(r.p, r.prog));
+}
+
+TEST(DcRaidTestProfileTest, RetryReleasesOnlyOnceEveryOtherBossIsResolved)
+{
+    Run r;
+    r.Wipe("venoxis");
+    r.Wipe("mandokir");
+    r.KillAllBut({ "venoxis", "mandokir", "edge" });
+    EXPECT_EQ(r.Of("venoxis"), D::Deferred);   // the Edge is still untried
+    EXPECT_EQ(r.Of("mandokir"), D::Deferred);
+    EXPECT_EQ(r.Of("edge"), D::Open);
+    r.Wipe("edge");
+    // Every non-final boss is killed or tried: the deferred ones come back, all at once (DC takes them in route
+    // order), and the Edge goes straight to its retry.
+    EXPECT_EQ(r.Of("venoxis"), D::Open);
+    EXPECT_EQ(r.Of("mandokir"), D::Open);
+    EXPECT_EQ(r.Of("edge"), D::Open);
+    EXPECT_EQ(r.Of("hakkar"), D::Held);         // they still have an attempt left
+}
+
+TEST(DcRaidTestProfileTest, SecondWipeGivesTheBossUp)
+{
+    Run r;
+    r.KillAllBut({ "mandokir" });
+    r.Wipe("mandokir");
+    EXPECT_EQ(r.Of("mandokir"), D::Open);       // the last untried boss: its retry is at once
+    EXPECT_EQ(r.Of("hakkar"), D::Held);
+    r.Wipe("mandokir");
+    EXPECT_EQ(r.Of("mandokir"), D::GivenUp);
+    EXPECT_EQ(r.Of("hakkar"), D::Open);          // released: nothing else has an attempt left
+    EXPECT_FALSE(P::DeferRunOver(r.p, r.prog));
+}
+
+TEST(DcRaidTestProfileTest, BossKilledOnItsRetry)
+{
+    Run r;
+    r.Wipe("thekal");
+    r.KillAllBut({ "thekal" });
+    EXPECT_EQ(r.Of("thekal"), D::Open);
+    EXPECT_EQ(r.Of("hakkar"), D::Held);
+    r.Kill("thekal");
+    EXPECT_EQ(r.Of("thekal"), D::Killed);
+    EXPECT_EQ(r.Of("hakkar"), D::Open);
+    r.Kill("hakkar");
+    EXPECT_TRUE(P::DeferRunOver(r.p, r.prog));
+    EXPECT_FALSE(P::DeferEndNow(r.p, r.prog));   // the kill tail ends it
+    EXPECT_TRUE(P::AllKilled(r.prog));
+    EXPECT_EQ(P::NotKilledReason(r.p, r.prog), "");
+    std::string const sum = P::Summary(r.p, r.prog);
+    EXPECT_NE(sum.find("thekal killed (2 attempts)"), std::string::npos) << sum;
+    EXPECT_NE(sum.find("jeklik killed (1 attempt)"), std::string::npos) << sum;
+}
+
+TEST(DcRaidTestProfileTest, HakkarGetsHisOwnTwoAttempts)
+{
+    Run r;
+    r.KillAllBut({});
+    EXPECT_EQ(r.Of("hakkar"), D::Open);
+    r.Wipe("hakkar");
+    EXPECT_EQ(r.Of("hakkar"), D::Open);          // his retry
+    EXPECT_FALSE(P::DeferEndNow(r.p, r.prog));
+    r.Wipe("hakkar");
+    EXPECT_EQ(r.Of("hakkar"), D::GivenUp);
+    EXPECT_TRUE(P::DeferRunOver(r.p, r.prog));
+    EXPECT_TRUE(P::DeferEndNow(r.p, r.prog));
+    EXPECT_EQ(P::NotKilledReason(r.p, r.prog), "not killed: hakkar (2 wipes)");
+}
+
+TEST(DcRaidTestProfileTest, HakkarStaysHeldWhileARetryIsLeftEvenAfterAStrayPull)
+{
+    Run r;
+    r.Wipe("arlokk");
+    r.Wipe("hakkar");                            // pulled out of turn
+    EXPECT_EQ(r.Of("hakkar"), D::Held);
+    r.KillAllBut({ "arlokk" });
+    EXPECT_EQ(r.Of("hakkar"), D::Held);          // Arlokk still has her retry
+    r.Wipe("arlokk");
+    EXPECT_EQ(r.Of("hakkar"), D::Open);
+    r.Wipe("hakkar");
+    EXPECT_TRUE(P::DeferEndNow(r.p, r.prog));
+}
+
+TEST(DcRaidTestProfileTest, HakkarKilledWithABossGivenUpFailsAfterTheTail)
+{
+    Run r;
+    r.KillAllBut({ "mandokir" });
+    r.Wipe("mandokir");
+    r.Wipe("mandokir");
+    r.Wipe("hakkar");
+    r.Kill("hakkar");
+    EXPECT_TRUE(P::DeferRunOver(r.p, r.prog));
+    EXPECT_FALSE(P::DeferEndNow(r.p, r.prog));   // the kill tail, then the job fails it
+    EXPECT_FALSE(P::AllKilled(r.prog));
+    EXPECT_EQ(P::NotKilledReason(r.p, r.prog), "not killed: mandokir (2 wipes)");
+    std::string const sum = P::Summary(r.p, r.prog);
+    EXPECT_NE(sum.find("mandokir not killed (2 attempts)"), std::string::npos) << sum;
+    EXPECT_NE(sum.find("hakkar killed (2 attempts)"), std::string::npos) << sum;
+}
+
+TEST(DcRaidTestProfileTest, FailReasonNamesEveryBossNotKilled)
+{
+    Run r;
+    r.KillAllBut({ "mandokir", "jindo" });
+    r.Wipe("mandokir");
+    r.Wipe("mandokir");
+    r.Wipe("jindo");
+    r.Wipe("jindo");
+    r.Wipe("hakkar");
+    r.Wipe("hakkar");
+    EXPECT_TRUE(P::DeferEndNow(r.p, r.prog));
+    // The profile's order: Hakkar's slot sits before Mandokir's.
+    EXPECT_EQ(P::NotKilledReason(r.p, r.prog), "not killed: hakkar (2 wipes), mandokir (2 wipes), jindo (2 wipes)");
+    EXPECT_EQ(P::DispositionName(D::GivenUp), std::string("given up"));
+}
+
+TEST(DcRaidTestProfileTest, ProfileWithoutAFinalBossEndsWhenEverythingIsResolved)
+{
+    P::Profile p = Zg();
+    p.finalBossEntry = 0;
+    std::vector<P::BossProgress> prog(p.encounterCount);
+    for (std::size_t i = 0; i < prog.size(); ++i)
+        prog[i].killed = true;
+    EXPECT_TRUE(P::DeferRunOver(p, prog));
+    EXPECT_FALSE(P::DeferEndNow(p, prog));        // all killed: DC's all-cleared ends it
+    prog[0].killed = false;
+    prog[0].wipes = 1;
+    EXPECT_EQ(P::DispositionOf(p, prog, 0), D::Open);
+    EXPECT_FALSE(P::DeferRunOver(p, prog));
+    prog[0].wipes = 2;
+    EXPECT_TRUE(P::DeferEndNow(p, prog));
+    EXPECT_EQ(P::NotKilledReason(p, prog), "not killed: jeklik (2 wipes)");
 }
