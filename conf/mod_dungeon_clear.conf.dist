@@ -1677,6 +1677,23 @@ DungeonClear.TestRun.NoProgressS = 600
 DungeonClear.TestRun.OverallTimeoutS = 7200
 
 #
+#    DungeonClear.TestRun.ZulGurub.TestHealth
+#        Zul'Gurub raid test profile (the rework's acceptance runs): the test
+#        health scale each boss is pulled at, as "key=pct" pairs (keys jeklik,
+#        venoxis, marli, thekal, arlokk, mandokir, gahzranka, edge, jindo,
+#        hakkar; pct 1-100, 100 = full health), set from one calibration pull
+#        per boss at full health. The run arms it through the instance before
+#        every pull of that boss, the retry after a wipe included (next pull
+#        only; the boss and its adds, never the enrage clocks). A run's own
+#        `testhealth=N` replaces the table for every boss. Read when a run
+#        starts. Test runs only: live play never sees it.
+#
+#        Default: "" (every boss at full health)
+#
+
+DungeonClear.TestRun.ZulGurub.TestHealth = ""
+
+#
 #    DungeonClear.TestRun.MaxConcurrent
 #        How many `.dc test` runs may be active at once. Each run fields its own
 #        5-bot party (its own instance, watchdog and dashboard card), drawn from

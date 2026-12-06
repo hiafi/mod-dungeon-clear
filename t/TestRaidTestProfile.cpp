@@ -1,0 +1,296 @@
+/*
+ * Copyright (C) 2016+ AzerothCore <www.azerothcore.org>, released under GNU AGPL v3 license, you may redistribute it
+ * and/or modify it under version 3 of the License, or (at your option), any later version.
+ */
+
+// The raid test profile (Zul'Gurub build HANDOFF section 3.12, section 7 #10-#12, Df-33, Df-36): the pure rules
+// DcTestRunJob applies on a profile map. Engine-free.
+
+#include "gtest/gtest.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
+#include "TestRun/DcRaidTestProfile.h"
+#include "TestRun/DcTestComp.h"
+#include "TestRun/DcTestGearTiers.h"
+
+namespace
+{
+    namespace P = DcRaidTestProfile;
+    namespace Z = DcZulGurub;
+
+    P::Profile const& Zg()
+    {
+        P::Profile const* p = P::Find(Z::MAP_ID);
+        if (!p)
+            throw std::runtime_error("no Zul'Gurub profile");
+        return *p;
+    }
+
+    // 2026-12-03 was a Thursday.
+    constexpr std::uint64_t kThu0300 = 1796266800;   // 2026-12-03 03:00 UTC
+    constexpr std::uint64_t kThu0400 = 1796270400;   // 2026-12-03 04:00 UTC (the weekly reset)
+    constexpr std::uint64_t kWed2330 = 1796254200;   // 2026-12-02 23:30 UTC
+    constexpr std::uint64_t kFri0100 = 1796346000;   // 2026-12-04 01:00 UTC
+}
+
+TEST(DcRaidTestProfileTest, OnlyZulGurubHasAProfile)
+{
+    EXPECT_NE(P::Find(309), nullptr);
+    EXPECT_EQ(P::Find(409), nullptr);   // Molten Core: an ordinary raid row
+    EXPECT_EQ(P::Find(209), nullptr);   // Zul'Farrak
+    EXPECT_EQ(P::Find(0), nullptr);
+}
+
+TEST(DcRaidTestProfileTest, ZulGurubProfileMatchesTheRulings)
+{
+    P::Profile const& p = Zg();
+    EXPECT_EQ(p.defaultSize, 20u);          // tuned at 20 (section 1)
+    EXPECT_EQ(p.gearIlvlNormal, 66u);       // section 7 #12 A
+    EXPECT_EQ(p.gearIlvlHeroic, 76u);
+    EXPECT_EQ(p.gearQuality, 4u);           // epic
+    EXPECT_EQ(p.resetHourUtc, 4u);          // Df-33
+    EXPECT_EQ(p.wipeCap, 2u);               // at most one wipe (section 7 #10 A)
+    EXPECT_EQ(p.killTailMs, 3000u);         // end 3 s after the kill (section 3.12)
+    EXPECT_EQ(p.testHealthDataId, Z::DATA_TEST_HEALTH);
+    EXPECT_EQ(p.summonDataId, Z::DATA_SUMMON);
+    EXPECT_EQ(p.summonByGm, 0x100u);        // logged as a test (Df-36)
+    EXPECT_STREQ(p.healthConfKey, "DungeonClear.TestRun.ZulGurub.TestHealth");
+    EXPECT_EQ(p.encounterCount, 10u);
+}
+
+TEST(DcRaidTestProfileTest, EncountersCoverTheTenSlotsOnce)
+{
+    P::Profile const& p = Zg();
+    std::map<std::uint32_t, std::string> slots;
+    for (std::size_t i = 0; i < p.encounterCount; ++i)
+    {
+        Z::Encounter const& e = p.encounters[i];
+        EXPECT_LT(e.slot, Z::ENCOUNTER_SLOTS) << e.key;
+        EXPECT_TRUE(slots.emplace(e.slot, std::string(e.key)).second) << e.key;
+        EXPECT_EQ(P::EncounterByKey(p, e.key), &e) << e.key;
+        EXPECT_EQ(P::EncounterOf(p, e.entry), &e) << e.key;
+        for (std::uint32_t body : e.bodies)
+            if (body)
+                EXPECT_EQ(P::EncounterOf(p, body), &e) << e.key;
+    }
+    EXPECT_EQ(slots.size(), 10u);
+}
+
+TEST(DcRaidTestProfileTest, OnlyTheTwoItemEncountersAreSummoned)
+{
+    P::Profile const& p = Zg();
+    Z::Encounter const* gahz = P::EncounterByKey(p, "gahzranka");
+    Z::Encounter const* edge = P::EncounterByKey(p, "edge");
+    ASSERT_NE(gahz, nullptr);
+    ASSERT_NE(edge, nullptr);
+    EXPECT_EQ(gahz->summon, Z::SUMMON_GAHZRANKA);
+    EXPECT_EQ(gahz->slot, Z::SLOT_GAHZRANKA);
+    EXPECT_EQ(gahz->entry, 0x4F000000u | Z::OBJ_GAHZRANKA);   // the roster's objective anchor
+    EXPECT_EQ(edge->summon, Z::SUMMON_EDGE);
+    EXPECT_EQ(edge->slot, Z::SLOT_EDGE);
+    EXPECT_EQ(edge->entry, 0x4F000000u | Z::OBJ_EDGE);
+    // Any of the four bodies is the Edge (UpdateEntry on normal, four on heroic).
+    EXPECT_EQ(P::EncounterOf(p, Z::NPC_GRILEK), edge);
+    EXPECT_EQ(P::EncounterOf(p, Z::NPC_WUSHOOLAY), edge);
+    EXPECT_EQ(P::EncounterOf(p, Z::NPC_GAHZRANKA), gahz);
+    for (std::size_t i = 0; i < p.encounterCount; ++i)
+        if (&p.encounters[i] != gahz && &p.encounters[i] != edge)
+            EXPECT_EQ(p.encounters[i].summon, 0u) << p.encounters[i].key;
+    EXPECT_EQ(P::EncounterOf(p, 0), nullptr);
+    EXPECT_EQ(P::EncounterOf(p, Z::NPC_VILEBRANCH_SPEAKER), nullptr);
+    EXPECT_EQ(P::EncounterByKey(p, "gahz"), nullptr);
+}
+
+TEST(DcRaidTestProfileTest, RaidQuotaIsTwoFourFourteenAtTwenty)
+{
+    auto check = [](std::size_t size, std::size_t t, std::size_t h, std::size_t d)
+    {
+        DcTestComp::Quota const q = P::RaidQuota(size);
+        EXPECT_EQ(q.tanks, t) << size;
+        EXPECT_EQ(q.healers, h) << size;
+        EXPECT_EQ(q.dps, d) << size;
+        EXPECT_EQ(q.tanks + q.healers + q.dps, std::min<std::size_t>(std::max<std::size_t>(size, 2), 40)) << size;
+    };
+    check(20, 2, 4, 14);   // section 7 #12 A
+    check(10, 2, 2, 6);    // the g10 count run
+    check(25, 2, 5, 18);
+    check(30, 3, 6, 21);
+    check(40, 3, 8, 29);
+    check(5, 1, 1, 3);
+    check(2, 1, 1, 0);
+    check(99, 3, 8, 29);   // clamped to 40
+}
+
+TEST(DcRaidTestProfileTest, QuotaCompDrawsTheQuota)
+{
+    DcTestComp::Quota const q = P::RaidQuota(20);
+    std::vector<DcTestComp::Slot> const comp = DcTestComp::BuildComp(77u, q, DcTestComp::Roster::NoDeathKnights);
+    ASSERT_EQ(comp.size(), 20u);
+    std::map<std::string, std::size_t> roles;
+    for (DcTestComp::Slot const& s : comp)
+        ++roles[s.role];
+    EXPECT_EQ(roles["tank"], 2u);
+    EXPECT_EQ(roles["heal"], 4u);
+    EXPECT_EQ(roles["dps"], 14u);
+    // The sized form is the quota form over RoleQuota (old seeds replay).
+    std::vector<DcTestComp::Slot> const a =
+        DcTestComp::BuildComp(9u, std::size_t(25), DcTestComp::Roster::NoDeathKnights);
+    std::vector<DcTestComp::Slot> const b =
+        DcTestComp::BuildComp(9u, DcTestComp::RoleQuota(25), DcTestComp::Roster::NoDeathKnights);
+    ASSERT_EQ(a.size(), b.size());
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        EXPECT_EQ(a[i].classId, b[i].classId) << i;
+        EXPECT_STREQ(a[i].specName, b[i].specName);
+    }
+}
+
+TEST(DcRaidTestProfileTest, DefaultGearFillsOnlyWhatTheRunLeftOpen)
+{
+    P::Profile const& p = Zg();
+    DcTestGearTiers::Spec none;
+    DcTestGearTiers::Spec g = P::DefaultGear(p, /*heroic*/ false, none);
+    EXPECT_EQ(g.ilvl, 66);
+    EXPECT_EQ(g.quality, 4u);
+    g = P::DefaultGear(p, /*heroic*/ true, none);
+    EXPECT_EQ(g.ilvl, 76);
+    EXPECT_EQ(g.quality, 4u);
+
+    DcTestGearTiers::Spec asked;
+    asked.ilvl = 71;
+    g = P::DefaultGear(p, true, asked);
+    EXPECT_EQ(g.ilvl, 71);          // the run's own ilvl wins
+    EXPECT_EQ(g.quality, 4u);       // the quality it left open is filled
+    asked.ilvl = DcTestGearTiers::kNoLimit;
+    asked.quality = 3;
+    g = P::DefaultGear(p, false, asked);
+    EXPECT_EQ(g.ilvl, DcTestGearTiers::kNoLimit);
+    EXPECT_EQ(g.quality, 3u);
+}
+
+TEST(DcRaidTestProfileTest, ResetClockIsUtcAndSaturdayIsWeekly)
+{
+    EXPECT_EQ(P::NextDailyResetS(kThu0300, 4), kThu0400);
+    EXPECT_EQ(P::NextDailyResetS(kThu0400, 4), kThu0400 + 86400);   // strictly after
+    EXPECT_EQ(P::NextDailyResetS(kWed2330, 4), kThu0400);
+    EXPECT_FALSE(P::IsWeeklyReset(kThu0400));
+    EXPECT_FALSE(P::IsWeeklyReset(kThu0400 + 86400));
+    EXPECT_TRUE(P::IsWeeklyReset(kThu0400 + 2 * 86400));      // Saturday 04:00 (user 2026-12-04)
+    EXPECT_TRUE(P::IsWeeklyReset(kThu0400 + 9 * 86400));
+    EXPECT_FALSE(P::IsWeeklyReset(P::NextDailyResetS(kFri0100, 4)));
+}
+
+TEST(DcRaidTestProfileTest, RunsNeverSpanAReset)
+{
+    // Df-33. A 45 minute encounter run at 03:00 ends 03:45: fine. A three hour clear
+    // at Saturday 03:00 crosses Saturday 04:00, the weekly reset.
+    EXPECT_EQ(P::ResetRefusal(kThu0300 + 2 * 86400, 2700, 4), "");
+    std::string const weekly = P::ResetRefusal(kThu0300 + 2 * 86400, 10800, 4);
+    EXPECT_NE(weekly, "");
+    EXPECT_NE(weekly.find("weekly"), std::string::npos) << weekly;
+    EXPECT_NE(weekly.find("1h 00m"), std::string::npos) << weekly;
+    // Friday 01:00 + 3 h crosses Friday 04:00, the daily one.
+    std::string const daily = P::ResetRefusal(kFri0100, 10800 + 1, 4);
+    EXPECT_NE(daily.find("daily"), std::string::npos) << daily;
+    // Ending exactly at the reset second is still inside the day.
+    EXPECT_EQ(P::ResetRefusal(kThu0300, 3600, 4), "");
+    EXPECT_NE(P::ResetRefusal(kThu0300, 3601, 4), "");
+    EXPECT_EQ(P::ResetRefusal(kThu0300, 0, 4), "");   // no budget, no refusal
+}
+
+TEST(DcRaidTestProfileTest, HealthTableParses)
+{
+    P::Profile const& p = Zg();
+    std::string err;
+    auto const t = P::ParseHealthTable(p, "jeklik=45 venoxis:50, Hakkar=40;edge=100", &err);
+    EXPECT_EQ(err, "");
+    EXPECT_EQ(t.size(), 4u);
+    EXPECT_EQ(t.at("jeklik"), 45u);
+    EXPECT_EQ(t.at("venoxis"), 50u);
+    EXPECT_EQ(t.at("hakkar"), 40u);
+    EXPECT_EQ(t.at("edge"), 100u);
+
+    err.clear();
+    auto const bad = P::ParseHealthTable(p, "jeklik=0 nobody=40 marli=101 thekal= arlokk=x mandokir=35", &err);
+    EXPECT_EQ(bad.size(), 1u);
+    EXPECT_EQ(bad.at("mandokir"), 35u);
+    for (char const* pair : { "jeklik=0", "nobody=40", "marli=101", "thekal=", "arlokk=x" })
+        EXPECT_NE(err.find(pair), std::string::npos) << pair << " in " << err;
+    EXPECT_TRUE(P::ParseHealthTable(p, "", &err).empty());
+}
+
+TEST(DcRaidTestProfileTest, HealthForPrefersTheRunOverride)
+{
+    std::map<std::string, std::uint32_t> const t = { { "jeklik", 45 }, { "edge", 100 } };
+    EXPECT_EQ(P::HealthFor(t, "jeklik", 0), 45u);
+    EXPECT_EQ(P::HealthFor(t, "venoxis", 0), 0u);     // not in the table: full health
+    EXPECT_EQ(P::HealthFor(t, "edge", 0), 0u);        // 100 = full health
+    EXPECT_EQ(P::HealthFor(t, "jeklik", 30), 30u);    // testhealth=30 beats the table
+    EXPECT_EQ(P::HealthFor(t, "venoxis", 30), 30u);
+    EXPECT_EQ(P::HealthFor(t, "jeklik", 100), 0u);    // testhealth=100: full health everywhere
+}
+
+TEST(DcRaidTestProfileTest, ArmValueArmsOnlyAnIdleBossBetweenFights)
+{
+    using Z::STATE_DONE;
+    using Z::STATE_FAIL;
+    using Z::STATE_IN_PROGRESS;
+    using Z::STATE_NOT_STARTED;
+    EXPECT_EQ(P::ArmValue(45, STATE_NOT_STARTED, false, 0), 45u);   // arm
+    EXPECT_EQ(P::ArmValue(45, STATE_FAIL, false, 0), 45u);          // the retry after a wipe
+    EXPECT_EQ(P::ArmValue(45, STATE_NOT_STARTED, false, 45), 0u);   // already armed
+    EXPECT_EQ(P::ArmValue(45, STATE_NOT_STARTED, false, 60), 45u);  // a stale pct from another boss
+    EXPECT_EQ(P::ArmValue(45, STATE_IN_PROGRESS, false, 0), 0u);    // the knob refuses mid-fight
+    EXPECT_EQ(P::ArmValue(45, STATE_DONE, false, 0), 0u);
+    EXPECT_EQ(P::ArmValue(45, STATE_NOT_STARTED, true, 0), 0u);     // another raid fight runs
+    EXPECT_EQ(P::ArmValue(0, STATE_NOT_STARTED, false, 60), 100u);  // full health: clear a stale knob
+    EXPECT_EQ(P::ArmValue(0, STATE_NOT_STARTED, false, 0), 0u);
+    EXPECT_EQ(P::ArmValue(0, STATE_IN_PROGRESS, false, 60), 0u);
+}
+
+TEST(DcRaidTestProfileTest, SummonOnlyAnIdleAbsentEncounterWithTheTankNear)
+{
+    EXPECT_TRUE(P::SummonDue(Z::STATE_NOT_STARTED, false, true, true));
+    EXPECT_TRUE(P::SummonDue(Z::STATE_FAIL, false, true, true));
+    EXPECT_FALSE(P::SummonDue(Z::STATE_NOT_STARTED, true, true, true));    // its body stands: it waits at home
+    EXPECT_FALSE(P::SummonDue(Z::STATE_NOT_STARTED, false, false, true));  // the tank is not there yet
+    EXPECT_FALSE(P::SummonDue(Z::STATE_NOT_STARTED, false, true, false));  // the staging ground still holds trash
+    EXPECT_FALSE(P::SummonDue(Z::STATE_IN_PROGRESS, false, true, true));
+    EXPECT_FALSE(P::SummonDue(Z::STATE_DONE, false, true, true));
+}
+
+// DC-12: each summoned encounter waits for its own staging ground's clear, centered where the event holds the raid.
+TEST(DcRaidTestProfileTest, SummonedEncountersWaitForTheirOwnPreClear)
+{
+    Z::PointClear const* edge = Z::SummonPreClear(Z::SUMMON_EDGE);
+    Z::PointClear const* gahz = Z::SummonPreClear(Z::SUMMON_GAHZRANKA);
+    ASSERT_NE(edge, nullptr);
+    ASSERT_NE(gahz, nullptr);
+    EXPECT_EQ(Z::SummonPreClear(0), nullptr);
+    EXPECT_FLOAT_EQ(edge->center.x, Z::EDGE_BRAZIER.x);
+    EXPECT_FLOAT_EQ(edge->center.y, Z::EDGE_BRAZIER.y);
+    EXPECT_FLOAT_EQ(gahz->center.x, Z::GAHZ_BANK.x);
+    EXPECT_FLOAT_EQ(gahz->center.y, Z::GAHZ_BANK.y);
+    // The summon's own "near" gate (80 yd) contains the clear's judge radius.
+    EXPECT_LT(Z::PRE_CLEAR_JUDGE_RADIUS, P::Find(Z::MAP_ID)->summonNearYd);
+}
+
+TEST(DcRaidTestProfileTest, WipesCountAttemptsThatEndedWithoutAKill)
+{
+    EXPECT_TRUE(P::AttemptEnded(Z::STATE_IN_PROGRESS, Z::STATE_NOT_STARTED));
+    EXPECT_TRUE(P::AttemptEnded(Z::STATE_IN_PROGRESS, Z::STATE_FAIL));
+    EXPECT_FALSE(P::AttemptEnded(Z::STATE_IN_PROGRESS, Z::STATE_DONE));
+    EXPECT_FALSE(P::AttemptEnded(Z::STATE_IN_PROGRESS, Z::STATE_IN_PROGRESS));
+    EXPECT_FALSE(P::AttemptEnded(Z::STATE_NOT_STARTED, Z::STATE_NOT_STARTED));
+    EXPECT_FALSE(P::AttemptEnded(Z::STATE_SPECIAL, Z::STATE_NOT_STARTED));   // Mandokir's Speaker reset
+    EXPECT_FALSE(P::WipeCapHit(1, 2));   // one wipe is allowed
+    EXPECT_TRUE(P::WipeCapHit(2, 2));
+    EXPECT_FALSE(P::WipeCapHit(9, 0));   // no cap
+}

@@ -26,6 +26,7 @@
 #include "TestRun/DcTestComp.h"
 #include "TestRun/DcTestDungeonRegistry.h"
 #include "TestRun/DcTestPlanManager.h"
+#include "TestRun/DcRaidTestProfile.h"
 #include "TestRun/DcTestRunJob.h"
 #include "TestRun/DcTestRoster.h"
 #include "TestRun/DcTestRunLiveJson.h"
@@ -37,6 +38,21 @@ namespace
     uint64 NowUnixMs()
     {
         return static_cast<uint64>(std::time(nullptr)) * 1000;
+    }
+
+    // Df-33 (Zul'Gurub build): a run on a raid test profile map never spans the daily 04:00 UTC reset (Saturday's
+    // is the weekly one): the reset would repop the raid mid-encounter. "" when the row has no profile or the
+    // run's budget (the row's own overallTimeoutS, else the global one) ends first.
+    std::string RaidProfileResetRefusal(DcTestDungeonRegistry::Row const& row)
+    {
+        DcRaidTestProfile::Profile const* profile = DcRaidTestProfile::Find(row.mapId);
+        if (!profile)
+            return "";
+        uint64 const budgetS = row.overallTimeoutS ? row.overallTimeoutS
+                                                   : DcSettings::GetUInt(ObjectGuid::Empty, "TestRun.OverallTimeoutS");
+        std::string const why = DcRaidTestProfile::ResetRefusal(static_cast<uint64>(std::time(nullptr)), budgetS,
+                                                                profile->resetHourUtc);
+        return why.empty() ? why : "'" + std::string(row.token) + "': " + why;
     }
 }
 
@@ -75,14 +91,24 @@ bool DcTestRunManager::Start(Player* gm, std::string const& dungeonToken,
         return fail(StartErr::UnknownDungeon,
                     "'" + std::string(row->token) + "' has no heroic mode (its row offers none)");
 
+    // A raid test profile map (Zul'Gurub) fields its own default size (20) when
+    // the run named none; every other row keeps the classic 5-man default.
+    if (!size)
+        if (DcRaidTestProfile::Profile const* profile = DcRaidTestProfile::Find(row->mapId))
+            size = profile->defaultSize;
+
     // The instance's own player cap (Karazhan 10, Gruul 25): the core refuses
     // entry past it, so an oversized run would strand the overflow at the door.
+    // Read at the difficulty the run forms at (a raid heroic has its own row).
     uint32 const runSize = size ? size : static_cast<uint32>(DcTestComp::kPartySize);
-    if (uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row);
+    if (uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row, heroic);
         !DcTestDungeonRegistry::SizeFits(runSize, cap))
         return fail(StartErr::UnknownDungeon,
                     "'" + std::string(row->token) + "' admits at most " + std::to_string(cap) +
                     " players (size=" + std::to_string(runSize) + ")");
+
+    if (std::string const why = RaidProfileResetRefusal(*row); !why.empty())
+        return fail(StartErr::CapHit, why);
 
     if (!gm || !GET_PLAYERBOT_MGR(gm))
         return fail(StartErr::NoMgr, "no playerbot manager on this account");
@@ -148,7 +174,7 @@ bool DcTestRunManager::StartLab(Player* gm, std::string const& dungeonToken, uin
         return fail(StartErr::UnknownDungeon, "unknown dungeon '" + dungeonToken + "' — see .dc test list");
     if (heroic && row->heroicLevel == 0)
         return fail(StartErr::UnknownDungeon, "'" + std::string(row->token) + "' has no heroic mode");
-    if (uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row);
+    if (uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row, heroic);
         !DcTestDungeonRegistry::SizeFits(static_cast<uint32>(comp.size()), cap))
         return fail(StartErr::UnknownDungeon, "'" + std::string(row->token) + "' admits at most " +
                                                   std::to_string(cap) + " players");
@@ -206,6 +232,9 @@ bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
         return fail(StartErr::UnknownDungeon,
                     "'" + std::string(row->token) + "' has no heroic mode (its row offers none)");
 
+    if (std::string const why = RaidProfileResetRefusal(*row); !why.empty())
+        return fail(StartErr::CapHit, why);
+
     if (!gm || !GET_PLAYERBOT_MGR(gm))
         return fail(StartErr::NoMgr, "no playerbot manager on this account");
 
@@ -222,7 +251,7 @@ bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
     if (parsed.kind != DcTestRoster::Kind::Ok)
         return fail(StartErr::BadRoster, parsed.detail);
 
-    if (uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row);
+    if (uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row, heroic);
         !DcTestDungeonRegistry::SizeFits(parsed.members.size(), cap))
         return fail(StartErr::BadRoster,
                     "'" + std::string(row->token) + "' admits at most " + std::to_string(cap) +
@@ -460,6 +489,14 @@ bool DcTestRunManager::EnableTrace(std::string const& runId)
             job->EnableTrace();
             return true;
         }
+    return false;
+}
+
+bool DcTestRunManager::SetTestHealth(std::string const& runId, uint32 pct)
+{
+    for (std::unique_ptr<DcTestRunJob> const& job : _runs)
+        if (job->RunId() == runId)
+            return job->SetTestHealthOverride(pct);
     return false;
 }
 

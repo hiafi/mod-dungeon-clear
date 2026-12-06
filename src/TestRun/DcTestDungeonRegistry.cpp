@@ -16,6 +16,7 @@
 #include "PlayerbotAIConfig.h"
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 
@@ -26,6 +27,13 @@
 
 namespace DcTestDungeonRegistry
 {
+    namespace
+    {
+        namespace Z = DcZulGurub;
+        // A per-encounter Zul'Gurub row's budget (overallTimeoutS).
+        constexpr std::uint32_t kZgEncounterS = 2700;
+    }
+
     std::vector<Row> const& All()
     {
         // Entrances = areatrigger_teleport targets (acore_world). Stratholme
@@ -200,7 +208,8 @@ namespace DcTestDungeonRegistry
 
             // --- RAIDS (raid-support Plan D/E). Entrances are the world-DB
             // areatrigger targets (MC 2886, BWL 3726, Gruul 4535, Kara 4131); no heroic
-            // mode (heroicLevel stays 0 — a raid's size is its difficulty); a
+            // mode (heroicLevel stays 0: a raid's size is its difficulty) except a
+            // rework's raid heroic (Zul'Gurub, difficulty 2); a
             // raid run picks its size via `size=` (default 10 for iteration
             // speed — see the raid-support plan). Classic rows run at 60.
             { "mc",              "Molten Core",                   409,  1091.89f,  -466.99f, -105.08f, 3.142f, 60, "" },
@@ -208,7 +217,12 @@ namespace DcTestDungeonRegistry
             // The other classic raids, from the same table (ZG 3928, AQ20 4008,
             // AQ40 4010, Onyxia 2848). Onyxia runs at 80: the 3.3.5 core ships her
             // level-80 revamp, so a realm that de-levels her passes `level=60`.
-            { "zg",              "Zul'Gurub",                     309, -11916.10f, -1230.53f,  92.53f, 4.719f, 60, "" },
+            // Zul'Gurub is the rework (mod-dungeon-bosses src/ZulGurub, ZulGurubData.h): normal and a raid heroic
+            // (difficulty 2, `heroic`), both at 60, 10-40 players, the raid test profile's comp and gear
+            // (DcRaidTestProfile: 20 by default, 2 / 4 / 14, ilvl 66 / 76). The full clear gets three hours;
+            // the per-encounter rows (zg-<boss>, the scenarios below) are the acceptance runs.
+            { "zg",              "Zul'Gurub",                     309, -11916.10f, -1230.53f,  92.53f, 4.719f, 60, "",
+              /*heroicLevel*/ 60, nullptr, {}, {}, 0, /*overallTimeoutS*/ 10800 },
             { "aq20",            "Ruins of Ahn'Qiraj",            509, -8429.74f,  1512.14f,   31.91f, 2.580f, 60, "" },
             { "aq40",            "Temple of Ahn'Qiraj",           531, -8231.33f,  2010.60f,  129.33f, 0.930f, 60, "" },
             { "ony",             "Onyxia's Lair",                 249,    29.16f,   -71.34f,   -8.18f, 4.580f, 80, "" },
@@ -273,6 +287,43 @@ namespace DcTestDungeonRegistry
             // predicate, no overrides.
             { "zf-pool",         "Zul'Farrak: the pool",          209,  1213.52f,   841.59f,    8.93f, 6.090f, 46,
               "", 0, "zf", { BossRosterRegistry::ObjectiveEntry(DcZulFarrak::OBJ_POOL) } },
+
+            // Zul'Gurub: one row per encounter (HANDOFF section 3.12, the acceptance runs of section 7 #10 A). The
+            // raid lands on the encounter's staging spot (`.dbtest zg go <boss>`), everything but the encounter
+            // is skipped, DC pre-clears the packs around it and pulls (the gong for Arlokk, the Speaker for
+            // Mandokir, the test summon for Gahz'ranka and the Edge), and the run passes 3 s after the kill or
+            // fails at the second wipe (DcRaidTestProfile). Heroic 60 like the parent (the raid heroic). 45
+            // minutes: two attempts to the 10 minute enrage plus the walk-ins and the rez.
+            { "zg-jeklik", "Zul'Gurub: Jeklik", 309,
+              Z::JEKLIK_GROUND.x, Z::JEKLIK_GROUND.y, Z::JEKLIK_GROUND.z, Z::JEKLIK_GROUND.o, 60, "",
+              60, "zg", { Z::NPC_JEKLIK }, {}, 0, kZgEncounterS },
+            { "zg-venoxis", "Zul'Gurub: Venoxis", 309,
+              Z::STAGE_VENOXIS.x, Z::STAGE_VENOXIS.y, Z::STAGE_VENOXIS.z, Z::STAGE_VENOXIS.o, 60, "",
+              60, "zg", { Z::NPC_VENOXIS }, {}, 0, kZgEncounterS },
+            { "zg-marli", "Zul'Gurub: Mar'li", 309,
+              Z::STAGE_MARLI.x, Z::STAGE_MARLI.y, Z::STAGE_MARLI.z, Z::STAGE_MARLI.o, 60, "",
+              60, "zg", { Z::NPC_MARLI }, {}, 0, kZgEncounterS },
+            { "zg-thekal", "Zul'Gurub: Thekal", 309,
+              Z::STAGE_THEKAL.x, Z::STAGE_THEKAL.y, Z::STAGE_THEKAL.z, Z::STAGE_THEKAL.o, 60, "",
+              60, "zg", { Z::NPC_THEKAL }, {}, 0, kZgEncounterS },
+            { "zg-arlokk", "Zul'Gurub: Arlokk", 309,
+              Z::STAGE_ARLOKK.x, Z::STAGE_ARLOKK.y, Z::STAGE_ARLOKK.z, Z::STAGE_ARLOKK.o, 60, "",
+              60, "zg", { Z::NPC_ARLOKK }, {}, 0, kZgEncounterS },
+            { "zg-mandokir", "Zul'Gurub: Mandokir", 309,
+              Z::MANDOKIR_FIGHT.x, Z::MANDOKIR_FIGHT.y, Z::MANDOKIR_FIGHT.z, Z::MANDOKIR_FIGHT.o, 60, "",
+              60, "zg", { Z::NPC_MANDOKIR }, {}, 0, kZgEncounterS },
+            { "zg-gahzranka", "Zul'Gurub: Gahz'ranka", 309,
+              Z::GAHZ_BANK.x, Z::GAHZ_BANK.y, Z::GAHZ_BANK.z, Z::GAHZ_BANK.o, 60, "",
+              60, "zg", { BossRosterRegistry::ObjectiveEntry(Z::OBJ_GAHZRANKA) }, {}, 0, kZgEncounterS },
+            { "zg-edge", "Zul'Gurub: the Edge of Madness", 309,
+              Z::EDGE_BRAZIER.x, Z::EDGE_BRAZIER.y, Z::EDGE_BRAZIER.z, Z::EDGE_BRAZIER.o, 60, "",
+              60, "zg", { BossRosterRegistry::ObjectiveEntry(Z::OBJ_EDGE) }, {}, 0, kZgEncounterS },
+            { "zg-jindo", "Zul'Gurub: Jin'do", 309,
+              Z::STAGE_JINDO.x, Z::STAGE_JINDO.y, Z::STAGE_JINDO.z, Z::STAGE_JINDO.o, 60, "",
+              60, "zg", { Z::NPC_JINDO }, {}, 0, kZgEncounterS },
+            { "zg-hakkar", "Zul'Gurub: Hakkar", 309,
+              Z::STAGE_HAKKAR.x, Z::STAGE_HAKKAR.y, Z::STAGE_HAKKAR.z, Z::STAGE_HAKKAR.o, 60, "",
+              60, "zg", { Z::NPC_HAKKAR }, {}, 0, kZgEncounterS },
         };
         return rows;
     }
@@ -393,8 +444,10 @@ namespace DcTestDungeonRegistry
             return "scenario map " + std::to_string(row.mapId) + " differs from parent '" +
                    parentToken + "' map " + std::to_string(parent->mapId);
 
-        if (row.heroicLevel)
-            return "scenarios offer no heroic mode (heroicLevel must be 0)";
+        // A scenario offers heroic only as a slice of a parent that does, at the parent's level (the Zul'Gurub
+        // encounter rows of the raid heroic); every other scenario keeps 0.
+        if (row.heroicLevel && row.heroicLevel != parent->heroicLevel)
+            return "a scenario's heroicLevel must be 0 or its parent's (" + std::to_string(parent->heroicLevel) + ")";
 
         if (row.focusEntries.empty())
             return "scenario has no focusEntries";
@@ -444,6 +497,16 @@ namespace DcTestDungeonRegistry
 
     std::uint32_t MaxPlayers(Row const& row)
     {
+        return MaxPlayers(row, false);
+    }
+
+    std::uint32_t MaxPlayers(Row const& row, bool heroic)
+    {
+        MapEntry const* map = sMapStore.LookupEntry(row.mapId);
+        std::uint32_t const difficulty = RunDifficulty(map && map->IsRaid(), heroic);
+        if (MapDifficulty const* diff = GetMapDifficultyData(row.mapId, Difficulty(difficulty)))
+            if (diff->maxPlayers)
+                return diff->maxPlayers;
         if (MapDifficulty const* diff = GetMapDifficultyData(row.mapId, Difficulty(0)))
             if (diff->maxPlayers)
                 return diff->maxPlayers;

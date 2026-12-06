@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 
 namespace
 {
@@ -180,6 +181,33 @@ namespace
           DcUldaman::GALGANN_ROOM_PULLOUT },
         { DcUldaman::MAP_ID, DcUldaman::NPC_GRIMLOK, DcUldaman::GRIMLOK_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
           DcUldaman::GRIMLOK_ROOM_PULLOUT },
+
+        // Zul'Gurub (309), the rework (DC-12, the boss WPs' DC contracts). Not script
+        // radii: no boss calls or answers assistance; the rows clear what five fights
+        // would run into. The numbers and the units are DcZulGurub::*_ROOM_*. Each
+        // pull-out sits under the room's nearest unit the contract lists, so those are
+        // dragged out (the advanced pull it forces); Thekal's keeps his formation
+        // (two tigers and the zealots, part of his pull).
+        //   Venoxis: the north foot below his shelf, the shelf's west and south rises.
+        //   Mar'li: the Witherbark Speaker beside her, the Venombrood packs, the
+        //     Skitterer patrols and the route pack.
+        //   Thekal: the route's tiger packs and Axe Throwers.
+        //   Jin'do: his ten guards, then the hall's packs and formations.
+        //   Hakkar: the deck pack and the deck's two Blood Priest patrols, never
+        //     the stock trash 15-40 yd below the deck (D10, section 7 #22 A).
+        // The other five bosses stand nowhere on the mesh before their pulls (Jeklik's
+        // ledge, Mandokir's ledge, Arlokk's gong, the two summons): their pre-clears
+        // are point clears in ZulGurubEvents.cpp.
+        { DcZulGurub::MAP_ID, DcZulGurub::NPC_VENOXIS, DcZulGurub::VENOXIS_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcZulGurub::VENOXIS_ROOM_PULLOUT },
+        { DcZulGurub::MAP_ID, DcZulGurub::NPC_MARLI, DcZulGurub::MARLI_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcZulGurub::MARLI_ROOM_PULLOUT },
+        { DcZulGurub::MAP_ID, DcZulGurub::NPC_THEKAL, DcZulGurub::THEKAL_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcZulGurub::THEKAL_ROOM_PULLOUT },
+        { DcZulGurub::MAP_ID, DcZulGurub::NPC_JINDO, DcZulGurub::JINDO_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcZulGurub::JINDO_ROOM_PULLOUT },
+        { DcZulGurub::MAP_ID, DcZulGurub::NPC_HAKKAR, DcZulGurub::HAKKAR_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcZulGurub::HAKKAR_ROOM_PULLOUT },
 
         // Scholomance (289) has no row: the Marduk / Vectus students are
         // unattackable props now, so there is no room to clear (see

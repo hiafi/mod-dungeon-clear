@@ -92,7 +92,8 @@ namespace DcTestDungeonRegistry
         // stays a trailing member — those rows need no edit (value-initialized).
         // A classic dungeon whose rework ships a heroic difficulty carries 60
         // once its bot clear is offered (Ragefire Chasm, Zul'Farrak, Gnomeregan,
-        // Uldaman).
+        // Uldaman). A raid row with a heroic level runs the raid heroic
+        // (RunDifficulty: Zul'Gurub's difficulty 2), its scenarios too.
         std::uint32_t heroicLevel = 0;
 
         // --- SCENARIO fields (Karazhan chess plan, T1) ---------------------
@@ -105,7 +106,8 @@ namespace DcTestDungeonRegistry
         // Parent row's token ("kara"). Non-null marks the row as a scenario:
         // it must name an existing non-scenario row on the SAME map, it is
         // never returned by the numeric map lookup (".dc test start 532" still
-        // means the whole of Karazhan), and it inherits no heroic mode.
+        // means the whole of Karazhan), and it inherits no heroic mode (it may
+        // carry its parent's heroicLevel: the Zul'Gurub encounter rows).
         char const* scenarioOf = nullptr;
 
         // Roster entries the run is scoped to. At start the harness fills the
@@ -205,6 +207,17 @@ namespace DcTestDungeonRegistry
     // overflow at the door. Karazhan is 10, Gruul 25, Molten Core 40. 0 when
     // the stores do not know the map (unit tests): no cap.
     std::uint32_t MaxPlayers(Row const& row);
+    // The same cap at the difficulty a run of that row forms at (RunDifficulty): a raid heroic reads its own
+    // MapDifficulty row (Zul'Gurub's 309 / 2), falling back to difficulty 0 and then Map.dbc.
+    std::uint32_t MaxPlayers(Row const& row, bool heroic);
+
+    // The raw difficulty a run forms its group at: a raid at 10-man normal (0) or, asked for heroic, the raid
+    // heroic (2, RAID_DIFFICULTY_10MAN_HEROIC: the classic raid reworks' heroic, Zul'Gurub's 309 / 2); a dungeon
+    // at normal (0) or heroic (1).
+    inline constexpr std::uint32_t RunDifficulty(bool isRaid, bool heroic)
+    {
+        return !heroic ? 0u : isRaid ? 2u : 1u;
+    }
 
     // Whether a run of `size` members fits a map capped at `cap` (0 = no cap).
     inline bool SizeFits(std::size_t size, std::uint32_t cap)

@@ -6,7 +6,9 @@
 #ifndef _PLAYERBOT_DCTESTRUNJOB_H
 #define _PLAYERBOT_DCTESTRUNJOB_H
 
+#include <array>
 #include <atomic>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -19,6 +21,7 @@
 #include "TestRun/DcTestGearTiers.h"
 #include "TestRun/DcTestAreaTriggers.h"
 #include "TestRun/DcTestComp.h"
+#include "TestRun/DcRaidTestProfile.h"
 #include "TestRun/DcTestRunLiveJson.h"
 #include "TestRun/DcTestRunRecord.h"
 #include "TestRun/DcTestRunVerdict.h"
@@ -163,6 +166,9 @@ public:
     // reaches Monitoring, and score it with the ten oracles at teardown. Call
     // before Monitoring; a no-op afterwards.
     void EnableTrace() { _traceRequested = true; }
+    // `.dc test start ... testhealth=N` (DcTestRunManager::SetTestHealth): the test health scale for every boss
+    // pull of a raid test profile run (1-99; 100 = full health). False on a map with no profile.
+    bool SetTestHealthOverride(uint32 pct);
     bool IsMonitoring() const { return _stage.load() == Stage::Monitoring; }
     bool IsLab() const { return _lab != nullptr; }
     bool InLabStage() const { return _stage.load() == Stage::Lab; }
@@ -417,6 +423,31 @@ private:
     // the map store at InitIdentity.
     bool _isRaidMap = false;
     bool IsRaidMap() const { return _isRaidMap; }
+
+    // --- raid test profile (DcRaidTestProfile; Zul'Gurub) --------------------
+    // nullptr on every other map. The knobs a profile run drives from the
+    // monitor tick (TickRaidProfile): the test health scale before each boss
+    // pull, the test summon of a summoned encounter, the wipe cap and the kill
+    // tail. All world-thread.
+    DcRaidTestProfile::Profile const* _raidProfile = nullptr;
+    uint32 _testHealthOverride = 0;                        // testhealth=N (0 = none)
+    std::map<std::string, uint32> _testHealthTable;        // the conf table, read at InitIdentity
+    std::array<uint32, 16> _profileSlotStates{};           // last seen state per encounter slot
+    bool _profileSlotsSeeded = false;
+    uint32 _profileWipes = 0;
+    uint32 _profileTickMs = 0;                             // throttle: the knobs run once a second
+    uint32 _profileLastSummonMs = 0;                       // _monitorMs of the last summon request
+    uint32 _profileLastArm = 0;                            // the last value written to the health knob
+    bool _profileKnobSilentLogged = false;                 // "the instance did not take the knob", once
+    uint32 _successHeldMs = 0;                             // the kill tail accrued so far
+    uint32 _profileOptInInstance = 0;                      // run instance the summoned encounters were opted in for
+    // InitIdentity's part: find the map's profile, read its test health table, reset the knobs' state.
+    void InitRaidProfile();
+    // A full profile clear (not a scenario) opts the summoned encounters in: they
+    // are optional by design on the roster (live bot groups cannot summon them).
+    void ApplyProfileOptIns(AiObjectContext* ctx);
+    // Returns the wipe cap's fail reason when the run must end now, "" otherwise.
+    std::string TickRaidProfile(Player* tank, AiObjectContext* ctx, uint32 dt);
 
     // Setup-stage timeout scaled to the party size (see the bases in the .cpp).
     uint32 Scaled(uint32 baseMs) const

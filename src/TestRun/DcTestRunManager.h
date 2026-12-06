@@ -142,6 +142,11 @@ public:
     // started (by its runId). False when no live run has that id.
     bool EnableTrace(std::string const& runId);
 
+    // `.dc test start ... testhealth=N`: the test health scale (1-99) every boss pull of the run just started is
+    // armed at, over the conf table (DcRaidTestProfile). False when no live run has that id or its map has no raid
+    // test profile.
+    bool SetTestHealth(std::string const& runId, uint32 pct);
+
     std::string StatusText() const;
     bool IsActive() const { return !_runs.empty(); }
 

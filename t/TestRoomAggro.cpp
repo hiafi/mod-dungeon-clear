@@ -10,6 +10,7 @@
 #include "gtest/gtest.h"
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
 
 // --- Find -----------------------------------------------------------------
@@ -1211,4 +1212,124 @@ TEST(RoomAggroRegistryTest, UldamanOnlyFiveBossesHaveRooms)
     namespace U = DcUldaman;
     for (uint32 boss : { U::NPC_BAELOG, U::NPC_ERIC, U::NPC_OLAF, U::NPC_IRONAYA, U::NPC_ARCHAEDAS, U::NPC_KEEPER })
         EXPECT_EQ(RoomAggroRegistry::Find(U::MAP_ID, boss), nullptr) << boss;
+}
+
+// --- Zul'Gurub (309), the rework (DC-12) ----------------------------------------
+// Live spawns (acore_world.creature, SELECT 2026-12-04), less the pending boss revs'
+// removals and with S0's moved Axe Thrower 51582. Same shape as Uldaman's: each unit
+// at its spawn and both ends of its wander is room trash; what stands inside the
+// pull-out comes with the boss; the first unit past the radius stays out.
+TEST(RoomAggroRegistryTest, ZulGurubVenoxisClearsBelowHisShelf)
+{
+    namespace Z = DcZulGurub;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(Z::MAP_ID, Z::NPC_VENOXIS);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, Z::VENOXIS_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, Z::VENOXIS_ROOM_PULLOUT);
+    EXPECT_TRUE(r->memberEntries.empty());
+    ExpectRoom(*r, Z::VENOXIS_X, Z::VENOXIS_Y, Z::VENOXIS_Z, {
+        { -11995.3f, -1706.1f, 32.4f, 0.0f, "Serpent 49099 (35.3yd)" },
+        { -12003.5f, -1680.2f, 32.4f, 0.0f, "Serpent 49112 (38.8yd)" },
+        { -12068.8f, -1701.6f, 45.4f, 0.0f, "Serpent 49745 (40.0yd)" },
+        { -11987.5f, -1705.4f, 32.4f, 0.0f, "Hakkari Priest 49737 (43.0yd)" },
+        { -12004.5f, -1673.0f, 32.4f, 0.0f, "Adder 49107 (43.6yd)" },
+        { -12021.3f, -1752.4f, 55.4f, 0.0f, "Serpent 49092 (48.1yd)" },
+        { -11981.1f, -1705.5f, 32.4f, 0.0f, "Sandfury Speaker 49738 (49.3yd)" },
+        { -12027.8f, -1766.0f, 57.1f, 0.0f, "Serpent 49094 (60.8yd, wander 5: taken while inside)" },
+    });
+    UlUnit const adder{ -11998.0f, -1650.2f, 34.3f, 0.0f, "Adder 200617 (66.1yd)" };
+    EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 4850, UlDist(Z::VENOXIS_X, Z::VENOXIS_Y, Z::VENOXIS_Z, adder),
+                                                r->pullOutRadius));
+}
+
+TEST(RoomAggroRegistryTest, ZulGurubMarliPullsHerSpeakerOut)
+{
+    namespace Z = DcZulGurub;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(Z::MAP_ID, Z::NPC_MARLI);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, Z::MARLI_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, Z::MARLI_ROOM_PULLOUT);
+    ExpectRoom(*r, Z::MARLI_X, Z::MARLI_Y, Z::MARLI_Z, {
+        { -12326.4f, -1586.3f, 132.4f, 0.0f, "Witherbark Speaker 49257 (9.3yd)" },
+        { -12338.3f, -1594.0f, 133.1f, 5.0f, "Venombrood 49232 (20.6yd)" },
+        { -12350.5f, -1609.6f, 131.7f, 0.0f, "Skitterer 49201 (40.5yd, patrol 492010)" },
+        { -12359.0f, -1612.4f, 130.4f, 5.0f, "Broodwidow 49233 (48.1yd)" },
+        { -12367.4f, -1612.8f, 130.8f, 0.0f, "Shadowcaster 49219 (54.3yd)" },
+        { -12291.1f, -1618.2f, 130.8f, 5.0f, "Venombrood 49249 (54.3yd)" },
+        { -12337.6f, -1641.7f, 131.4f, 0.0f, "Skitterer 49766 (65.5yd, patrol 497660)" },
+        { -12286.3f, -1645.3f, 133.6f, 0.0f, "Broodwidow 49255 (79.2yd, the route pack's last)" },
+    });
+}
+
+TEST(RoomAggroRegistryTest, ZulGurubThekalKeepsHisFormationAndClearsTheRoute)
+{
+    namespace Z = DcZulGurub;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(Z::MAP_ID, Z::NPC_THEKAL);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, Z::THEKAL_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, Z::THEKAL_ROOM_PULLOUT);
+    // His formation tigers and the zealots come with him (D4 DQ7: pulling one pulls the encounter).
+    for (UlUnit const& u : { UlUnit{ -11695.2f, -2001.5f, 62.4f, 0.0f, "Tiger 49311 (6.2yd)" },
+                             UlUnit{ -11706.6f, -2001.4f, 62.4f, 0.0f, "Tiger 49312 (6.3yd)" },
+                             UlUnit{ -11699.3f, -1992.6f, 62.0f, 0.0f, "Zealot Zath 49313 (6.5yd)" },
+                             UlUnit{ -11702.6f, -1992.6f, 62.0f, 0.0f, "Zealot Lor'Khan 49314 (6.6yd)" } })
+        EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 4850, UlDist(Z::THEKAL_X, Z::THEKAL_Y, Z::THEKAL_Z, u),
+                                                    r->pullOutRadius)) << u.what;
+    ExpectRoom(*r, Z::THEKAL_X, Z::THEKAL_Y, Z::THEKAL_Z, {
+        { -11709.6f, -1941.15f, 56.3f, 0.0f, "Axe Thrower 51582, moved by S0 (58.8yd)" },
+        { -11693.6f, -1940.7f, 56.9f, 0.0f, "Axe Thrower 49309 (58.9yd)" },
+        { -11689.1f, -1936.6f, 56.9f, 0.0f, "Tiger 49296 (63.6yd)" },
+        { -11727.6f, -1932.4f, 56.6f, 5.0f, "Axe Thrower 51584 (71.9yd)" },
+        { -11733.1f, -1929.6f, 56.6f, 0.0f, "Tiger 49803 (76.7yd)" },
+    });
+    UlUnit const far{ -11675.5f, -1922.7f, 56.6f, 0.0f, "Tiger 49299 (80.5yd)" };
+    EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 4850, UlDist(Z::THEKAL_X, Z::THEKAL_Y, Z::THEKAL_Z, far),
+                                                r->pullOutRadius));
+}
+
+TEST(RoomAggroRegistryTest, ZulGurubJindoPullsHisGuardsOut)
+{
+    namespace Z = DcZulGurub;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(Z::MAP_ID, Z::NPC_JINDO);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, Z::JINDO_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, Z::JINDO_ROOM_PULLOUT);
+    ExpectRoom(*r, Z::JINDO_X, Z::JINDO_Y, Z::JINDO_Z, {
+        { -11522.8f, -1271.6f, 79.6f, 0.0f, "Withered Mistress 49402 (8.0yd)" },
+        { -11525.4f, -1281.2f, 79.6f, 0.0f, "Atal'ai Mistress 49577 (11.2yd)" },
+        { -11534.8f, -1282.4f, 78.7f, 0.0f, "Voodoo Slave 49650 (20.3yd)" },
+        { -11547.0f, -1250.6f, 78.4f, 0.0f, "Withered Mistress 49383 (39.9yd)" },
+        { -11573.3f, -1292.3f, 77.6f, 0.0f, "Withered Mistress 49359, standing since D9 (59.9yd)" },
+        { -11550.1f, -1223.9f, 80.2f, 0.0f, "Withered Mistress 49651 (61.9yd, patrol 496510)" },
+        { -11571.5f, -1319.0f, 78.5f, 0.0f, "Voodoo Slave 49370 (70.7yd, the pack of ten's last)" },
+    });
+}
+
+// D10: the deck only. The radius (3D) takes the deck pack and the Blood Priest and stops short of the stock trash
+// below the deck (section 7 #22 A).
+TEST(RoomAggroRegistryTest, ZulGurubHakkarClearsHisDeckOnly)
+{
+    namespace Z = DcZulGurub;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(Z::MAP_ID, Z::NPC_HAKKAR);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, Z::HAKKAR_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, Z::HAKKAR_ROOM_PULLOUT);
+    ExpectRoom(*r, Z::HAKKAR_X, Z::HAKKAR_Y, Z::HAKKAR_Z, {
+        { -11769.0f, -1674.9f, 53.0f, 0.0f, "the deck pack, Blood Priest 51403 (31.6yd)" },
+        { -11805.7f, -1675.3f, 53.0f, 0.0f, "Blood Priest 51388 (31.8yd)" },
+    });
+    for (UlUnit const& u : { UlUnit{ -11789.1f, -1664.9f, 21.2f, 0.0f, "Priest 49661 below (36.4yd)" },
+                             UlUnit{ -11790.3f, -1671.5f, 21.2f, 0.0f, "Skullsplitter Speaker 49657 below" },
+                             UlUnit{ -11795.4f, -1670.9f, 21.2f, 0.0f, "Son of Hakkar 49660 below" } })
+        EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*r, 4850, UlDist(Z::HAKKAR_X, Z::HAKKAR_Y, Z::HAKKAR_Z, u),
+                                                    r->pullOutRadius)) << u.what;
+}
+
+// The other five have no room row: their pre-clears are point clears in their start events
+// (ZulGurubEvents.cpp).
+TEST(RoomAggroRegistryTest, ZulGurubOnlyFiveBossesHaveRooms)
+{
+    namespace Z = DcZulGurub;
+    for (uint32 boss : { Z::NPC_JEKLIK, Z::NPC_ARLOKK, Z::NPC_MANDOKIR, Z::NPC_GAHZRANKA, Z::NPC_GRILEK })
+        EXPECT_EQ(RoomAggroRegistry::Find(Z::MAP_ID, boss), nullptr) << boss;
 }

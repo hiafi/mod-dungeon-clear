@@ -193,6 +193,37 @@ web frontend for those runs, shipped in `testdeck/`. Log in with a game GM
 account, pick a dungeon from a grid, and watch the party live; built to be
 handed to testers without shell access.
 
+### Zul'Gurub (the raid rework's acceptance runs)
+
+Map 309 carries a raid test profile (`src/TestRun/DcRaidTestProfile.h`):
+
+- `.dc test start zg [heroic] [size=N] [testhealth=N]` is the full clear (three hours);
+  `zg-jeklik`, `zg-venoxis`, `zg-marli`, `zg-thekal`, `zg-arlokk`, `zg-mandokir`,
+  `zg-gahzranka`, `zg-edge`, `zg-jindo` and `zg-hakkar` run one encounter each from its
+  staging spot (45 minutes).
+- `heroic` runs the raid heroic (raid difficulty 2), set on the group before entry.
+- A run with no `size=` fields 20 bots: 2 tanks, 4 healers, 14 DPS (a healer per 5,
+  2 tanks from 10 players, 3 from 30). Bots are geared to item level 66 (normal) or 76
+  (heroic), epic, unless the run names its own `ilvl=` / `quality=`.
+- Before each boss pull, the retry after a wipe included, the run arms the boss's test
+  health scale through the instance: `testhealth=N` for every boss, else the
+  `DungeonClear.TestRun.ZulGurub.TestHealth` table (`jeklik=45 venoxis=50 ...`), else
+  full health.
+- Gahz'ranka and the Edge of Madness are optional objectives: a run that focuses or
+  reaches them summons them through the instance's summon path, flagged as a test, once
+  their staging ground is cleared (Gahz'ranka's on the north bank of Hakkar's lake).
+- Each boss's surroundings are cleared before its pull: Venoxis, Mar'li, Thekal,
+  Jin'do and Hakkar (his deck only) through room-aggro rows that drag the nearest packs out; Jeklik's bowl, Arlokk's
+  plaza (before the gong), Mandokir's plaza (before the Speaker, its north arc first so no
+  walk between packs passes him) and the two summon spots through point clears in their
+  start events.
+- After the gong the raid holds on it until Arlokk has walked home (or pulls on arrival):
+  her walk is not under evade, so DC never pulls her on the way.
+- The run fails at the second wipe and passes 3 s after the last kill.
+- A run whose budget would cross the daily 04:00 UTC reset (Saturday's is the weekly
+  one) is refused.
+- The run never touches the altars, so it never arms a hard mode.
+
 ## License
 
 AGPL-3.0-or-later (inherited from mod-playerbots). See `LICENSE`.
