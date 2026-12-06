@@ -441,13 +441,21 @@ private:
     bool _profileKnobSilentLogged = false;                 // "the instance did not take the knob", once
     uint32 _successHeldMs = 0;                             // the kill tail accrued so far
     uint32 _profileOptInInstance = 0;                      // run instance the summoned encounters were opted in for
+    // Wipe deferral (deferOnWipe): per encounter, in the profile's order, what the run has seen (kills, wipes)
+    // and the disposition it last applied to DcKey::Skipped (the log lines fire on a change).
+    std::vector<DcRaidTestProfile::BossProgress> _deferProgress;
+    std::vector<DcRaidTestProfile::Disposition> _deferShown;
+    std::vector<uint32> _deferShownWipes;
     // InitIdentity's part: find the map's profile, read its test health table, reset the knobs' state.
     void InitRaidProfile();
     // A full profile clear (not a scenario) opts the summoned encounters in: they
     // are optional by design on the roster (live bot groups cannot summon them).
     void ApplyProfileOptIns(AiObjectContext* ctx);
-    // Returns the wipe cap's fail reason when the run must end now, "" otherwise.
+    // Returns the wipe cap's (or the deferral's) fail reason when the run must end now, "" otherwise.
     std::string TickRaidProfile(Player* tank, AiObjectContext* ctx, uint32 dt);
+    // The deferral's part, every monitor tick: (re)asserts each encounter's disposition into DcKey::Skipped,
+    // logs the changes and returns the fail reason when nothing is left to try.
+    std::string ApplyDeferral(AiObjectContext* ctx);
 
     // Setup-stage timeout scaled to the party size (see the bases in the .cpp).
     uint32 Scaled(uint32 baseMs) const

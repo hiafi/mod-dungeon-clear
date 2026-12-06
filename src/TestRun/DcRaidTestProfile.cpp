@@ -42,7 +42,10 @@ namespace DcRaidTestProfile
             p.gearIlvlHeroic = 76;
             p.gearQuality = 4;
             p.resetHourUtc = 4;
-            p.wipeCap = 2;
+            p.wipeCap = 0;              // the deferral below replaces the cap (user 2026-12-06)
+            p.deferOnWipe = true;
+            p.attemptsPerBoss = 2;      // the first pull plus one retry
+            p.finalBossEntry = Z::NPC_HAKKAR;
             p.killTailMs = 3000;
             p.testHealthDataId = Z::DATA_TEST_HEALTH;
             p.summonDataId = Z::DATA_SUMMON;
@@ -225,5 +228,117 @@ namespace DcRaidTestProfile
     bool WipeCapHit(std::uint32_t wipes, std::uint32_t cap)
     {
         return cap != 0 && wipes >= cap;
+    }
+
+    bool IsFinal(Profile const& p, std::size_t i)
+    {
+        return p.finalBossEntry != 0 && i < p.encounterCount && p.encounters[i].entry == p.finalBossEntry;
+    }
+
+    Disposition DispositionOf(Profile const& p, std::vector<BossProgress> const& prog, std::size_t i)
+    {
+        if (i >= prog.size())
+            return Disposition::Open;
+        BossProgress const& me = prog[i];
+        if (me.killed)
+            return Disposition::Killed;
+        std::uint32_t const cap = p.attemptsPerBoss;
+        if (cap != 0 && me.wipes >= cap)
+            return Disposition::GivenUp;
+        bool const isFinal = IsFinal(p, i);
+        for (std::size_t j = 0; j < prog.size(); ++j)
+        {
+            if (j == i || IsFinal(p, j) || prog[j].killed || (cap != 0 && prog[j].wipes >= cap))
+                continue;
+            // j is a non-final boss with an attempt left.
+            if (isFinal)
+                return Disposition::Held;
+            if (prog[j].wipes < me.wipes)
+                return Disposition::Deferred;
+        }
+        return Disposition::Open;
+    }
+
+    bool SkipNow(Disposition d)
+    {
+        return d == Disposition::Deferred || d == Disposition::Held || d == Disposition::GivenUp;
+    }
+
+    bool DeferRunOver(Profile const& p, std::vector<BossProgress> const& prog)
+    {
+        bool everyResolved = true;
+        for (std::size_t i = 0; i < prog.size(); ++i)
+        {
+            Disposition const d = DispositionOf(p, prog, i);
+            if (IsFinal(p, i) && d == Disposition::GivenUp)
+                return true;
+            if (d != Disposition::Killed && d != Disposition::GivenUp)
+                everyResolved = false;
+        }
+        return everyResolved;
+    }
+
+    bool AllKilled(std::vector<BossProgress> const& prog)
+    {
+        for (BossProgress const& b : prog)
+            if (!b.killed)
+                return false;
+        return true;
+    }
+
+    bool DeferEndNow(Profile const& p, std::vector<BossProgress> const& prog)
+    {
+        if (!DeferRunOver(p, prog))
+            return false;
+        for (std::size_t i = 0; i < prog.size(); ++i)
+            if (IsFinal(p, i))
+                return !prog[i].killed;
+        return !AllKilled(prog);
+    }
+
+    namespace
+    {
+        std::string Count(std::uint32_t n, char const* what)
+        {
+            return std::to_string(n) + " " + what + (n == 1 ? "" : "s");
+        }
+    }
+
+    std::string NotKilledReason(Profile const& p, std::vector<BossProgress> const& prog)
+    {
+        std::string out;
+        for (std::size_t i = 0; i < prog.size() && i < p.encounterCount; ++i)
+        {
+            if (prog[i].killed)
+                continue;
+            out += (out.empty() ? "not killed: " : ", ") + std::string(p.encounters[i].key) + " (" +
+                   (prog[i].wipes ? Count(prog[i].wipes, "wipe") : std::string("not tried")) + ")";
+        }
+        return out;
+    }
+
+    std::string Summary(Profile const& p, std::vector<BossProgress> const& prog)
+    {
+        std::string out;
+        for (std::size_t i = 0; i < prog.size() && i < p.encounterCount; ++i)
+        {
+            std::uint32_t const attempts = prog[i].wipes + (prog[i].killed ? 1 : 0);
+            out += (out.empty() ? "" : ", ") + std::string(p.encounters[i].key) +
+                   (prog[i].killed ? " killed (" : " not killed (") + Count(attempts, "attempt") + ")";
+        }
+        return out;
+    }
+
+    char const* DispositionName(Disposition d)
+    {
+        switch (d)
+        {
+            case Disposition::Open:     return "open";
+            case Disposition::Deferred: return "deferred";
+            case Disposition::Held:     return "held";
+            case Disposition::GivenUp:  return "given up";
+            case Disposition::Killed:   return "killed";
+        }
+        return "?";
     }
 }

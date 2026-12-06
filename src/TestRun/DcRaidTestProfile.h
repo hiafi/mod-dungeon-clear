@@ -11,6 +11,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "TestRun/DcTestComp.h"
@@ -27,7 +28,11 @@
 //    scaled (the boss frame's rule, not DC's);
 //  * the summoned encounters (Gahz'ranka, the Edge of Madness) are summoned through the instance's one summon path
 //    when they are the run's next anchor (Df-36: the same as the item summon, logged as a test);
-//  * the run ends at the wipe cap (the second wipe: "at most one wipe", section 7 #10 A) or 3 s after the kill;
+//  * a wipe on a boss defers it (user 2026-12-06): the run goes on to the next boss, comes back for the deferred
+//    ones once every other boss is killed or tried, gives a boss up after attemptsPerBoss wipes and holds the
+//    final boss (Hakkar) until nothing else is left to try; a profile that does not defer keeps the wipe cap;
+//  * the run ends 3 s after the final boss's kill, when the final boss is out of attempts or nothing is left to
+//    try; it succeeds only when every encounter died;
 //  * a run whose budget would cross the daily 04:00 UTC reset (Saturday's is the weekly one, user 2026-12-04) is
 //    refused (Df-33).
 //
@@ -44,6 +49,9 @@ namespace DcRaidTestProfile
         std::uint32_t gearQuality = 0;      // 4 = epic
         std::uint32_t resetHourUtc = 0;     // Df-33: the daily reset hour (UTC); Saturday's is the weekly one
         std::uint32_t wipeCap = 0;          // the run fails at this many wipes (0 = no cap)
+        bool deferOnWipe = false;           // a wipe defers the boss instead of counting toward a cap
+        std::uint32_t attemptsPerBoss = 0;  // deferral: the attempts each boss gets (first pull included)
+        std::uint32_t finalBossEntry = 0;   // deferral: the encounter held until nothing else is left (0 = none)
         std::uint32_t killTailMs = 0;       // a success is held this long after the kill
         std::uint32_t testHealthDataId = 0; // instance data id of the test health knob (0 = none)
         std::uint32_t summonDataId = 0;     // instance data id of the summon path (0 = none)
@@ -100,6 +108,42 @@ namespace DcRaidTestProfile
     // An attempt ended without a kill: IN_PROGRESS went back to NOT_STARTED or FAIL.
     bool AttemptEnded(std::uint32_t before, std::uint32_t after);
     bool WipeCapHit(std::uint32_t wipes, std::uint32_t cap);
+
+    // ---- Wipe deferral (user 2026-12-06: "skip that boss until we have tried them all except Hakkar") --------
+    // One entry per profile encounter, in the profile's order.
+    struct BossProgress
+    {
+        bool killed = false;
+        std::uint32_t wipes = 0;    // attempts that ended without a kill
+    };
+
+    enum class Disposition : std::uint8_t
+    {
+        Open,       // a target: its first attempt, or its retry once every other boss had its turn
+        Deferred,   // wiped; skipped until every other unkilled boss has had as many attempts
+        Held,       // the final boss, skipped while any other boss still has an attempt left
+        GivenUp,    // out of attempts: skipped for the rest of the run
+        Killed,
+    };
+
+    bool IsFinal(Profile const& p, std::size_t i);
+    // What encounter i is now. A non-final boss with w wipes is Deferred while another unkilled non-final boss
+    // with attempts left has fewer than w (so with 2 attempts: the retries come back once every boss is tried).
+    Disposition DispositionOf(Profile const& p, std::vector<BossProgress> const& prog, std::size_t i);
+    // Should the run keep encounter i in DC's skip set?
+    bool SkipNow(Disposition d);
+    // Nothing left to try: the final boss is out of attempts, or every encounter is killed or given up.
+    bool DeferRunOver(Profile const& p, std::vector<BossProgress> const& prog);
+    bool AllKilled(std::vector<BossProgress> const& prog);
+    // End the run now, failed: nothing is left to try and the final boss (or, with none, every encounter) is not
+    // down. A final boss kill ends through the kill tail instead (DC's all-cleared), failed after it unless
+    // AllKilled.
+    bool DeferEndNow(Profile const& p, std::vector<BossProgress> const& prog);
+    // "not killed: mandokir (2 wipes), hakkar (not tried)"; "" when every encounter died.
+    std::string NotKilledReason(Profile const& p, std::vector<BossProgress> const& prog);
+    // "jeklik killed (1 attempt), mandokir not killed (2 attempts), ...": every encounter, the profile's order.
+    std::string Summary(Profile const& p, std::vector<BossProgress> const& prog);
+    char const* DispositionName(Disposition d);
 }
 
 #endif  // _PLAYERBOT_DCRAIDTESTPROFILE_H
