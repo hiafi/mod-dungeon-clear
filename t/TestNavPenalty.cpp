@@ -21,6 +21,7 @@ TEST(DcNavPenaltyRegistry, ReportsMapsWithVolumes)
     EXPECT_TRUE(DcNavPenaltyRegistry::HasVolumes(389));   // Ragefire Chasm
     EXPECT_TRUE(DcNavPenaltyRegistry::HasVolumes(43));    // Wailing Caverns
     EXPECT_TRUE(DcNavPenaltyRegistry::HasVolumes(658));   // Pit of Saron
+    EXPECT_TRUE(DcNavPenaltyRegistry::HasVolumes(309));   // Zul'Gurub
     EXPECT_FALSE(DcNavPenaltyRegistry::HasVolumes(0));     // no rows
     EXPECT_FALSE(DcNavPenaltyRegistry::HasVolumes(230));   // BRD — no rows
     EXPECT_FALSE(DcNavPenaltyRegistry::HasVolumes(560));   // Old Hillsbrad — no rows
@@ -297,6 +298,35 @@ TEST(DcNavPenaltyRegistry, PenalizesTheUnderbogShortcut)
     EXPECT_FLOAT_EQ(DcNavPenaltyRegistry::PenaltyAt(546, 50.0f, -361.0f, 15.0f), 1.0f);
     // Inside the box geometrically, but a different map → no volume applies.
     EXPECT_FLOAT_EQ(DcNavPenaltyRegistry::PenaltyAt(0, 50.9f, -361.2f, 30.7f), 1.0f);
+}
+
+TEST(DcNavPenaltyRegistry, FencesTheZulGurubSlabSeam)
+{
+    // The two points the unfenced route from the stall spot shuttles between
+    // (t/TestZulGurubRouteProbe.cpp), on the slab's seam edge at y -1600.
+    EXPECT_GT(DcNavPenaltyRegistry::PenaltyAt(309, -11723.38f, -1600.14f, 21.85f), 1.0f);
+    EXPECT_GT(DcNavPenaltyRegistry::PenaltyAt(309, -11719.43f, -1599.53f, 22.13f), 1.0f);
+    // The slab's edge from its west corner to the east end the fenced route uses.
+    EXPECT_GT(DcNavPenaltyRegistry::PenaltyAt(309, -11726.4f, -1600.0f, 21.4f), 1.0f);
+    EXPECT_GT(DcNavPenaltyRegistry::PenaltyAt(309, -11712.5f, -1600.0f, 19.8f), 1.0f);
+
+    // The lower lane every route from outside the bowl takes across the same seam
+    // (x -11733..-11731 at z 18.5..19.2), and the lower floor under the row.
+    for (float y : { -1603.5f, -1599.5f, -1595.5f })
+        EXPECT_FLOAT_EQ(DcNavPenaltyRegistry::PenaltyAt(309, -11732.0f, y, 19.1f), 1.0f) << y;
+    EXPECT_FLOAT_EQ(DcNavPenaltyRegistry::PenaltyAt(309, -11720.0f, -1601.0f, 18.7f), 1.0f);
+
+    // Where the tank stalled is outside it, so a rebuild from there is fenced.
+    EXPECT_FALSE(DcNavPenaltyRegistry::IsInsideRegion(309, -11726.8f, -1591.0f, 21.1f));
+    DcRouteFilter const fromStall(309, -11726.8f, -1591.0f, 21.1f);
+    EXPECT_TRUE(fromStall.IsFenceActive());
+
+    // No staging spot, and not Gahz'ranka's bank, stands in it.
+    struct Spot { float x, y, z; };
+    for (Spot const& s : { Spot{ -11740.0f, -1690.0f, 22.0f }, Spot{ -11722.0f, -1955.0f, 60.0f },
+                           Spot{ -11787.2f, -1666.8f, 53.2f }, Spot{ -11540.0f, -1627.9f, 41.5f },
+                           Spot{ -11569.2f, -1627.87f, 41.28f } })
+        EXPECT_FALSE(DcNavPenaltyRegistry::IsInsideRegion(309, s.x, s.y, s.z)) << s.x << ", " << s.y;
 }
 
 TEST(DcNavPenaltyRegistry, DoesNotPenalizeOutsideTheBox)
