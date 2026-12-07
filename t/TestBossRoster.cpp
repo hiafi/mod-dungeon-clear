@@ -13,6 +13,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBossStandDown.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBossOrdering.h"
@@ -65,8 +66,9 @@ TEST(BossRosterRegistryTest, HasPatchOnlyForPatchedMaps)
                                                       // cast-spell, two bosses never die)
     EXPECT_TRUE(BossRosterRegistry::HasPatch(578));   // The Oculus — Eregos 54yd above mesh,
                                                       // Varos/Urom re-anchored, flight objectives
+    EXPECT_TRUE(BossRosterRegistry::HasPatch(34));    // The Stockade: kill order, Bruegal, Bazil
     EXPECT_FALSE(BossRosterRegistry::HasPatch(0));
-    EXPECT_FALSE(BossRosterRegistry::HasPatch(34));   // Stockades — no patch
+    EXPECT_FALSE(BossRosterRegistry::HasPatch(1));
 }
 
 // Uldaman, the rework (HANDOFF section 3.12): Revelosh, the Lost Dwarves (the
@@ -1017,7 +1019,8 @@ TEST(BossRosterRegistryTest, UnpatchedMapReturnsBaseUnchanged)
         Boss(1001, 0, "A"),
         Boss(1002, 1, "B"),
     };
-    std::vector<DungeonBossInfo> out = BossRosterRegistry::Apply(34, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
+    std::vector<DungeonBossInfo> out =
+        BossRosterRegistry::Apply(1, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
     ASSERT_EQ(out.size(), 2u);
     EXPECT_EQ(out[0].entry, 1001u);
     EXPECT_EQ(out[1].entry, 1002u);
@@ -2143,4 +2146,170 @@ TEST(BossRosterRegistryTest, RagefireVictimlessHoldsAreNotTheFightsEnd)
     EXPECT_TRUE(live(R::SLOT_BAZZALAN));
     EXPECT_TRUE(live(R::SLOT_TARAGAMAN));
     EXPECT_FALSE(live(/*nothing in progress*/ 99));
+}
+
+// --- The Stockade (34), the rework -------------------------------------------
+namespace
+{
+    // BossSpawnIndex's derived list once the build's revs are live: the four kill
+    // credits with a DB spawn, by DBC bit. Bazil (bit 3) has no spawn (the instance
+    // summons him) and Bruegal no encounter row, so neither is derived.
+    std::vector<DungeonBossInfo> StockadeDerived()
+    {
+        namespace S = DcStockade;
+        return {
+            Boss(S::NPC_TARGORR, S::SLOT_TARGORR, "Targorr the Dread", S::MAP_ID),
+            Boss(S::NPC_KAM, S::SLOT_KAM, "Kam Deepfury", S::MAP_ID),
+            Boss(S::NPC_HAMHOCK, S::SLOT_HAMHOCK, "Hamhock", S::MAP_ID),
+            Boss(S::NPC_DEXTREN, S::SLOT_DEXTREN, "Dextren Ward", S::MAP_ID),
+        };
+    }
+
+    std::vector<uint32> StockadeOrder(std::vector<DungeonBossInfo> const& v)
+    {
+        std::vector<uint32> order;
+        for (DungeonBossInfo const& b : v)
+            order.push_back(b.entry);
+        return order;
+    }
+}
+
+// The spec's kill order on both difficulties (the heroic encounters 1135-1139 keep
+// the normal entries and bits): Targorr, Bruegal, Dextren, Kam, Hamhock, then
+// Bazil's arrival in the hall and Bazil. The derived bosses keep their DBC bits.
+TEST(BossRosterRegistryTest, StockadeRunsTheSpecKillOrderOnBothDifficulties)
+{
+    namespace S = DcStockade;
+    uint32 const arrival = BossRosterRegistry::ObjectiveEntry(S::OBJ_BAZIL_ARRIVAL);
+    for (Difficulty d : { DUNGEON_DIFFICULTY_NORMAL, DUNGEON_DIFFICULTY_HEROIC })
+    {
+        std::vector<DungeonBossInfo> const out =
+            BossRosterRegistry::Apply(S::MAP_ID, DcDiffKey::Dungeon(d), StockadeDerived());
+        EXPECT_EQ(StockadeOrder(out), (std::vector<uint32>{ S::NPC_TARGORR, S::NPC_BRUEGAL, S::NPC_DEXTREN, S::NPC_KAM,
+                                                            S::NPC_HAMHOCK, arrival, S::NPC_BAZIL }));
+        for (DungeonBossInfo const& b : StockadeDerived())
+        {
+            DungeonBossInfo const* kept = Find(out, b.entry);
+            ASSERT_NE(kept, nullptr) << b.entry;
+            EXPECT_EQ(kept->encounterIndex, b.encounterIndex) << b.entry;
+            EXPECT_EQ(kept->kind, DungeonAnchorKind::Boss) << b.entry;
+            EXPECT_FALSE(kept->optionalByDesign) << b.entry;
+            EXPECT_FALSE(kept->skipByDesign) << b.entry;
+        }
+    }
+}
+
+// A database that still spawns Bazil (before the build's rev) derives him at bit 3:
+// the patch keeps one anchor, the added one at the summon spot.
+TEST(BossRosterRegistryTest, StockadeKeepsOneBazilAnchor)
+{
+    namespace S = DcStockade;
+    std::vector<DungeonBossInfo> base = StockadeDerived();
+    base.push_back(Boss(S::NPC_BAZIL, S::BIT_BAZIL, "Bazil Thredd", S::MAP_ID));
+    std::vector<DungeonBossInfo> const out =
+        BossRosterRegistry::Apply(S::MAP_ID, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
+    EXPECT_EQ(std::count_if(out.begin(), out.end(), [](DungeonBossInfo const& b) { return b.entry == S::NPC_BAZIL; }),
+              1);
+    DungeonBossInfo const* bazil = Find(out, S::NPC_BAZIL);
+    ASSERT_NE(bazil, nullptr);
+    EXPECT_EQ(bazil->kind, DungeonAnchorKind::Boss);
+    EXPECT_EQ(bazil->encounterIndex, S::BIT_BAZIL);   // the kill mask completes him (539 / 1139)
+    EXPECT_EQ(bazil->orderOverride, S::ORDER_BAZIL);
+    EXPECT_EQ(bazil->doneBossStateIndex, -1);
+    EXPECT_FLOAT_EQ(bazil->x, S::BAZIL_SPAWN.x);
+    EXPECT_FLOAT_EQ(bazil->y, S::BAZIL_SPAWN.y);
+}
+
+// Bruegal, the 30% rare: no DBC bit, so his slot (5) finishes him, and the saved
+// roll reading absent finishes him too, so a run never stalls on an empty cell.
+// Not optional by design: a present Bruegal is part of the run (an optional anchor
+// starts skipped and would be passed even when he is up).
+TEST(BossRosterRegistryTest, StockadeBruegalRunsWhenUpAndIsDoneWhenAbsent)
+{
+    namespace S = DcStockade;
+    std::vector<DungeonBossInfo> const out = BossRosterRegistry::Apply(
+        S::MAP_ID, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_HEROIC), StockadeDerived());
+    DungeonBossInfo const* b = Find(out, S::NPC_BRUEGAL);
+    ASSERT_NE(b, nullptr);
+    EXPECT_EQ(b->kind, DungeonAnchorKind::Boss);
+    EXPECT_GE(b->encounterIndex, 32u);   // no kill bit: the mask never names him
+    EXPECT_EQ(b->doneBossStateIndex, static_cast<int32>(S::SLOT_BRUEGAL));
+    EXPECT_EQ(b->doneInstanceDataId, static_cast<int32>(S::DATA_BRUEGAL_ROLL));
+    EXPECT_EQ(b->doneInstanceDataValue, S::BRUEGAL_ABSENT);
+    EXPECT_FALSE(b->optionalByDesign);
+    EXPECT_FALSE(b->skipByDesign);
+    EXPECT_TRUE(BossRosterRegistry::OptionalEntries(S::MAP_ID).empty());
+    EXPECT_FLOAT_EQ(b->x, S::BRUEGAL_SPAWN.x);
+    EXPECT_FLOAT_EQ(b->y, S::BRUEGAL_SPAWN.y);
+
+    constexpr uint32 DONE = 3, NOT_STARTED = 0, IN_PROGRESS = 1;
+    // Rolled present, alive: a candidate.
+    EXPECT_EQ(AnchorDoneByInstanceValues(*b, NOT_STARTED, S::BRUEGAL_PRESENT), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*b, IN_PROGRESS, S::BRUEGAL_PRESENT), DcAnchorDoneVia::None);
+    // Unrolled (the instance rolls at its first update): still a candidate, never done early.
+    EXPECT_EQ(AnchorDoneByInstanceValues(*b, NOT_STARTED, 0u), DcAnchorDoneVia::None);
+    // Killed.
+    EXPECT_EQ(AnchorDoneByInstanceValues(*b, DONE, S::BRUEGAL_PRESENT), DcAnchorDoneVia::BossState);
+    // Rolled absent: done without a fight.
+    EXPECT_EQ(AnchorDoneByInstanceValues(*b, NOT_STARTED, S::BRUEGAL_ABSENT), DcAnchorDoneVia::InstanceData);
+}
+
+// Bazil's arrival: a travel objective at the hall's center, his fight's floor, whose
+// event waits for the summon; finished by his own slot too, so a re-entered
+// instance with him dead never waits for a Bazil who will not come.
+TEST(BossRosterRegistryTest, StockadeBazilArrivalWaitsInTheHall)
+{
+    namespace S = DcStockade;
+    std::vector<DungeonBossInfo> const out = BossRosterRegistry::Apply(
+        S::MAP_ID, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), StockadeDerived());
+    DungeonBossInfo const* o = Find(out, BossRosterRegistry::ObjectiveEntry(S::OBJ_BAZIL_ARRIVAL));
+    ASSERT_NE(o, nullptr);
+    EXPECT_EQ(o->kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(o->eventId, S::EVENT_BAZIL_ARRIVAL);
+    EXPECT_EQ(o->onArriveHook, 0u);
+    EXPECT_EQ(o->gateEntry, 0u);
+    EXPECT_EQ(o->orderOverride, S::ORDER_BAZIL);
+    EXPECT_EQ(o->doneBossStateIndex, static_cast<int32>(S::SLOT_BAZIL));
+    EXPECT_FALSE(o->optionalByDesign);
+    EXPECT_FLOAT_EQ(o->x, S::HALL_CENTER.x);
+    EXPECT_FLOAT_EQ(o->y, S::HALL_CENTER.y);
+    EXPECT_FLOAT_EQ(o->arriveRadius, S::BAZIL_ARRIVAL_RADIUS);
+
+    DungeonEvent const* ev = DungeonEventRegistry::Find(S::MAP_ID, S::EVENT_BAZIL_ARRIVAL);
+    ASSERT_NE(ev, nullptr);
+    ASSERT_EQ(ev->steps.size(), 1u);
+    EXPECT_EQ(ev->steps[0].kind, EventStepKind::WaitForSpawn);
+    EXPECT_EQ(ev->steps[0].creatureEntry, S::NPC_BAZIL);
+    EXPECT_TRUE(ev->steps[0].wantAlive);
+    EXPECT_EQ(ev->steps[0].timeoutMs, S::BAZIL_SPAWN_TIMEOUT_MS);
+
+    // While his fight is on, the objective's slot holds the stuck-combat breaker
+    // down (his waves leave gaps with no victim).
+    EXPECT_TRUE(DcBossStandDown::ObjectiveEncounterLive(true, o->doneBossStateIndex,
+                                                        DcBossStandDown::kEncounterInProgress));
+}
+
+// The picker's walk: each target finished before the next, Bruegal between
+// Targorr and Dextren, the arrival before Bazil (same key, objective first).
+TEST(BossRosterRegistryTest, StockadePickerWalksTheKillOrder)
+{
+    namespace S = DcStockade;
+    uint32 const arrival = BossRosterRegistry::ObjectiveEntry(S::OBJ_BAZIL_ARRIVAL);
+    std::vector<DungeonBossInfo> cands = BossRosterRegistry::Apply(
+        S::MAP_ID, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), StockadeDerived());
+
+    std::vector<uint32> walk;
+    uint32 sticky = 0, stickyKey = 0;
+    while (!cands.empty())
+    {
+        std::optional<DungeonBossInfo> const pick = DcBossOrdering::PickTarget(cands, sticky, stickyKey, sticky != 0);
+        ASSERT_TRUE(pick.has_value());
+        walk.push_back(pick->entry);
+        sticky = pick->entry;
+        stickyKey = BossOrderKey(*pick);
+        cands.erase(std::find_if(cands.begin(), cands.end(),
+                                 [&](DungeonBossInfo const& b) { return b.entry == sticky; }));
+    }
+    EXPECT_EQ(walk, (std::vector<uint32>{ S::NPC_TARGORR, S::NPC_BRUEGAL, S::NPC_DEXTREN, S::NPC_KAM, S::NPC_HAMHOCK,
+                                          arrival, S::NPC_BAZIL }));
 }

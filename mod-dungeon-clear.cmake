@@ -142,6 +142,7 @@ if (BUILD_TESTING)
             "${MOD_PATH}/t/TestBlackrockDepthsRouteProbe.cpp"
             "${MOD_PATH}/t/TestRfcRouteProbe.cpp"
             "${MOD_PATH}/t/TestZulGurubRouteProbe.cpp"
+            "${MOD_PATH}/t/TestStockade.cpp"
             "${MOD_PATH}/t/TestBlackrockSpireEvents.cpp"
             "${MOD_PATH}/t/TestBlackrockSpireRouteProbe.cpp"
             "${MOD_PATH}/t/TestTrialOfTheChampionRouteProbe.cpp"

@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 
 namespace
@@ -107,6 +108,37 @@ namespace
         { DcRagefireChasm::MAP_ID, DcRagefireChasm::NPC_TARAGAMAN, DcRagefireChasm::PLATEAU_ROOM_RADIUS, {},
           /*hasYBand*/ true, DcRagefireChasm::PLATEAU_ROOM_MIN_Y, DcRagefireChasm::PLATEAU_ROOM_MAX_Y,
           DcRagefireChasm::PLATEAU_ROOM_PULLOUT },
+
+        // The Stockade (34), the rework. Not script radii: no boss calls or answers
+        // assistance (12yd detection); the rows clear each room before its pull
+        // (Targorr's pair and door, Bruegal's cell, Dextren's chamber and the west
+        // hall, Kam's room, then Hamhock's hall with its doors and arms, and before
+        // Bazil his two companions). The numbers and the units are
+        // DcStockade::*_ROOM_* (StockadeData.h). Each pull-out sits under the closest
+        // its room's units ever come to the boss, so all are dragged out. Hamhock's
+        // and Bazil's rows measure the room from the hall's center (both fight there).
+        { DcStockade::MAP_ID, DcStockade::NPC_TARGORR, DcStockade::TARGORR_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcStockade::TARGORR_ROOM_PULLOUT },
+        { DcStockade::MAP_ID, DcStockade::NPC_BRUEGAL, DcStockade::BRUEGAL_ROOM_RADIUS, {}, /*hasYBand*/ true,
+          DcStockade::BRUEGAL_ROOM_MIN_Y, DcStockade::BRUEGAL_ROOM_MAX_Y, DcStockade::BRUEGAL_ROOM_PULLOUT },
+        { DcStockade::MAP_ID, DcStockade::NPC_DEXTREN, DcStockade::DEXTREN_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcStockade::DEXTREN_ROOM_PULLOUT, /*skirtRadius*/ 0.0f,
+          /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
+          /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
+          /*hasRoomCenter*/ true, DcStockade::DEXTREN_ROOM_CENTER.x, DcStockade::DEXTREN_ROOM_CENTER.y,
+          DcStockade::DEXTREN_ROOM_CENTER.z },
+        { DcStockade::MAP_ID, DcStockade::NPC_KAM, DcStockade::KAM_ROOM_RADIUS, {}, /*hasYBand*/ true,
+          DcStockade::KAM_ROOM_MIN_Y, DcStockade::KAM_ROOM_MAX_Y, DcStockade::KAM_ROOM_PULLOUT },
+        { DcStockade::MAP_ID, DcStockade::NPC_HAMHOCK, DcStockade::HALL_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcStockade::HAMHOCK_ROOM_PULLOUT, /*skirtRadius*/ 0.0f,
+          /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
+          /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
+          /*hasRoomCenter*/ true, DcStockade::HALL_CENTER.x, DcStockade::HALL_CENTER.y, DcStockade::HALL_CENTER.z },
+        { DcStockade::MAP_ID, DcStockade::NPC_BAZIL, DcStockade::HALL_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcStockade::BAZIL_ROOM_PULLOUT, /*skirtRadius*/ 0.0f,
+          /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
+          /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
+          /*hasRoomCenter*/ true, DcStockade::HALL_CENTER.x, DcStockade::HALL_CENTER.y, DcStockade::HALL_CENTER.z },
 
         // Zul'Farrak (209), the rework. Not script radii: no boss calls or
         // answers assistance; the rows clear Theka's escorts, Zum'rah's bowl

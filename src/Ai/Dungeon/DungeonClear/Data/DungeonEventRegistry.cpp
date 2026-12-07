@@ -574,6 +574,7 @@ namespace
             RegisterShadowfangKeepEvents(t);
             RegisterScarletMonasteryEvents(t);
             RegisterRagefireChasmEvents(t);
+            RegisterStockadeEvents(t);
             RegisterRazorfenDownsEvents(t);
             RegisterSunkenTempleEvents(t);
             RegisterZulFarrakEvents(t);
