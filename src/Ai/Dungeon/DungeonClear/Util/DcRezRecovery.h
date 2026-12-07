@@ -125,6 +125,27 @@ namespace DcRezRecovery
     // place the raid was moved to ("Zul'Gurub entrance").
     bool RegroupAtEntrance(Player* bot, std::string* spot = nullptr);
 
+    // REZ FROM RANGE (Util/DcRezStandoff.h). The elected rezzer's plan for raising `body`
+    // with a resurrect that reaches `spellRange` yards. `needed`: the body lies inside an
+    // idle hostile's aggro reach (plus DcRezStandoff::kMargin), so walking to it wakes
+    // that hostile. Then `castHere` when the rezzer may cast from where it stands (in
+    // range, in sight, outside every reach), else `hasSpot` with the checked spot to walk
+    // to (on the navmesh, in sight of the body, reached by a path that stays outside every
+    // reach). Not needed, or needed with no spot found: the caller walks to the body as it
+    // always has. The raised player stands up at the CASTER's spot
+    // (Player::ResurectUsingRequestData), so a spot outside the reach is safe for both.
+    // Plans are cached on the rezzer's own run state (DC_REZ_STANDOFF_REPLAN_MS).
+    struct Standoff
+    {
+        bool needed = false;
+        bool castHere = false;
+        bool hasSpot = false;
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+    };
+    Standoff PlanStandoff(Player* rezzer, Player* body, float spellRange);
+
     // "Neko is coming to resurrect Bib." / "Waiting for you to resurrect
     // Bib." — one status-panel sentence for the current recovery, empty when
     // none is in progress. Read-only (no clock side effects).

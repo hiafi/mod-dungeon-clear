@@ -10,6 +10,7 @@
 #include "DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
@@ -43,6 +44,13 @@ namespace DcPullGather
             // GN2 DIAG, fix C). Keep standoffBuffer + sphere + radius <= 30.
             { DcGnomeregan::MAP_ID, DcGnomeregan::NPC_ALERT_SYSTEM, /*radius*/ 5.0f, /*timeoutMs*/ 15000,
               /*standoffBuffer*/ 3.0f },
+            // The Stockade, Hamhock and Bazil: both fight in Hamhock's round hall, and a
+            // party left in the corridor while the tank walks in is a tank fighting alone
+            // (tr-20261207-105915-2). See DcStockade::GATHER_* for the geometry.
+            { DcStockade::MAP_ID, DcStockade::NPC_HAMHOCK, DcStockade::GATHER_RADIUS, DcStockade::GATHER_TIMEOUT_MS,
+              DcStockade::GATHER_STANDOFF_BUFFER },
+            { DcStockade::MAP_ID, DcStockade::NPC_BAZIL, DcStockade::GATHER_RADIUS, DcStockade::GATHER_TIMEOUT_MS,
+              DcStockade::GATHER_STANDOFF_BUFFER },
         };
         return rows;
     }

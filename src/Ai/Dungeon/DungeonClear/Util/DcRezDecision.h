@@ -74,6 +74,9 @@ namespace DcRezDecision
     // idle Midnight, the verdict read "carrying on without them", and nine living
     // members stood over the body for 600s until no_progress ended the run. The rez
     // is the only way the run resumes, and the recovery timeout still bounds it.
+    // The rezzer does not walk into the pack to do it: a body inside an idle hostile's
+    // reach is raised from a spot outside every reach (DcRezStandoff, the rez rung), so
+    // the leader's body costs no re-pull (the Stockade, Hamhock, tr-20261207-105915-2).
     inline bool SkipAsUnsafe(Member const& m)
     {
         return m.isDead && m.corpseUnsafe && !m.isLeader;

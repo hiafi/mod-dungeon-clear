@@ -162,6 +162,21 @@ namespace DcStockade
     //   Bazil: the same hall, and his companions in the chamber (10.0 / 11.1yd from
     //     him, static; 24.6 / 23.9 from the hall's center) dragged out before him.
     constexpr float BAZIL_ROOM_PULLOUT = 9.0f;
+
+    // Pull gathers (DcPullGather) for the two hall fights. CLEAR1 (tr-20261207-105915-2):
+    // the generic 20yd regroup read "met" with the party in the wing corridor 18 to 34yd
+    // from the hall's center, and the tank fought Hamhock alone. The gather parks the tank
+    // just outside the boss's aggro sphere (13yd notice at 24 vs 25, plus both reaches and
+    // the margins: about 22yd, the glide stops at about 23yd) and holds until every bot is
+    // within GATHER_RADIUS of it, so the party walks in on the tank's heels. Hamhock: the
+    // tank stands at the wing door's corridor mouth (the hallway spot is 22.5yd from him),
+    // the party 18 to 28yd out, all outside his 13yd. Bazil: the tank stands in the hall
+    // on the line to his door (the hall's center is 34.3yd from him), so the party is in
+    // his fight's hall before he is tagged. Nothing else stands within 5yd of either spot
+    // once the hall's room pre-clear is done.
+    constexpr float GATHER_RADIUS = 5.0f;
+    constexpr std::uint32_t GATHER_TIMEOUT_MS = 15000;
+    constexpr float GATHER_STANDOFF_BUFFER = 3.0f;
 }
 
 #endif  // _PLAYERBOT_STOCKADEDATA_H

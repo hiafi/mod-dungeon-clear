@@ -478,6 +478,33 @@ TEST(DcDiagSnapshotTest, SummarizeFlagsAStaleTankBesideLiveFollowers)
     EXPECT_NE(line.find("(ticking 4/5)"), std::string::npos);
 }
 
+// tr-20261207-105915-2: the leader died at Hamhock, the run disabled, and the line
+// read "route=UNREACHABLE/0seg DC-TICK-STALE 207s" as if a live bot had wedged. A dead
+// leader is named as such, and a disabled run prints no route.
+TEST(DcDiagSnapshotTest, SummarizeNamesADeadLeaderAndSkipsTheRouteWhenOff)
+{
+    Snapshot snap = Sample();
+    snap.stateStr = "off";
+    snap.enabled = false;
+    snap.tankDead = true;
+    snap.dcTickSeen = true;
+    snap.dcTickAgeMs = 207680;
+    snap.pathReachable = false;
+
+    std::string const line = DcDiag::Summarize(snap);
+
+    EXPECT_NE(line.find("LEADER-DEAD 207s"), std::string::npos) << line;
+    EXPECT_EQ(line.find("DC-TICK-STALE"), std::string::npos) << line;
+    EXPECT_EQ(line.find("route="), std::string::npos) << line;
+
+    // The same snapshot with a live leader keeps both, as before.
+    snap.stateStr = "stalled";
+    snap.tankDead = false;
+    std::string const live = DcDiag::Summarize(snap);
+    EXPECT_NE(live.find("DC-TICK-STALE 207s"), std::string::npos) << live;
+    EXPECT_NE(live.find("route=UNREACHABLE"), std::string::npos) << live;
+}
+
 TEST(DcDiagSnapshotTest, SummarizeSaysNeverWhenTheLadderHasNotRun)
 {
     Snapshot snap = Sample();

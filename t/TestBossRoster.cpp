@@ -2313,3 +2313,40 @@ TEST(BossRosterRegistryTest, StockadePickerWalksTheKillOrder)
     EXPECT_EQ(walk, (std::vector<uint32>{ S::NPC_TARGORR, S::NPC_BRUEGAL, S::NPC_DEXTREN, S::NPC_KAM, S::NPC_HAMHOCK,
                                           arrival, S::NPC_BAZIL }));
 }
+
+// CF-DC: Bruegal rolled absent (the build's fix makes that roll really leave him out of
+// the instance). The picker drops an anchor its instance reads done before it needs a
+// live creature (NextDungeonBossValue: DcAnchorDoneByInstanceScript), so the walk goes
+// Targorr -> Dextren and the run still ends all-cleared on Bazil.
+TEST(BossRosterRegistryTest, StockadePickerPassesAnAbsentBruegal)
+{
+    namespace S = DcStockade;
+    uint32 const arrival = BossRosterRegistry::ObjectiveEntry(S::OBJ_BAZIL_ARRIVAL);
+    for (Difficulty const diff : { DUNGEON_DIFFICULTY_NORMAL, DUNGEON_DIFFICULTY_HEROIC })
+    {
+        std::vector<DungeonBossInfo> cands;
+        for (DungeonBossInfo const& b :
+             BossRosterRegistry::Apply(S::MAP_ID, DcDiffKey::Dungeon(diff), StockadeDerived()))
+        {
+            uint32 const data = b.doneInstanceDataId == static_cast<int32>(S::DATA_BRUEGAL_ROLL) ? S::BRUEGAL_ABSENT
+                                                                                                  : 0u;
+            if (AnchorDoneByInstanceValues(b, /*NOT_STARTED*/ 0u, data) == DcAnchorDoneVia::None)
+                cands.push_back(b);
+        }
+        std::vector<uint32> walk;
+        uint32 sticky = 0, stickyKey = 0;
+        while (!cands.empty())
+        {
+            std::optional<DungeonBossInfo> const pick =
+                DcBossOrdering::PickTarget(cands, sticky, stickyKey, sticky != 0);
+            ASSERT_TRUE(pick.has_value());
+            walk.push_back(pick->entry);
+            sticky = pick->entry;
+            stickyKey = BossOrderKey(*pick);
+            cands.erase(std::find_if(cands.begin(), cands.end(),
+                                     [&](DungeonBossInfo const& b) { return b.entry == sticky; }));
+        }
+        EXPECT_EQ(walk, (std::vector<uint32>{ S::NPC_TARGORR, S::NPC_DEXTREN, S::NPC_KAM, S::NPC_HAMHOCK, arrival,
+                                              S::NPC_BAZIL }));
+    }
+}
