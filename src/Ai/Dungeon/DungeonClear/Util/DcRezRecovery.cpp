@@ -854,7 +854,7 @@ namespace DcRezRecovery
         return ObjectGuid::Empty;
     }
 
-    bool RegroupAtEntrance(Player* bot)
+    bool RegroupAtEntrance(Player* bot, std::string* spot)
     {
         if (!bot)
             return false;
@@ -909,6 +909,8 @@ namespace DcRezRecovery
         LOG_INFO("playerbots.dungeonclear",
                  "[DC:{}] raid wipe -> reviving the raid at the {} entrance and "
                  "continuing the run", owner->GetName(), row->name);
+        if (spot)
+            *spot = std::string(row->name) + (map->GetId() == DcOculus::MAP_ID ? " portal landing" : " entrance");
 
         Group* group = owner->GetGroup();
         auto const regroupMember = [&](Player* member)

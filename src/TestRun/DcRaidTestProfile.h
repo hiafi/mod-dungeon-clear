@@ -31,8 +31,11 @@
 //  * a wipe on a boss defers it (user 2026-12-06): the run goes on to the next boss, comes back for the deferred
 //    ones once every other boss is killed or tried, gives a boss up after attemptsPerBoss wipes and holds the
 //    final boss (Hakkar) until nothing else is left to try; a profile that does not defer keeps the wipe cap;
+//  * a defer or a give-up moves the raid off that boss (combat broken, targets dropped, the dead revived, everyone
+//    at the entrance), and a full raid wipe is recovered the same way while something is left to try;
+//  * `skip=<keys>` takes bosses out of the run (neither killed nor failed);
 //  * the run ends 3 s after the final boss's kill, when the final boss is out of attempts or nothing is left to
-//    try; it succeeds only when every encounter died;
+//    try; it succeeds only when every encounter not skipped died;
 //  * a run whose budget would cross the daily 04:00 UTC reset (Saturday's is the weekly one, user 2026-12-04) is
 //    refused (Df-33).
 //
@@ -115,6 +118,7 @@ namespace DcRaidTestProfile
     {
         bool killed = false;
         std::uint32_t wipes = 0;    // attempts that ended without a kill
+        bool skipped = false;       // `.dc test start ... skip=<keys>`: out of the run, neither killed nor failed
     };
 
     enum class Disposition : std::uint8_t
@@ -124,6 +128,7 @@ namespace DcRaidTestProfile
         Held,       // the final boss, skipped while any other boss still has an attempt left
         GivenUp,    // out of attempts: skipped for the rest of the run
         Killed,
+        Skipped,    // the run's skip= option: skipped for the whole run, not a failure
     };
 
     bool IsFinal(Profile const& p, std::size_t i);
@@ -132,18 +137,66 @@ namespace DcRaidTestProfile
     Disposition DispositionOf(Profile const& p, std::vector<BossProgress> const& prog, std::size_t i);
     // Should the run keep encounter i in DC's skip set?
     bool SkipNow(Disposition d);
-    // Nothing left to try: the final boss is out of attempts, or every encounter is killed or given up.
+    // Nothing left to try: the final boss is out of attempts, or every encounter is killed, given up or skipped.
     bool DeferRunOver(Profile const& p, std::vector<BossProgress> const& prog);
+    // Every encounter not skipped by the run's skip= option died (the run's success predicate).
     bool AllKilled(std::vector<BossProgress> const& prog);
-    // End the run now, failed: nothing is left to try and the final boss (or, with none, every encounter) is not
-    // down. A final boss kill ends through the kill tail instead (DC's all-cleared), failed after it unless
-    // AllKilled.
+    // End the run now, failed: nothing is left to try and the final boss (or, with none or skipped, every other
+    // encounter) is not down. A final boss kill ends through the kill tail instead (DC's all-cleared), failed after
+    // it unless AllKilled.
     bool DeferEndNow(Profile const& p, std::vector<BossProgress> const& prog);
-    // "not killed: mandokir (2 wipes), hakkar (not tried)"; "" when every encounter died.
+    // "not killed: mandokir (2 wipes), hakkar (not tried)"; "" when every encounter died (skipped ones left out).
     std::string NotKilledReason(Profile const& p, std::vector<BossProgress> const& prog);
-    // "jeklik killed (1 attempt), mandokir not killed (2 attempts), ...": every encounter, the profile's order.
+    // "jeklik killed (1 attempt), mandokir not killed (2 attempts), edge skipped, ...": every encounter, the
+    // profile's order.
     std::string Summary(Profile const& p, std::vector<BossProgress> const& prog);
     char const* DispositionName(Disposition d);
+
+    // ---- Moving the raid off a deferred boss (ZG run 2: Venoxis re-pulled 5 s after his defer) ----------------
+    // A change into Deferred or GivenUp is a boss the run walks away from: the raid breaks combat, drops its
+    // targets, is revived if dead and is moved to the entrance before it can re-engage him.
+    bool MovesRaidAway(Disposition was, Disposition now);
+    // R-BR m1: the move never teleports the raid out of a live fight with another boss (a deferred boss that aggroed
+    // a passer-by on the way to the next one). It waits until no encounter slot reads IN_PROGRESS.
+    struct PendingMove
+    {
+        std::string key;            // the boss the raid walks away from ("" = none pending)
+        std::string why;            // "its defer" / "its give-up"
+        bool waitLogged = false;    // "held: a fight is live", once per pending move
+    };
+    enum class MoveOffAction : std::uint8_t
+    {
+        None,       // nothing pending
+        WaitFirst,  // pending, a fight is live: hold it (log the wait now)
+        Wait,       // pending, a fight is live: hold it (already logged)
+        Move,       // pending and no fight live: move now (the caller clears the pending move)
+    };
+    // One tick. `key` non-empty offers this tick's move (the first pending one is kept: one move covers both).
+    MoveOffAction MoveOffStep(PendingMove& m, std::string const& key, char const* why, bool anyFightLive);
+
+    // ---- Full raid wipe recovery (ZG run 2: a full wipe on Thekal ended the run) ------------------------------
+    // At most this many full-wipe recoveries in one run: the run's total attempts (attemptsPerBoss x encounters).
+    std::uint32_t FullWipeRecoveryCap(Profile const& p);
+    // A full wipe may be recovered while the run defers and something is still left to try, under the cap.
+    bool FullWipeRecoverable(Profile const& p, std::vector<BossProgress> const& prog, std::uint32_t recoveries);
+    enum class FullWipeAction : std::uint8_t
+    {
+        None,       // not recoverable: the harness's wipe verdict stands
+        Wait,       // a boss fight still reads live: give it time to reset first (the wipe verdict is held)
+        Recover,    // revive the raid at the entrance and go on
+    };
+    // wipedForMs: how long every member has been dead. A fight still live after maxWaitMs is recovered anyway
+    // (moving the raid away makes the boss leash and reset).
+    FullWipeAction FullWipeDecide(bool recoverable, bool anyFightLive, std::uint32_t wipedForMs,
+                                  std::uint32_t maxWaitMs);
+
+    // ---- skip= (`.dc test start zg skip=jeklik,marli`): focus a run on the bosses not killed yet ---------------
+    // The profile's boss keys, space separated: "jeklik venoxis marli ...".
+    std::string ValidKeys(Profile const& p);
+    // Comma separated keys (case-insensitive) to encounter indexes, in the profile's order, no duplicates. An
+    // unknown or empty key fails the whole list: false, with *err naming it and the valid keys. A list that skips
+    // every encounter fails too (nothing left to fight: the run would "succeed" at once).
+    bool ParseSkipList(Profile const& p, std::string_view text, std::vector<std::size_t>* out, std::string* err);
 }
 
 #endif  // _PLAYERBOT_DCRAIDTESTPROFILE_H

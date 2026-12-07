@@ -500,6 +500,14 @@ bool DcTestRunManager::SetTestHealth(std::string const& runId, uint32 pct)
     return false;
 }
 
+bool DcTestRunManager::SetSkipBosses(std::string const& runId, std::vector<std::size_t> const& encounters)
+{
+    for (std::unique_ptr<DcTestRunJob> const& job : _runs)
+        if (job->RunId() == runId)
+            return job->SetSkipBosses(encounters);
+    return false;
+}
+
 std::string DcTestRunManager::StatusText() const
 {
     if (_runs.empty())

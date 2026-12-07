@@ -121,8 +121,9 @@ namespace DcRezRecovery
     // combat/threat/targets, reset the owner's approach cursors, and leave the
     // run ENABLED to continue from the entrance. Humans are never revived or
     // relocated. False when no entrance row exists for the map (the caller
-    // falls back to the classic disable).
-    bool RegroupAtEntrance(Player* bot);
+    // falls back to the classic disable). `spot`, when given, receives the
+    // place the raid was moved to ("Zul'Gurub entrance").
+    bool RegroupAtEntrance(Player* bot, std::string* spot = nullptr);
 
     // "Neko is coming to resurrect Bib." / "Waiting for you to resurrect
     // Bib." — one status-panel sentence for the current recovery, empty when

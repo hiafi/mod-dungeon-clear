@@ -5,6 +5,7 @@
 
 #include "TestRun/DcRaidTestProfile.h"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdlib>
@@ -242,13 +243,15 @@ namespace DcRaidTestProfile
         BossProgress const& me = prog[i];
         if (me.killed)
             return Disposition::Killed;
+        if (me.skipped)
+            return Disposition::Skipped;
         std::uint32_t const cap = p.attemptsPerBoss;
         if (cap != 0 && me.wipes >= cap)
             return Disposition::GivenUp;
         bool const isFinal = IsFinal(p, i);
         for (std::size_t j = 0; j < prog.size(); ++j)
         {
-            if (j == i || IsFinal(p, j) || prog[j].killed || (cap != 0 && prog[j].wipes >= cap))
+            if (j == i || IsFinal(p, j) || prog[j].killed || prog[j].skipped || (cap != 0 && prog[j].wipes >= cap))
                 continue;
             // j is a non-final boss with an attempt left.
             if (isFinal)
@@ -261,7 +264,8 @@ namespace DcRaidTestProfile
 
     bool SkipNow(Disposition d)
     {
-        return d == Disposition::Deferred || d == Disposition::Held || d == Disposition::GivenUp;
+        return d == Disposition::Deferred || d == Disposition::Held || d == Disposition::GivenUp ||
+               d == Disposition::Skipped;
     }
 
     bool DeferRunOver(Profile const& p, std::vector<BossProgress> const& prog)
@@ -272,7 +276,7 @@ namespace DcRaidTestProfile
             Disposition const d = DispositionOf(p, prog, i);
             if (IsFinal(p, i) && d == Disposition::GivenUp)
                 return true;
-            if (d != Disposition::Killed && d != Disposition::GivenUp)
+            if (d != Disposition::Killed && d != Disposition::GivenUp && d != Disposition::Skipped)
                 everyResolved = false;
         }
         return everyResolved;
@@ -281,7 +285,7 @@ namespace DcRaidTestProfile
     bool AllKilled(std::vector<BossProgress> const& prog)
     {
         for (BossProgress const& b : prog)
-            if (!b.killed)
+            if (!b.killed && !b.skipped)
                 return false;
         return true;
     }
@@ -291,7 +295,7 @@ namespace DcRaidTestProfile
         if (!DeferRunOver(p, prog))
             return false;
         for (std::size_t i = 0; i < prog.size(); ++i)
-            if (IsFinal(p, i))
+            if (IsFinal(p, i) && !prog[i].skipped)
                 return !prog[i].killed;
         return !AllKilled(prog);
     }
@@ -309,7 +313,7 @@ namespace DcRaidTestProfile
         std::string out;
         for (std::size_t i = 0; i < prog.size() && i < p.encounterCount; ++i)
         {
-            if (prog[i].killed)
+            if (prog[i].killed || prog[i].skipped)
                 continue;
             out += (out.empty() ? "not killed: " : ", ") + std::string(p.encounters[i].key) + " (" +
                    (prog[i].wipes ? Count(prog[i].wipes, "wipe") : std::string("not tried")) + ")";
@@ -323,6 +327,11 @@ namespace DcRaidTestProfile
         for (std::size_t i = 0; i < prog.size() && i < p.encounterCount; ++i)
         {
             std::uint32_t const attempts = prog[i].wipes + (prog[i].killed ? 1 : 0);
+            if (prog[i].skipped && !prog[i].killed)
+            {
+                out += (out.empty() ? "" : ", ") + std::string(p.encounters[i].key) + " skipped";
+                continue;
+            }
             out += (out.empty() ? "" : ", ") + std::string(p.encounters[i].key) +
                    (prog[i].killed ? " killed (" : " not killed (") + Count(attempts, "attempt") + ")";
         }
@@ -338,7 +347,101 @@ namespace DcRaidTestProfile
             case Disposition::Held:     return "held";
             case Disposition::GivenUp:  return "given up";
             case Disposition::Killed:   return "killed";
+            case Disposition::Skipped:  return "skipped";
         }
         return "?";
+    }
+
+    bool MovesRaidAway(Disposition was, Disposition now)
+    {
+        return was != now && (now == Disposition::Deferred || now == Disposition::GivenUp);
+    }
+
+    std::uint32_t FullWipeRecoveryCap(Profile const& p)
+    {
+        return p.attemptsPerBoss * static_cast<std::uint32_t>(p.encounterCount);
+    }
+
+    bool FullWipeRecoverable(Profile const& p, std::vector<BossProgress> const& prog, std::uint32_t recoveries)
+    {
+        return p.deferOnWipe && prog.size() == p.encounterCount && recoveries < FullWipeRecoveryCap(p) &&
+               !DeferRunOver(p, prog);
+    }
+
+    FullWipeAction FullWipeDecide(bool recoverable, bool anyFightLive, std::uint32_t wipedForMs,
+                                  std::uint32_t maxWaitMs)
+    {
+        if (!recoverable)
+            return FullWipeAction::None;
+        if (anyFightLive && wipedForMs < maxWaitMs)
+            return FullWipeAction::Wait;
+        return FullWipeAction::Recover;
+    }
+
+    MoveOffAction MoveOffStep(PendingMove& m, std::string const& key, char const* why, bool anyFightLive)
+    {
+        if (!key.empty() && m.key.empty())
+        {
+            m.key = key;
+            m.why = why ? why : "";
+            m.waitLogged = false;
+        }
+        if (m.key.empty())
+            return MoveOffAction::None;
+        if (!anyFightLive)
+            return MoveOffAction::Move;
+        if (m.waitLogged)
+            return MoveOffAction::Wait;
+        m.waitLogged = true;
+        return MoveOffAction::WaitFirst;
+    }
+
+    std::string ValidKeys(Profile const& p)
+    {
+        std::string out;
+        for (std::size_t i = 0; i < p.encounterCount; ++i)
+            out += (out.empty() ? "" : " ") + std::string(p.encounters[i].key);
+        return out;
+    }
+
+    bool ParseSkipList(Profile const& p, std::string_view text, std::vector<std::size_t>* out, std::string* err)
+    {
+        std::vector<bool> picked(p.encounterCount, false);
+        std::size_t i = 0;
+        do
+        {
+            std::size_t const comma = text.find(',', i);
+            std::string_view const part = text.substr(i, comma == std::string_view::npos ? text.size() - i : comma - i);
+            std::string key(part);
+            for (char& c : key)
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            std::size_t idx = p.encounterCount;
+            for (std::size_t e = 0; e < p.encounterCount; ++e)
+                if (p.encounters[e].key == key)
+                    idx = e;
+            if (idx == p.encounterCount)
+            {
+                if (err)
+                    *err = (key.empty() ? std::string("an empty boss name") : "unknown boss '" + key + "'") +
+                           " in skip= (valid: " + ValidKeys(p) + ")";
+                return false;
+            }
+            picked[idx] = true;
+            i = comma == std::string_view::npos ? text.size() + 1 : comma + 1;
+        } while (i <= text.size());
+        if (p.encounterCount && std::find(picked.begin(), picked.end(), false) == picked.end())
+        {
+            if (err)
+                *err = "skip= lists every boss (" + ValidKeys(p) + "): nothing left to fight, leave at least one out";
+            return false;
+        }
+        if (out)
+        {
+            out->clear();
+            for (std::size_t e = 0; e < p.encounterCount; ++e)
+                if (picked[e])
+                    out->push_back(e);
+        }
+        return true;
     }
 }

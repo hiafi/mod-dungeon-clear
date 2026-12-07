@@ -1142,6 +1142,29 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::DoStuckRecover(Advanc
         LOG_INFO("playerbots.dungeonclear",
                  "[DC:{}] stuck ladder exhausted near {} ({} nudge(s) bought no ground) -> stalling",
                  bot->GetName(), next->name, nudges);
+        // Stall evidence, one line. The ladder's own lines say THAT the bot never
+        // moved, not why, and the per-tick telemetry above is DEBUG. Live in
+        // tr-20261206-225124-1 the tank stalled in Zul'Gurub's Hakkar bowl on a
+        // complete 4-point route, on top of a stone slab whose navmesh carries a
+        // second floor 2.7yd below it (inferred: the route ran on that lower
+        // floor). `above` probes the ground from 5yd over the cursor point: well
+        // over the point's own z means the route runs under a surface.
+        {
+            ChunkedPathfinder::Result const& route = AI_VALUE(ChunkedPathfinder::Result&, DcKey::LongPath);
+            DungeonFollowerState const& cursor = AI_VALUE(DungeonFollowerState&, DcKey::FollowerState);
+            std::optional<G3D::Vector3> const at = DungeonPathFollower::CurrentPoint(route, cursor);
+            MotionMaster* const smm = bot->GetMotionMaster();
+            MovementGeneratorType const sgen = smm ? smm->GetCurrentMovementGeneratorType() : NULL_MOTION_TYPE;
+            G3D::Vector3 const p = at.value_or(G3D::Vector3(0.0f, 0.0f, 0.0f));
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] stuck context near {}: bot ({:.1f},{:.1f},{:.1f}) ground {:.1f} gen={} moving={} | "
+                     "route segs={} seg={} pt={} point ({:.1f},{:.1f},{:.1f}) {:.1f}yd, ground above {:.1f}",
+                     bot->GetName(), next->name, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                     bot->GetMapHeight(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()),
+                     MoveGenTypeName(sgen), bot->isMoving() ? 1 : 0, route.segments.size(), cursor.segmentIdx,
+                     cursor.pointIdx, p.x, p.y, p.z, at ? bot->GetExactDist(p.x, p.y, p.z) : -1.0f,
+                     at ? bot->GetMapHeight(p.x, p.y, p.z + 5.0f) : 0.0f);
+        }
         StallDungeonClear(botAI,
             "Stuck near " + next->name + " — not making forward progress. "
             "I'll try to clear nearby mobs; use 'dc skip' if it persists.");

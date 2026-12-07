@@ -109,6 +109,8 @@ namespace
     // The summoned encounters: the raid holds within this of the staging spot
     // until the body stands, then engages it from up to kSummonEngageSearch.
     constexpr float kSummonHoldRadius = 12.0f;
+    // The leading MoveTo must be done on the tick the tank arrives (STAGE-BR-GZ4).
+    static_assert(kSummonHoldRadius >= Z::SUMMON_ARRIVE_RADIUS + 0.5f, "arriving completes the leading MoveTo");
     constexpr float kSummonEngageSearch = 120.0f;
     // After the body stands: Gahz'ranka surfaces and leaps onto the bank,
     // passive and unattackable until he lands (D7: about 1.5 s, a 4 s timeout
@@ -279,12 +281,21 @@ void RegisterZulGurubEvents(std::vector<DungeonEvent>& out)
 
     // GAHZ'RANKA: an optional objective (the test summon, Df-36). Clear the
     // bank (D7), hold on it until he surfaces, let him land, engage, hold until
-    // his slot is DONE. A wipe rewinds to the clear (a no-op by then); he waits
+    // his slot is DONE. A wipe rewinds to the start (the clear is a no-op by then); he waits
     // at his bank home, so no new summon follows.
+    //
+    // The leading MoveTo is done on arrival (the anchor's 11 yd ring is inside
+    // its 12 yd), and a persistent event whose first step is a MoveTo counts as
+    // started from its first Drive (IsPersistentAnchoredEventActive). That keeps
+    // the tank "arrived" while the clear walks it out to a pack beyond the ring.
+    // Without it the clear's engage pulled the tank toward the Champions north of
+    // the bank on one tick, the arrival read 11.01 yd on the next, and the
+    // advance pulled it back: 0.05 yd a tick, tr-20261207-095951-1 (STAGE-BR-GZ4).
     out.push_back(EventBuilder(Z::MAP_ID, Z::EVENT_GAHZRANKA, "Gahz'ranka (summoned)")
                       .Anchored(Z::SLOT_GAHZRANKA)
                       .Persistent()
                       .Optional()
+                      .MoveTo(Z::GAHZ_BANK.x, Z::GAHZ_BANK.y, Z::GAHZ_BANK.z, kSummonHoldRadius)
                       .ClearRadius(Z::GAHZ_BANK_CLEAR.center.x, Z::GAHZ_BANK_CLEAR.center.y,
                                    Z::GAHZ_BANK_CLEAR.center.z, Z::GAHZ_BANK_CLEAR.radius, Z::GAHZ_BANK_CLEAR.zBand)
                           .OnlyEntries(Entries(Z::GAHZ_BANK_TRASH))
@@ -305,11 +316,12 @@ void RegisterZulGurubEvents(std::vector<DungeonEvent>& out)
     // Priests first). The summon stands Gri'lek (normal: UpdateEntry rotates
     // the one body; heroic: the other three stand 3 s later): any of the four
     // counts as standing, and Gri'lek is the one engaged (D8: normal is Gri'lek
-    // again after a wipe).
+    // again after a wipe). The same leading MoveTo latch as Gahz'ranka's.
     out.push_back(EventBuilder(Z::MAP_ID, Z::EVENT_EDGE, "The Edge of Madness (summoned)")
                       .Anchored(Z::SLOT_EDGE)
                       .Persistent()
                       .Optional()
+                      .MoveTo(Z::EDGE_BRAZIER.x, Z::EDGE_BRAZIER.y, Z::EDGE_BRAZIER.z, kSummonHoldRadius)
                       .ClearRadius(Z::EDGE_BRAZIER_CLEAR.center.x, Z::EDGE_BRAZIER_CLEAR.center.y,
                                    Z::EDGE_BRAZIER_CLEAR.center.z, Z::EDGE_BRAZIER_CLEAR.radius,
                                    Z::EDGE_BRAZIER_CLEAR.zBand)
@@ -357,14 +369,14 @@ void RegisterZulGurubRoster(std::vector<BossRosterPatch>& t)
     // death. Ordered by their DBC bits (Edge 4, Gahz'ranka 6).
     DungeonBossInfo gahz = MakeObjective(OBJ(Z::OBJ_GAHZRANKA), /*encounterIndex*/ Z::SLOT_GAHZRANKA, Z::MAP_ID,
                                          "Gahz'ranka", Z::GAHZ_BANK.x, Z::GAHZ_BANK.y, Z::GAHZ_BANK.z,
-                                         kSummonHoldRadius, /*gateEntry*/ 0, /*hook*/ 0, Z::EVENT_GAHZRANKA,
+                                         Z::SUMMON_ARRIVE_RADIUS, /*gateEntry*/ 0, /*hook*/ 0, Z::EVENT_GAHZRANKA,
                                          /*orderOverride*/ 6);
     gahz.doneBossStateIndex = static_cast<int32>(Z::SLOT_GAHZRANKA);
     gahz.optionalByDesign = true;
 
     DungeonBossInfo edge = MakeObjective(OBJ(Z::OBJ_EDGE), /*encounterIndex*/ Z::SLOT_EDGE, Z::MAP_ID,
                                          "The Edge of Madness", Z::EDGE_BRAZIER.x, Z::EDGE_BRAZIER.y,
-                                         Z::EDGE_BRAZIER.z, kSummonHoldRadius, /*gateEntry*/ 0, /*hook*/ 0,
+                                         Z::EDGE_BRAZIER.z, Z::SUMMON_ARRIVE_RADIUS, /*gateEntry*/ 0, /*hook*/ 0,
                                          Z::EVENT_EDGE, /*orderOverride*/ 4);
     edge.doneBossStateIndex = static_cast<int32>(Z::SLOT_EDGE);
     edge.optionalByDesign = true;

@@ -128,9 +128,12 @@ namespace DcZulGurub
     constexpr Spot STAGE_JINDO{ -11530.f, -1275.5f, 79.1f, 0.f };
     constexpr Spot PAGLES_POINTE{ -11688.5f, -1737.74f, 8.40984f, 0.f };     // the stock lure's spell target (lake)
     // Gahz'ranka's staging since D7: the north bank of the Hakkar bowl, inside his arena (x -11788 to -11706, y -1734
-    // to -1645, floor z 16.9 to 21.2); he lands at his bank home (-11712, -1707, 20.3). z above the floor's top so the
-    // landing never starts under it [navmesh estimate].
-    constexpr Spot GAHZ_BANK{ -11740.f, -1690.f, 22.0f, 3.14159f };
+    // to -1645, floor z 16.9 to 21.2); he lands at his bank home (-11712, -1707, 20.3). z is the floor here: the
+    // navmesh's one walkable surface at this spot is 18.5 (the next is 40.9), the VMAP ground 18.1. It was 22, and
+    // the bank's clear judged the tank from 3.5 yd up while the roster anchor (snapped to the floor) said it had
+    // arrived: the tank stopped on the arrival ring, short of the judge's, and never got the 1 yd closer
+    // (tr-20261207-081100-1, STAGE-BR-GZ3).
+    constexpr Spot GAHZ_BANK{ -11740.f, -1690.f, 18.5f, 3.14159f };
     constexpr Spot EDGE_BRAZIER{ -11887.1f, -1889.8f, 63.5037f, 0.855211f };  // the Edge's staging
     constexpr Spot GONG{ -11569.2f, -1627.87f, 41.2767f, 0.008726f };        // GO guid 28667
     // Arlokk's home (ZulGurubRework.h kArlokkHome, the stock home): the gong summons her 55 yd east at (-11507.2,
@@ -267,6 +270,12 @@ namespace DcZulGurub
     // How close to the clear's center the tank must stand for its "nothing left" to count (the ClearRadius judge
     // radius, DungeonEventExecutor DC_EVENT_CLEAR_JUDGE_RADIUS).
     constexpr float PRE_CLEAR_JUDGE_RADIUS = 12.0f;
+    // The summoned objectives' arrival radius: a yard inside the judge radius. Arriving holds the tank still every
+    // tick (DcObjectiveArriveAction), and the clear's walk back to its center lasts only that one tick, so a tank that
+    // arrives outside the judge radius stays there. tr-20261207-081100-1 stalled three times that way at the bank,
+    // 12.4 yd from the anchor and 12.6 from the clear's center (STAGE-BR-GZ3).
+    constexpr float SUMMON_ARRIVE_RADIUS = 11.0f;
+    static_assert(SUMMON_ARRIVE_RADIUS + 1.0f <= PRE_CLEAR_JUDGE_RADIUS, "arrive inside the clear's judge radius");
 
     //   Hakkar (-11787.4, -1649.3, 54.1) on his deck (D10): the deck pack at (-11769, -1674.9, 53.0) 31.6 (Blood
     //     Priest 51403 on patrol 514030, Priests 51414 / 51417, Soulflayers 51415 / 51418, Champion 51416), the Blood

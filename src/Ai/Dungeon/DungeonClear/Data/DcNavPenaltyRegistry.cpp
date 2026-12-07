@@ -390,7 +390,28 @@ namespace
     // costMult 6 rather than the shortcut rows' 40: wading is slow and it hurts,
     // but it is not a place a real player cannot be, and the pit is a corridor the
     // party must cross either way. Same reasoning as the Arcatraz hazard rows.
-    constexpr std::array<DcNavPenaltyPolygon, 10> kPolygons = {{
+    //
+    // Zul'Gurub (map 309): the seam edge of the stone slab on the north side of
+    // the Hakkar bowl, where run tr-20261206-225124-1 stalled on the way to
+    // Gahz'ranka's staging spot (-11740, -1690). Not a climb: the slab top (poly
+    // z 19.8..21.4, x -11727.2..-11712, y -1600..-1578.7) ends on the tile seam at
+    // y -1600, and the tile stitching links that one edge to four polys of the
+    // next tile on three floors (z 16.2..17.5, 18.3..19.1, 18.6..19.1, and the
+    // slab's own continuation at 19.6..21.2). A corridor that steps off the slab
+    // onto the lower polys there is a valid A* corridor, but the smoother cannot
+    // follow it: its point shuttles between (-11723.4, -1600.1) and
+    // (-11719.4, -1599.5) until the 4096-point buffer fills, and the tank walks
+    // that 4yd shuttle until the stuck ladder stalls the run. Measured on the live
+    // mmaps with the Tier-2 harness (t/TestZulGurubRouteProbe.cpp): from the stall
+    // spot, the Berserker's slab and the slab-top points of the bowl route, every
+    // route to the bank shuttled here; with this row each one reaches the bank,
+    // stepping off at the slab's east end (x -11714).
+    //
+    // A thin strip across the seam, slab-top band only (z 19.5..22.5). The lower
+    // lane every route from outside the bowl uses crosses the same seam at
+    // x -11733..-11731, z 18.5..19.2, outside the row on both axes. The stall spot
+    // (y -1591) is outside it too, so a rebuild from there is fenced.
+    constexpr std::array<DcNavPenaltyPolygon, 11> kPolygons = {{
         { 556, 15.0f, 38.0f, 40.0f, 5,
           { -233.29f, -230.34f, -209.82f, -192.94f, -192.04f },
           {  275.04f,  309.39f,  326.92f,  305.38f,  271.93f } },
@@ -421,6 +442,9 @@ namespace
         { 602, 16.0f, 22.5f, 6.0f, 8,   // Slag Furnace, EAST moat
           { 1386.0f, 1386.0f, 1358.0f, 1348.0f, 1368.0f, 1368.0f, 1348.0f, 1348.0f },
           { -122.0f, -202.0f, -202.0f, -174.0f, -170.0f, -158.0f, -154.0f, -122.0f } },
+        { 309, 19.5f, 22.5f, 40.0f, 4,   // Hakkar bowl, the north slab's seam edge
+          { -11727.5f, -11711.0f, -11711.0f, -11727.5f },
+          { -1604.0f, -1604.0f, -1596.0f, -1596.0f } },
     }};
 
     // Even-odd ray cast — true iff (x,y) is inside the polygon's XY footprint.

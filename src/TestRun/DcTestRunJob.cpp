@@ -55,6 +55,7 @@
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBossStandDown.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRunWing.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "TestRun/DcDiagSnapshot.h"
@@ -340,6 +341,13 @@ void DcTestRunJob::InitRaidProfile()
     _deferProgress.clear();
     _deferShown.clear();
     _deferShownWipes.clear();
+    _profileAnyFightLive = false;
+    _lastWipeKey.clear();
+    _lastWipeAtMs = 0;
+    _fullWipeRecoveries = 0;
+    _fullWipeWaitLogged = false;
+    _profileLiveKey.clear();
+    _pendingMove = DcRaidTestProfile::PendingMove{};
     if (_raidProfile && _raidProfile->deferOnWipe)
     {
         _deferProgress.assign(_raidProfile->encounterCount, DcRaidTestProfile::BossProgress{});
@@ -370,6 +378,25 @@ bool DcTestRunJob::SetTestHealthOverride(uint32 pct)
     _testHealthOverride = pct;
     LOG_INFO("playerbots.dungeonclear", "TESTRUN {} testhealth={} on every boss pull (over the conf table)",
              _record.runId, pct);
+    return true;
+}
+
+bool DcTestRunJob::SetSkipBosses(std::vector<std::size_t> const& encounters)
+{
+    if (!_raidProfile || !_raidProfile->deferOnWipe || _deferProgress.size() != _raidProfile->encounterCount)
+        return false;
+    std::string keys;
+    for (std::size_t const i : encounters)
+    {
+        if (i >= _deferProgress.size())
+            continue;
+        _deferProgress[i].skipped = true;
+        keys += (keys.empty() ? "" : ",") + std::string(_raidProfile->encounters[i].key);
+    }
+    LOG_INFO("playerbots.dungeonclear",
+             "TESTRUN {} skip={}: skipped for the whole run (neither killed nor failed); success = every other boss "
+             "killed",
+             _record.runId, keys);
     return true;
 }
 
@@ -406,19 +433,25 @@ std::string DcTestRunJob::TickRaidProfile(Player* tank, AiObjectContext* ctx, ui
     // deferOnWipe toward that encounter's attempts.
     bool const defer = p.deferOnWipe && _deferProgress.size() == p.encounterCount;
     bool anyFightLive = false;
+    _profileLiveKey.clear();
     for (std::size_t i = 0; i < p.encounterCount; ++i)
     {
         DcZulGurub::Encounter const& e = p.encounters[i];
         if (e.slot >= _profileSlotStates.size())
             continue;
         uint32 const state = static_cast<uint32>(inst->GetBossState(e.slot));
-        if (state == DcZulGurub::STATE_IN_PROGRESS)
+        if (state == DcZulGurub::STATE_IN_PROGRESS && !anyFightLive)
+        {
             anyFightLive = true;
+            _profileLiveKey = std::string(e.key);
+        }
         if (_profileSlotsSeeded && DcRaidTestProfile::AttemptEnded(_profileSlotStates[e.slot], state))
         {
             ++_profileWipes;
             if (defer)
                 ++_deferProgress[i].wipes;
+            _lastWipeKey = std::string(e.key);
+            _lastWipeAtMs = _monitorMs;
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} wipe {} on {} (slot {} {} -> {}), cap {}{}", _record.runId,
                      _profileWipes, std::string(e.key), e.slot, _profileSlotStates[e.slot], state, p.wipeCap,
                      defer ? ", attempt " + std::to_string(_deferProgress[i].wipes) + " of " +
@@ -430,11 +463,12 @@ std::string DcTestRunJob::TickRaidProfile(Player* tank, AiObjectContext* ctx, ui
         _profileSlotStates[e.slot] = state;
     }
     _profileSlotsSeeded = true;
+    _profileAnyFightLive = anyFightLive;
     if (DcRaidTestProfile::WipeCapHit(_profileWipes, p.wipeCap))
         return "wipe cap: " + std::to_string(_profileWipes) + " wipes (at most " + std::to_string(p.wipeCap - 1) +
                " allowed)" + DcTestRun::BlameSuffix(DeathBlame());
     if (defer)
-        if (std::string const over = ApplyDeferral(ctx); !over.empty())
+        if (std::string const over = ApplyDeferral(tank, ctx); !over.empty())
             return over;
 
     _profileTickMs += dt;
@@ -519,11 +553,13 @@ std::string DcTestRunJob::TickRaidProfile(Player* tank, AiObjectContext* ctx, ui
     return "";
 }
 
-std::string DcTestRunJob::ApplyDeferral(AiObjectContext* ctx)
+std::string DcTestRunJob::ApplyDeferral(Player* tank, AiObjectContext* ctx)
 {
     using DcRaidTestProfile::Disposition;
     DcRaidTestProfile::Profile const& p = *_raidProfile;
     std::unordered_set<uint32>& skipped = ctx->GetValue<std::unordered_set<uint32>&>(DcKey::Skipped)->Get();
+    std::string moveOff;            // the boss the raid walks away from this tick ("" = none)
+    char const* moveWhy = "";
     for (std::size_t i = 0; i < p.encounterCount; ++i)
     {
         DcZulGurub::Encounter const& e = p.encounters[i];
@@ -564,13 +600,95 @@ std::string DcTestRunJob::ApplyDeferral(AiObjectContext* ctx)
             LOG_INFO("playerbots.dungeonclear",
                      "TESTRUN {} retry {} at once: every other boss is already killed or tried (attempt {})",
                      _record.runId, key, attempt);
+        else if (now == Disposition::Skipped && was != Disposition::Skipped)
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} skip {} (start option skip=): out of the run",
+                     _record.runId, key);
+        // ZG run 2: Venoxis, deferred with 11 bots still standing in his arena,
+        // was pulled again 5 s later and spent his retry. A boss the run walks
+        // away from has the raid moved off him before it can re-engage.
+        if (moveOff.empty() && DcRaidTestProfile::MovesRaidAway(was, now))
+        {
+            moveOff = key;
+            moveWhy = now == Disposition::Deferred ? "its defer" : "its give-up";
+        }
         _deferShown[i] = now;
         _deferShownWipes[i] = wipes;
     }
     if (!DcRaidTestProfile::DeferEndNow(p, _deferProgress))
+    {
+        // R-BR m1: never out of a live fight with another boss (the deferred one aggroed a passer-by on the way to
+        // the next): the move waits until no encounter slot reads IN_PROGRESS.
+        using DcRaidTestProfile::MoveOffAction;
+        switch (DcRaidTestProfile::MoveOffStep(_pendingMove, moveOff, moveWhy, _profileAnyFightLive))
+        {
+            case MoveOffAction::WaitFirst:
+                LOG_INFO("playerbots.dungeonclear",
+                         "TESTRUN {} move raid off {} after {} held: {} is IN_PROGRESS (moves once no fight is live)",
+                         _record.runId, _pendingMove.key, _pendingMove.why, _profileLiveKey);
+                break;
+            case MoveOffAction::Move:
+            {
+                DcRaidTestProfile::PendingMove const m = _pendingMove;
+                _pendingMove = DcRaidTestProfile::PendingMove{};
+                MoveRaidOff(tank, m.key, m.why.c_str());
+                break;
+            }
+            default:
+                break;
+        }
         return "";
+    }
     return "nothing left to try, " + DcRaidTestProfile::NotKilledReason(p, _deferProgress) +
            DcTestRun::BlameSuffix(DeathBlame());
+}
+
+bool DcTestRunJob::MoveRaidOff(Player* tank, std::string const& bossKey, char const* why)
+{
+    if (!tank || !_raidProfile)
+        return false;
+    uint32 dead = tank->IsAlive() ? 0 : 1;
+    uint32 members = 1;
+    if (Group* group = tank->GetGroup())
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->GetSource();
+            if (!member || member == tank || member->GetMapId() != tank->GetMapId())
+                continue;
+            ++members;
+            if (!member->IsAlive())
+                ++dead;
+        }
+    bool const fullWipe = dead == members;
+    if (fullWipe && !DcRaidTestProfile::FullWipeRecoverable(*_raidProfile, _deferProgress, _fullWipeRecoveries))
+    {
+        LOG_INFO("playerbots.dungeonclear",
+                 "TESTRUN {} full wipe on {} not recovered: {} of {} recoveries used or nothing left to try",
+                 _record.runId, bossKey, _fullWipeRecoveries, DcRaidTestProfile::FullWipeRecoveryCap(*_raidProfile));
+        return false;
+    }
+    std::string spot;
+    if (!DcRezRecovery::RegroupAtEntrance(tank, &spot))
+    {
+        LOG_WARN("playerbots.dungeonclear",
+                 "TESTRUN {} move raid off {} after {} failed: no entrance row for map {} (or the run is off)",
+                 _record.runId, bossKey, why, tank->GetMapId());
+        return false;
+    }
+    LOG_INFO("playerbots.dungeonclear",
+             "TESTRUN {} move raid off {} after {}: combat stopped, targets cleared, {} of {} dead revived at full "
+             "health and mana, raid teleported to the {}",
+             _record.runId, bossKey, why, dead, members, spot);
+    if (fullWipe)
+    {
+        ++_fullWipeRecoveries;
+        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} recover full wipe n={} on {} at {} (at most {} per run)",
+                 _record.runId, _fullWipeRecoveries, bossKey, spot,
+                 DcRaidTestProfile::FullWipeRecoveryCap(*_raidProfile));
+    }
+    _wipedForMs = 0;
+    _fullWipeWaitLogged = false;
+    _pendingMove = DcRaidTestProfile::PendingMove{};   // this move covers a held one too
+    return true;
 }
 
 std::unique_ptr<DcTestRunJob> DcTestRunJob::Create(Player* gm, DcTestDungeonRegistry::Row const& row,
@@ -2643,9 +2761,43 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
         }
 
         if (anyAlive)
+        {
             _wipedForMs = 0;
+            _fullWipeWaitLogged = false;
+        }
         else
             _wipedForMs += dt;
+
+        // A deferring profile run (Zul'Gurub) does not end on a full raid
+        // wipe while a boss still has an attempt left (ZG run 2 ended on a
+        // full wipe on Thekal, his first attempt). Once the boss fight has
+        // reset (its slot no longer IN_PROGRESS, which counts the wipe and
+        // may defer him: ApplyDeferral moves the raid then), the raid is
+        // revived at the entrance and the run goes on. Bounded per run.
+        if (!anyAlive && _raidProfile && _raidProfile->deferOnWipe)
+        {
+            using DcRaidTestProfile::FullWipeAction;
+            constexpr uint32 kResetWaitMs = 30 * 1000;
+            bool const recoverable =
+                DcRaidTestProfile::FullWipeRecoverable(*_raidProfile, _deferProgress, _fullWipeRecoveries);
+            FullWipeAction const act =
+                DcRaidTestProfile::FullWipeDecide(recoverable, _profileAnyFightLive, _wipedForMs, kResetWaitMs);
+            if (act == FullWipeAction::Wait && !_fullWipeWaitLogged)
+            {
+                _fullWipeWaitLogged = true;
+                LOG_INFO("playerbots.dungeonclear",
+                         "TESTRUN {} full wipe: waiting up to {} s for the boss fight to reset before the recovery",
+                         _record.runId, kResetWaitMs / 1000);
+            }
+            bool held = act == FullWipeAction::Wait;
+            if (act == FullWipeAction::Recover)
+            {
+                bool const recent = !_lastWipeKey.empty() && _monitorMs - _lastWipeAtMs <= 60 * 1000;
+                held = MoveRaidOff(tank, recent ? _lastWipeKey : std::string("trash"), "a full raid wipe");
+            }
+            if (held)
+                anyAlive = true;    // the wipe verdict is held (waiting) or moot (revived)
+        }
         obs.partyWiped = !anyAlive;
         obs.wipedForMs = _wipedForMs;
 

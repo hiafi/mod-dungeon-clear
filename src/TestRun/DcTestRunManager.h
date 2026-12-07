@@ -147,6 +147,11 @@ public:
     // test profile.
     bool SetTestHealth(std::string const& runId, uint32 pct);
 
+    // `.dc test start ... skip=<keys>`: the profile encounters (DcRaidTestProfile::ParseSkipList indexes) the run
+    // just started skips for its whole length. False when no live run has that id or its map has no deferring
+    // raid test profile.
+    bool SetSkipBosses(std::string const& runId, std::vector<std::size_t> const& encounters);
+
     std::string StatusText() const;
     bool IsActive() const { return !_runs.empty(); }
 

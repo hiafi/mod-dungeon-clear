@@ -488,3 +488,164 @@ TEST(DcRaidTestProfileTest, ProfileWithoutAFinalBossEndsWhenEverythingIsResolved
     EXPECT_TRUE(P::DeferEndNow(p, prog));
     EXPECT_EQ(P::NotKilledReason(p, prog), "not killed: jeklik (2 wipes)");
 }
+
+// ---- skip= (`.dc test start zg skip=jeklik,marli,mandokir,edge`) ---------------------------------------------------
+TEST(DcRaidTestProfileTest, SkipListParsesKnownKeysInProfileOrder)
+{
+    Run r;
+    std::vector<std::size_t> idx;
+    std::string err;
+    ASSERT_TRUE(P::ParseSkipList(r.p, "edge,Jeklik,marli,mandokir,jeklik", &idx, &err)) << err;
+    EXPECT_EQ(err, "");
+    std::vector<std::size_t> const want{ r.Idx("jeklik"), r.Idx("marli"), r.Idx("mandokir"), r.Idx("edge") };
+    EXPECT_EQ(idx, want);
+    ASSERT_TRUE(P::ParseSkipList(r.p, "hakkar", &idx, &err));    // the final boss may be skipped too
+    EXPECT_EQ(idx, std::vector<std::size_t>{ r.Idx("hakkar") });
+}
+
+TEST(DcRaidTestProfileTest, SkipListRefusesUnknownNamesListingTheValidKeys)
+{
+    Run r;
+    std::vector<std::size_t> idx{ 7 };
+    std::string err;
+    EXPECT_FALSE(P::ParseSkipList(r.p, "jeklik,venoxys", &idx, &err));
+    EXPECT_EQ(err, "unknown boss 'venoxys' in skip= (valid: jeklik venoxis marli arlokk thekal hakkar mandokir jindo "
+                   "gahzranka edge)");
+    err.clear();
+    EXPECT_FALSE(P::ParseSkipList(r.p, "", &idx, &err));
+    EXPECT_NE(err.find("an empty boss name"), std::string::npos) << err;
+    err.clear();
+    EXPECT_FALSE(P::ParseSkipList(r.p, "jeklik,", &idx, &err));
+    EXPECT_NE(err.find("an empty boss name"), std::string::npos) << err;
+    EXPECT_EQ(P::ValidKeys(r.p), "jeklik venoxis marli arlokk thekal hakkar mandokir jindo gahzranka edge");
+    // R-BR n1: every boss skipped leaves nothing to fight (the run would "succeed" at once): refused.
+    err.clear();
+    EXPECT_FALSE(P::ParseSkipList(r.p, "jeklik,venoxis,marli,arlokk,thekal,hakkar,mandokir,jindo,gahzranka,edge",
+                                  &idx, &err));
+    EXPECT_NE(err.find("skip= lists every boss"), std::string::npos) << err;
+    err.clear();
+    EXPECT_TRUE(P::ParseSkipList(r.p, "jeklik,venoxis,marli,arlokk,thekal,mandokir,jindo,gahzranka,edge", &idx, &err))
+        << err;
+    EXPECT_EQ(idx.size(), 9u);                  // one left (Hakkar): fine
+}
+
+TEST(DcRaidTestProfileTest, SkippedBossesAreOutOfTheRunAndNotFailures)
+{
+    Run r;
+    for (char const* k : { "jeklik", "marli", "mandokir", "edge" })
+        r.prog[r.Idx(k)].skipped = true;
+    EXPECT_EQ(r.Of("jeklik"), D::Skipped);
+    EXPECT_TRUE(P::SkipNow(D::Skipped));
+    EXPECT_EQ(r.Of("venoxis"), D::Open);
+    EXPECT_EQ(r.Of("hakkar"), D::Held);
+    // A wipe on a non-skipped boss still defers it: skipped bosses never count as "not yet tried".
+    r.Wipe("venoxis");
+    EXPECT_EQ(r.Of("venoxis"), D::Deferred);
+    for (char const* k : { "arlokk", "thekal", "jindo", "gahzranka" })
+        r.Kill(k);
+    EXPECT_EQ(r.Of("venoxis"), D::Open);        // every other non-skipped boss is resolved: his retry
+    EXPECT_EQ(r.Of("hakkar"), D::Held);
+    r.Kill("venoxis");
+    EXPECT_EQ(r.Of("hakkar"), D::Open);         // released once every other non-skipped boss is killed
+    r.Kill("hakkar");
+    EXPECT_TRUE(P::DeferRunOver(r.p, r.prog));
+    EXPECT_FALSE(P::DeferEndNow(r.p, r.prog));
+    EXPECT_TRUE(P::AllKilled(r.prog));           // every non-skipped boss killed: a success
+    EXPECT_EQ(P::NotKilledReason(r.p, r.prog), "");
+    std::string const sum = P::Summary(r.p, r.prog);
+    EXPECT_NE(sum.find("jeklik skipped"), std::string::npos) << sum;
+    EXPECT_NE(sum.find("edge skipped"), std::string::npos) << sum;
+    EXPECT_NE(sum.find("venoxis killed (2 attempts)"), std::string::npos) << sum;
+    EXPECT_EQ(P::DispositionName(D::Skipped), std::string("skipped"));
+}
+
+TEST(DcRaidTestProfileTest, SkippingHakkarEndsOnTheOtherBosses)
+{
+    Run r;
+    r.prog[r.Idx("hakkar")].skipped = true;
+    EXPECT_EQ(r.Of("hakkar"), D::Skipped);
+    r.KillAllBut({ "thekal" });
+    EXPECT_FALSE(P::DeferRunOver(r.p, r.prog));
+    r.Kill("thekal");
+    EXPECT_TRUE(P::DeferRunOver(r.p, r.prog));
+    EXPECT_FALSE(P::DeferEndNow(r.p, r.prog));   // all killed: DC's all-cleared ends it, a success
+    EXPECT_TRUE(P::AllKilled(r.prog));
+    r.prog[r.Idx("thekal")].killed = false;    // replay it the other way: Thekal out of attempts
+    r.Wipe("thekal");
+    r.Wipe("thekal");                            // given up
+    EXPECT_TRUE(P::DeferEndNow(r.p, r.prog));    // nothing left to try, Thekal not down: failed at once
+    EXPECT_EQ(P::NotKilledReason(r.p, r.prog), "not killed: thekal (2 wipes)");
+}
+
+// ---- Moving the raid off a deferred boss, full wipe recovery ------------------------------------------------------
+TEST(DcRaidTestProfileTest, DeferAndGiveUpMoveTheRaidAway)
+{
+    EXPECT_TRUE(P::MovesRaidAway(D::Open, D::Deferred));
+    EXPECT_TRUE(P::MovesRaidAway(D::Open, D::GivenUp));
+    EXPECT_FALSE(P::MovesRaidAway(D::Deferred, D::Deferred));
+    EXPECT_FALSE(P::MovesRaidAway(D::GivenUp, D::GivenUp));
+    EXPECT_FALSE(P::MovesRaidAway(D::Open, D::Held));      // Hakkar held at the start: nothing to walk away from
+    EXPECT_FALSE(P::MovesRaidAway(D::Open, D::Skipped));   // skip= at the start
+    EXPECT_FALSE(P::MovesRaidAway(D::Deferred, D::Open));  // a retry release
+    EXPECT_FALSE(P::MovesRaidAway(D::Open, D::Killed));
+}
+
+// R-BR m1: a defer that lands while the raid fights another boss (the deferred one aggroed a passer-by) never
+// teleports the raid out of that fight: the move is held, logged once, and runs on the first tick with no fight live.
+TEST(DcRaidTestProfileTest, MoveOffWaitsUntilNoFightIsLive)
+{
+    using A = P::MoveOffAction;
+    P::PendingMove m;
+    EXPECT_EQ(P::MoveOffStep(m, "", "", false), A::None);
+    EXPECT_EQ(P::MoveOffStep(m, "", "", true), A::None);
+    // No other fight live (run 2's Venoxis and Thekal): the move goes in the same tick, as before.
+    EXPECT_EQ(P::MoveOffStep(m, "venoxis", "its defer", false), A::Move);
+    EXPECT_EQ(m.key, "venoxis");
+    m = P::PendingMove{};
+    // Mandokir is live when Jeklik's defer lands: held, the wait logged once.
+    EXPECT_EQ(P::MoveOffStep(m, "jeklik", "its defer", true), A::WaitFirst);
+    EXPECT_EQ(P::MoveOffStep(m, "", "", true), A::Wait);
+    EXPECT_EQ(P::MoveOffStep(m, "", "", true), A::Wait);
+    // Another move offered while one is held: the first is kept (one move covers both).
+    EXPECT_EQ(P::MoveOffStep(m, "mandokir", "its give-up", true), A::Wait);
+    EXPECT_EQ(m.key, "jeklik");
+    EXPECT_EQ(m.why, "its defer");
+    // The fight ends: the held move goes.
+    EXPECT_EQ(P::MoveOffStep(m, "", "", false), A::Move);
+    EXPECT_EQ(m.key, "jeklik");
+    // The caller clears it; a new move logs its own wait.
+    m = P::PendingMove{};
+    EXPECT_EQ(P::MoveOffStep(m, "", "", false), A::None);
+    EXPECT_EQ(P::MoveOffStep(m, "thekal", "its defer", true), A::WaitFirst);
+}
+
+TEST(DcRaidTestProfileTest, FullWipeRecoveredWhileSomethingIsLeftUnderTheCap)
+{
+    Run r;
+    EXPECT_EQ(P::FullWipeRecoveryCap(r.p), 20u);   // 2 attempts x 10 encounters
+    EXPECT_TRUE(P::FullWipeRecoverable(r.p, r.prog, 0));
+    EXPECT_TRUE(P::FullWipeRecoverable(r.p, r.prog, 19));
+    EXPECT_FALSE(P::FullWipeRecoverable(r.p, r.prog, 20));
+    // Thekal's full wipe in run 2: one attempt used, everything else open: recover.
+    r.Wipe("thekal");
+    EXPECT_TRUE(P::FullWipeRecoverable(r.p, r.prog, 0));
+    // Nothing left to try: the run ends on the deferral's own verdict instead.
+    r.KillAllBut({});
+    r.Wipe("hakkar");
+    r.Wipe("hakkar");
+    EXPECT_FALSE(P::FullWipeRecoverable(r.p, r.prog, 0));
+    // A profile that does not defer never recovers.
+    P::Profile p = Zg();
+    p.deferOnWipe = false;
+    EXPECT_FALSE(P::FullWipeRecoverable(p, std::vector<P::BossProgress>(p.encounterCount), 0));
+}
+
+TEST(DcRaidTestProfileTest, FullWipeWaitsForTheBossToResetFirst)
+{
+    using A = P::FullWipeAction;
+    EXPECT_EQ(P::FullWipeDecide(false, false, 0, 30000), A::None);
+    EXPECT_EQ(P::FullWipeDecide(false, true, 0, 30000), A::None);
+    EXPECT_EQ(P::FullWipeDecide(true, true, 1000, 30000), A::Wait);
+    EXPECT_EQ(P::FullWipeDecide(true, false, 0, 30000), A::Recover);
+    EXPECT_EQ(P::FullWipeDecide(true, true, 30000, 30000), A::Recover);   // a fight that never resets
+}
