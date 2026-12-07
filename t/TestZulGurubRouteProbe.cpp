@@ -280,3 +280,97 @@ TEST(ZulGurubRouteProbe, TheCorePathFromTheBankStallsReachesTheBank)
     }
     dtFreeNavMeshQuery(q);
 }
+
+namespace
+{
+    // The bank-trash packs that were up when tr-20261207-095951-1 stalled at the bank (both pulled right after it):
+    // the Champions north of it and the Skullsplitter Speaker's pack west of it, inside GAHZ_BANK_CLEAR.
+    constexpr Pt CHAMPION = { -11772.2f, -1625.2f, 21.2f, "Champion 51431" };
+    constexpr Pt SPEAKER  = { -11790.3f, -1671.5f, 21.2f, "Speaker 49657" };
+    // Where the tank stood (stuck context line), and just inside the arrival ring on its route.
+    constexpr Pt BANK_STALL_4 = { -11738.2f, -1679.0f, 17.0f, "bank stall 4" };
+
+    // PathGenerator's straight path under the headless-bot filter, as in TheCorePathFromTheBankStallsReachesTheBank.
+    std::vector<G3D::Vector3> CorePath(dtNavMesh const* mesh, G3D::Vector3 const& from, Pt const& to)
+    {
+        std::vector<G3D::Vector3> out;
+        dtNavMeshQuery* q = dtAllocNavMeshQuery();
+        if (q && dtStatusSucceed(q->init(mesh, 2048)))
+        {
+            dtQueryFilter f;
+            f.setIncludeFlags(NAV_GROUND | NAV_WATER);
+            f.setExcludeFlags(NAV_MAGMA | NAV_SLIME | NAV_GROUND_STEEP);
+            f.setAreaCost(NAV_WATER, 5.0f);
+            float const ext[3] = { 3.0f, 5.0f, 3.0f };
+            float const s[3] = { from.y, from.z, from.x };
+            float const e[3] = { to.y, to.z, to.x };
+            dtPolyRef sref = 0, eref = 0;
+            float sn[3], en[3];
+            std::vector<dtPolyRef> corr(512);
+            int n = 0;
+            if (dtStatusSucceed(q->findNearestPoly(s, ext, &f, &sref, sn)) && sref &&
+                dtStatusSucceed(q->findNearestPoly(e, ext, &f, &eref, en)) && eref &&
+                dtStatusSucceed(q->findPath(sref, eref, sn, en, &f, corr.data(), &n, 512)) && n > 0)
+            {
+                std::vector<float> pts(74 * 3);
+                int np = 0;
+                q->findStraightPath(sn, en, corr.data(), n, pts.data(), nullptr, nullptr, &np, 74);
+                for (int i = 0; i < np; ++i)
+                    out.emplace_back(pts[i * 3 + 2], pts[i * 3], pts[i * 3 + 1]);
+            }
+        }
+        dtFreeNavMeshQuery(q);
+        return out;
+    }
+
+    // The point `along` yards down a polyline (the last point when it is shorter).
+    G3D::Vector3 Along(std::vector<G3D::Vector3> const& pts, float along)
+    {
+        for (std::size_t i = 1; i < pts.size(); ++i)
+        {
+            float const leg = (pts[i] - pts[i - 1]).length();
+            if (along <= leg)
+                return pts[i - 1] + (pts[i] - pts[i - 1]) * (along / leg);
+            along -= leg;
+        }
+        return pts.back();
+    }
+}
+
+// The fourth bank stall (STAGE-BR-GZ4): not the mesh. From where the tank stood, and from the first point of its
+// route inside the arrival ring, the walk to either live bank pack leaves the ring within a yard, while the route
+// walks back into it. So the clear's engage (on an "arrived" tick) and the advance (on the next, "not arrived" tick)
+// undo each other: 0.02-0.12 yd a tick in the live log. The leading MoveTo in the event (it latches the arrival for
+// the whole persistent event) is the fix; this pins the geometry that made it necessary.
+TEST(ZulGurubRouteProbe, TheBankPacksPullTheTankOutOfTheArrivalRing)
+{
+    std::shared_ptr<dtNavMesh> mesh = LoadOrSkip();
+    if (!mesh)
+        GTEST_SKIP() << "DC_PROBE_MMAPS unset or map 309 mmaps missing";
+
+    std::optional<G3D::Vector3> const anchor = SnapToMesh(mesh.get(), Z::GAHZ_BANK.x, Z::GAHZ_BANK.y, Z::GAHZ_BANK.z);
+    ASSERT_TRUE(anchor.has_value());
+
+    DcNavHarness::RouteResult const r = ToBank(mesh.get(), BANK_STALL_4);
+    ASSERT_TRUE(r.reachable);
+    EXPECT_LT(BankGap(r), 1.0f);
+    std::optional<G3D::Vector3> const ring = FirstArrival(r, *anchor, Z::SUMMON_ARRIVE_RADIUS, 0.0f);
+    ASSERT_TRUE(ring.has_value());
+
+    G3D::Vector3 const stall(BANK_STALL_4.x, BANK_STALL_4.y, BANK_STALL_4.z);
+    for (G3D::Vector3 const& from : { stall, *ring })
+    {
+        float const d0 = Dist3(from, anchor->x, anchor->y, anchor->z);
+        for (Pt const& pack : { CHAMPION, SPEAKER })
+        {
+            std::vector<G3D::Vector3> const path = CorePath(mesh.get(), from, pack);
+            ASSERT_GE(path.size(), 2u) << pack.name;
+            EXPECT_LT(Dist3(path.back(), pack.x, pack.y, pack.z), 3.0f) << pack.name << " reachable";
+            float const d1 = Dist3(Along(path, 1.0f), anchor->x, anchor->y, anchor->z);
+            std::printf("  from (%.1f, %.1f, %.1f) %.2f yd off the anchor: 1 yd toward %-14s -> %.2f yd (%zu pts)\n",
+                        from.x, from.y, from.z, d0, pack.name, d1, path.size());
+            EXPECT_GT(d1, d0) << pack.name;
+            EXPECT_GT(d1, Z::SUMMON_ARRIVE_RADIUS) << pack.name << " leaves the arrival ring";
+        }
+    }
+}

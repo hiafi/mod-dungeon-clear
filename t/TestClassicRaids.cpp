@@ -280,26 +280,36 @@ TEST(DcClassicRaidsTest, ZulGurubSummonedEncountersAreOptionalObjectives)
         DungeonEvent const* ev = DungeonEventRegistry::Find(309, w.eventId);
         ASSERT_NE(ev, nullptr) << w.eventId;
         EXPECT_EQ(ev->activation, EventActivation::Anchored);
-        ASSERT_EQ(ev->steps.size(), 5u);
-        EXPECT_EQ(ev->steps[0].kind, EventStepKind::ClearRadius);    // the staging ground's trash (D7, D8)
+        ASSERT_EQ(ev->steps.size(), 6u);
+        // A leading MoveTo, done on the tick the tank arrives: a persistent event that starts with a MoveTo stays
+        // "arrived" while its clear walks the tank out to a pack past the ring (tr-20261207-095951-1, STAGE-BR-GZ4).
+        EXPECT_TRUE(ev->persistent);
+        EXPECT_EQ(ev->steps[0].kind, EventStepKind::MoveTo);
+        EXPECT_EQ(ev->steps[0].bossStateId, -1);
+        EXPECT_EQ(ev->steps[0].creatureEntry, 0u);
         EXPECT_FLOAT_EQ(ev->steps[0].x, w.spot.x);
         EXPECT_FLOAT_EQ(ev->steps[0].y, w.spot.y);
-        EXPECT_FLOAT_EQ(ev->steps[0].z, w.spot.z);   // judged from the anchor's own spot
-        EXPECT_FALSE(ev->steps[0].entryFilter.empty()) << "trash entries only: the bodies are no roster bosses";
+        EXPECT_FLOAT_EQ(ev->steps[0].z, w.spot.z);
+        EXPECT_GE(ev->steps[0].radius, o->arriveRadius + 0.5f);
+        EXPECT_EQ(ev->steps[1].kind, EventStepKind::ClearRadius);    // the staging ground's trash (D7, D8)
+        EXPECT_FLOAT_EQ(ev->steps[1].x, w.spot.x);
+        EXPECT_FLOAT_EQ(ev->steps[1].y, w.spot.y);
+        EXPECT_FLOAT_EQ(ev->steps[1].z, w.spot.z);   // judged from the anchor's own spot
+        EXPECT_FALSE(ev->steps[1].entryFilter.empty()) << "trash entries only: the bodies are no roster bosses";
         for (std::uint32_t body : { DcZulGurub::NPC_GAHZRANKA, DcZulGurub::NPC_GRILEK, DcZulGurub::NPC_HAZZARAH,
                                     DcZulGurub::NPC_RENATAKI, DcZulGurub::NPC_WUSHOOLAY })
-            EXPECT_EQ(std::count(ev->steps[0].entryFilter.begin(), ev->steps[0].entryFilter.end(), body), 0);
+            EXPECT_EQ(std::count(ev->steps[1].entryFilter.begin(), ev->steps[1].entryFilter.end(), body), 0);
         DcZulGurub::PointClear const* pre = DcZulGurub::SummonPreClear(
             w.obj == DcZulGurub::OBJ_EDGE ? DcZulGurub::SUMMON_EDGE : DcZulGurub::SUMMON_GAHZRANKA);
         ASSERT_NE(pre, nullptr);
-        EXPECT_FLOAT_EQ(ev->steps[0].radius, pre->radius);   // the summon waits on the same clear
-        EXPECT_EQ(ev->steps[1].kind, EventStepKind::MoveTo);         // hold until the summon stands
-        EXPECT_FLOAT_EQ(ev->steps[1].x, w.spot.x);
-        EXPECT_EQ(ev->steps[2].kind, EventStepKind::Wait);           // he lands / the heroic three stand
-        EXPECT_GE(ev->steps[2].durationMs, 3000u);
-        EXPECT_EQ(ev->steps[3].kind, EventStepKind::KillCreature);   // engage it
-        EXPECT_EQ(ev->steps[4].kind, EventStepKind::MoveTo);         // hold until the slot is DONE
-        EXPECT_EQ(ev->steps[4].bossStateId, static_cast<int32>(w.slot));
+        EXPECT_FLOAT_EQ(ev->steps[1].radius, pre->radius);   // the summon waits on the same clear
+        EXPECT_EQ(ev->steps[2].kind, EventStepKind::MoveTo);         // hold until the summon stands
+        EXPECT_FLOAT_EQ(ev->steps[2].x, w.spot.x);
+        EXPECT_EQ(ev->steps[3].kind, EventStepKind::Wait);           // he lands / the heroic three stand
+        EXPECT_GE(ev->steps[3].durationMs, 3000u);
+        EXPECT_EQ(ev->steps[4].kind, EventStepKind::KillCreature);   // engage it
+        EXPECT_EQ(ev->steps[5].kind, EventStepKind::MoveTo);         // hold until the slot is DONE
+        EXPECT_EQ(ev->steps[5].bossStateId, static_cast<int32>(w.slot));
     }
 }
 
