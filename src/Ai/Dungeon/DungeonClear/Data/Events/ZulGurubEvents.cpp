@@ -357,14 +357,14 @@ void RegisterZulGurubRoster(std::vector<BossRosterPatch>& t)
     // death. Ordered by their DBC bits (Edge 4, Gahz'ranka 6).
     DungeonBossInfo gahz = MakeObjective(OBJ(Z::OBJ_GAHZRANKA), /*encounterIndex*/ Z::SLOT_GAHZRANKA, Z::MAP_ID,
                                          "Gahz'ranka", Z::GAHZ_BANK.x, Z::GAHZ_BANK.y, Z::GAHZ_BANK.z,
-                                         kSummonHoldRadius, /*gateEntry*/ 0, /*hook*/ 0, Z::EVENT_GAHZRANKA,
+                                         Z::SUMMON_ARRIVE_RADIUS, /*gateEntry*/ 0, /*hook*/ 0, Z::EVENT_GAHZRANKA,
                                          /*orderOverride*/ 6);
     gahz.doneBossStateIndex = static_cast<int32>(Z::SLOT_GAHZRANKA);
     gahz.optionalByDesign = true;
 
     DungeonBossInfo edge = MakeObjective(OBJ(Z::OBJ_EDGE), /*encounterIndex*/ Z::SLOT_EDGE, Z::MAP_ID,
                                          "The Edge of Madness", Z::EDGE_BRAZIER.x, Z::EDGE_BRAZIER.y,
-                                         Z::EDGE_BRAZIER.z, kSummonHoldRadius, /*gateEntry*/ 0, /*hook*/ 0,
+                                         Z::EDGE_BRAZIER.z, Z::SUMMON_ARRIVE_RADIUS, /*gateEntry*/ 0, /*hook*/ 0,
                                          Z::EVENT_EDGE, /*orderOverride*/ 4);
     edge.doneBossStateIndex = static_cast<int32>(Z::SLOT_EDGE);
     edge.optionalByDesign = true;

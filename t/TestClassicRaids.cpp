@@ -273,6 +273,9 @@ TEST(DcClassicRaidsTest, ZulGurubSummonedEncountersAreOptionalObjectives)
         EXPECT_EQ(o->eventId, w.eventId);
         EXPECT_EQ(o->orderOverride, w.order);
         EXPECT_FLOAT_EQ(o->x, w.spot.x);
+        // Arrival holds the tank still, so it must already be inside the staging clear's judge radius
+        // (tr-20261207-081100-1: arrived at 12, judged at 12.6 from a center 3.5 yd over the floor, STAGE-BR-GZ3).
+        EXPECT_LE(o->arriveRadius + 1.0f, DcZulGurub::PRE_CLEAR_JUDGE_RADIUS) << w.obj;
 
         DungeonEvent const* ev = DungeonEventRegistry::Find(309, w.eventId);
         ASSERT_NE(ev, nullptr) << w.eventId;
@@ -281,6 +284,7 @@ TEST(DcClassicRaidsTest, ZulGurubSummonedEncountersAreOptionalObjectives)
         EXPECT_EQ(ev->steps[0].kind, EventStepKind::ClearRadius);    // the staging ground's trash (D7, D8)
         EXPECT_FLOAT_EQ(ev->steps[0].x, w.spot.x);
         EXPECT_FLOAT_EQ(ev->steps[0].y, w.spot.y);
+        EXPECT_FLOAT_EQ(ev->steps[0].z, w.spot.z);   // judged from the anchor's own spot
         EXPECT_FALSE(ev->steps[0].entryFilter.empty()) << "trash entries only: the bodies are no roster bosses";
         for (std::uint32_t body : { DcZulGurub::NPC_GAHZRANKA, DcZulGurub::NPC_GRILEK, DcZulGurub::NPC_HAZZARAH,
                                     DcZulGurub::NPC_RENATAKI, DcZulGurub::NPC_WUSHOOLAY })
