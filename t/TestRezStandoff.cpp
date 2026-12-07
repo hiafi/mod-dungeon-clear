@@ -112,3 +112,57 @@ TEST(DcRezStandoffTest, PathIgnoresAReachItStartsInAndAnotherFloor)
     Hostile const level{ { 116.0f, -87.0f, kWingDoor.z }, 10.0f };
     EXPECT_FALSE(DcRezStandoff::PathClear({ { 125.0f, -75.0f, -33.9f }, kWingDoor }, { level }));
 }
+
+// ---- Stranded-recovery landing (LandingCandidates) ---------------------------------
+
+namespace
+{
+    // Stockade CLEAR2, tr-20261207-130817-1, pull 2: the tank's corpse lay at
+    // (107.0, -97.6), 8.3yd from Hamhock's spawn; the rescue put the last bot beside it
+    // and he engaged at 7.6yd. Hamhock notices a level 24 player at 13yd.
+    Point const kTankCorpse{ 107.0f, -97.6f, -35.2f };
+}
+
+TEST(DcRezStandoffTest, StrandedLandingBesideACorpseInHamhocksReachMovesOut)
+{
+    std::vector<Hostile> const hostiles{ kHamhock };
+    // The old landing (1.5yd off the corpse) is inside his reach.
+    EXPECT_TRUE(DcRezStandoff::NeedsStandoff({ kTankCorpse.x + 1.5f, kTankCorpse.y, kTankCorpse.z }, hostiles));
+
+    // RescueSpread 25 at a 5-man less kRangeSlack is 23; the glue caps it at
+    // DC_STRANDED_LANDING_MAX_RING (20).
+    float const ring = 20.0f;
+    std::vector<Point> const spots = DcRezStandoff::LandingCandidates(kTankCorpse, ring, hostiles, 24);
+    ASSERT_FALSE(spots.empty());
+    float prev = 0.0f;
+    for (Point const& p : spots)
+    {
+        EXPECT_TRUE(DcRezStandoff::SpotSafe(p, hostiles));
+        EXPECT_GE(DcRezStandoff::Dist(p, kHamhock.at), kHamhock.reach + DcRezStandoff::kMargin);
+        float const d = DcRezStandoff::Dist2d(p, kTankCorpse);
+        EXPECT_LE(d, ring + 1e-3f);                 // still in the rescue's range of the corpse
+        EXPECT_GE(d, prev - 1e-3f);                 // nearest the corpse first
+        prev = d;
+    }
+    // The nearest ring that clears him is the first one tried (8yd: 20, 16, 12, 8).
+    EXPECT_NEAR(DcRezStandoff::Dist2d(spots.front(), kTankCorpse), 8.0f, 1e-3f);
+}
+
+TEST(DcRezStandoffTest, StrandedLandingWithNothingIdleNearbyKeepsTheOldSpot)
+{
+    // Generic safety: no hostile in reach of the landing, no standoff (the glue keeps the
+    // old fan beside the anchor).
+    EXPECT_FALSE(DcRezStandoff::NeedsStandoff({ kTankCorpse.x + 1.5f, kTankCorpse.y, kTankCorpse.z }, {}));
+}
+
+TEST(DcRezStandoffTest, StrandedLandingRingNeverDropsBelowTheInnermost)
+{
+    // A tiny rescue range still searches the innermost ring, not nothing.
+    std::vector<Hostile> const hostiles{ { { kTankCorpse.x + 2.0f, kTankCorpse.y, kTankCorpse.z }, 1.0f } };
+    std::vector<Point> const spots = DcRezStandoff::LandingCandidates(kTankCorpse, 2.0f, hostiles, 24);
+    ASSERT_FALSE(spots.empty());
+    EXPECT_NEAR(DcRezStandoff::Dist2d(spots.front(), kTankCorpse), DcRezStandoff::kMinRing, 1e-3f);
+    // Surrounded: a reach covering every ring leaves nothing, and the glue skips the teleport.
+    std::vector<Hostile> const wall{ { kTankCorpse, 40.0f } };
+    EXPECT_TRUE(DcRezStandoff::LandingCandidates(kTankCorpse, 20.0f, wall, 24).empty());
+}

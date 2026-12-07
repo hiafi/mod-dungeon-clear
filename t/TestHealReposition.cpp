@@ -309,6 +309,58 @@ TEST(DungeonClearFiveManBossFightTest, EveryOtherShapeLetsTheBreakerRun)
     EXPECT_FALSE(HoldsFiveManBossFight(true, true, true, false, false));
 }
 
+// ---- Whose victim puts the party in the boss's fight (Stockade CLEAR2) ---------
+
+using DcBossStandDown::VictimHoldsPartyInFight;
+
+// Another member is the fight in every mode.
+TEST(DungeonClearFiveManBossFightTest, AnotherMemberAsVictimHolds)
+{
+    EXPECT_TRUE(VictimHoldsPartyInFight(/*inParty*/ true, /*isAsker*/ false, /*askerCounts*/ false));
+    EXPECT_TRUE(VictimHoldsPartyInFight(true, false, true));
+}
+
+// Hamhock on Ushun's Raptor: the asker's pet is a party unit and not the asker's own
+// body, so the breaker stands down (it force-cleared the hunter twice mid-fight).
+TEST(DungeonClearFiveManBossFightTest, TheAskersPetAsVictimHolds)
+{
+    EXPECT_TRUE(VictimHoldsPartyInFight(/*inParty*/ true, /*isAsker*/ false, /*askerCounts*/ false));
+}
+
+// The asker's own body: the breaker's phantom shape stays (false), the whole-party
+// readers (stranded-recovery, the pull rung) count it.
+TEST(DungeonClearFiveManBossFightTest, TheAskerAsVictimCountsOnlyWhenAsked)
+{
+    EXPECT_FALSE(VictimHoldsPartyInFight(true, /*isAsker*/ true, /*askerCounts*/ false));
+    EXPECT_TRUE(VictimHoldsPartyInFight(true, true, true));
+}
+
+// Nobody of the party: never a party fight.
+TEST(DungeonClearFiveManBossFightTest, AnOutsiderAsVictimNeverHolds)
+{
+    EXPECT_FALSE(VictimHoldsPartyInFight(false, false, false));
+    EXPECT_FALSE(VictimHoldsPartyInFight(false, false, true));
+}
+
+// The pull rung's question at Hamhock (tr-20261207-130817-1): the boss is in combat with
+// the tank but his arena grip holds the healer. That is a boss fighting the party, so
+// the first combat tick fights him in place instead of dragging to the stale camp. A
+// pull-back row or a planned pull of the boss keeps its drag; an evading boss is no fight.
+TEST(DungeonClearFiveManBossFightTest, ABossOnTheHealerIsFoughtInPlaceNotDragged)
+{
+    using DungeonClearMath::BossAggroFightsInPlace;
+    bool const victimHealer = VictimHoldsPartyInFight(/*inParty*/ true, /*isAsker*/ false, /*askerCounts*/ true);
+    bool const engaged = HoldsFiveManBossFight(/*isBoss*/ true, /*alive*/ true, /*inCombat*/ true,
+                                               /*evading*/ false, victimHealer);
+    EXPECT_TRUE(BossAggroFightsInPlace(engaged, /*planned*/ false, /*hasPullbackRow*/ false));
+    EXPECT_FALSE(BossAggroFightsInPlace(engaged, /*planned*/ true, false));
+    EXPECT_FALSE(BossAggroFightsInPlace(engaged, false, /*hasPullbackRow*/ true));
+    bool const evading = HoldsFiveManBossFight(true, true, true, /*evading*/ true, victimHealer);
+    EXPECT_FALSE(BossAggroFightsInPlace(evading, false, false));
+    bool const trash = HoldsFiveManBossFight(/*isBoss*/ false, true, true, false, victimHealer);
+    EXPECT_FALSE(BossAggroFightsInPlace(trash, false, false));
+}
+
 // ---- The breaker gate's objective shape (SM Last Stand, R-2-FW MJ-1) ----------
 
 using DcBossStandDown::ObjectiveEncounterLive;

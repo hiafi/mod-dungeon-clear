@@ -13,6 +13,7 @@
 #include "ObjectGuid.h"
 
 #include "Ai/Dungeon/DungeonClear/Util/DcRezDecision.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRezStandoff.h"
 
 class Player;
 class SpellInfo;
@@ -145,6 +146,12 @@ namespace DcRezRecovery
         float z = 0.0f;
     };
     Standoff PlanStandoff(Player* rezzer, Player* body, float spellRange);
+
+    // The idle hostiles within `radius` of `center` as the rez-from-range plan sees them
+    // (each at its spot, its home while it walks back from an evade, with the reach at
+    // which it notices `ref`). Shared with stranded-recovery's landing check
+    // (DcRezStandoff::LandingCandidates).
+    std::vector<DcRezStandoff::Hostile> IdleHostilesAround(Player* center, Player* ref, float radius);
 
     // "Neko is coming to resurrect Bib." / "Waiting for you to resurrect
     // Bib." — one status-panel sentence for the current recovery, empty when

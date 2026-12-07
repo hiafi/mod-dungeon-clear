@@ -304,6 +304,14 @@ constexpr float  DC_REZ_STANDOFF_SCAN_RADIUS = 60.0f;
 constexpr uint32 DC_REZ_STANDOFF_REPLAN_MS   = 4000;
 constexpr std::size_t DC_REZ_STANDOFF_MAX_CHECKED = 10;
 
+// Stranded-recovery landing (DcRezStandoff::LandingCandidates): the farthest ring from
+// the anchor a rescued member may land on when the anchor lies in an idle hostile's
+// reach. Kept inside the rescue's own range (RescueSpread less kRangeSlack) by the glue.
+constexpr float DC_STRANDED_LANDING_MAX_RING = 20.0f;
+// How many landing candidates one rescue checks at most (a snap, a sight line and a path
+// each, once per rescue and member, so a wider net than the rez plan's per-4s replan).
+constexpr std::size_t DC_STRANDED_LANDING_MAX_CHECKED = 24;
+
 // Raid recovery budget scaling: extra out-of-combat clock granted per corpse
 // beyond the first (capped at twice the configured budget in the glue). Even
 // with parallel rezzers, a 15-corpse pile is raised in waves — each wave's

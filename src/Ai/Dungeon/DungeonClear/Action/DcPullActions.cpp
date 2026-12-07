@@ -46,6 +46,7 @@
 #include "Ai/Dungeon/DungeonClear/Overrides/ObjectiveHookRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonEventExecutor.h"
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcBossStandDown.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcDoorPolicy.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcMovement.h"
 #include "Ai/Dungeon/DungeonClear/Util/NavmeshSnap.h"
@@ -2593,6 +2594,23 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
             if (!rosterBoss && DcTargeting::IsDungeonBossEntry(context, a->GetEntry()))
                 rosterBoss = a;
         }
+        // A boss fighting the PARTY is a boss fight too, wherever his swings land.
+        // Hamhock was in combat with the tank while his arena grip held the healer:
+        // no boss among the tank's attackers, so this branch stamped "aggro confirmed
+        // -> dragging to camp" toward a camp a skipped pack had left armed, and phase
+        // Returning held the DPS passive and their pets passive for 220s of the fight
+        // (Stockade CLEAR2, tr-20261207-130817-1). Asked only when no attacker
+        // answered, on five-man maps (DcBossStandDown::BossFightingParty), so every
+        // attacker-found case keeps its old verdict. A pull-back row still drags.
+        bool partyBossPullback = false;
+        bool rosterBossViaParty = false;
+        if (!rosterBoss && !pullbackRow)
+            if (Creature* const partyBoss = DcBossStandDown::BossFightingParty(bot, /*askerCounts*/ true))
+            {
+                rosterBoss = partyBoss;
+                rosterBossViaParty = true;
+                partyBossPullback = BossPullbackRegistry::Find(bot->GetMapId(), partyBoss->GetEntry()) != nullptr;
+            }
         bool const plannedBossPull =
             pull.bossPullback || (rosterBoss && pull.pullTarget == rosterBoss->GetGUID());
         // R4-M1: a pull-back boss that takes the tank before his planned pull is
@@ -2615,7 +2633,7 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
                          pullbackRow->campX, pullbackRow->campY, pullbackRow->campZ);
         }
         if (DungeonClearMath::BossAggroFightsInPlace(rosterBoss != nullptr, plannedBossPull,
-                                                     pullbackRow != nullptr))
+                                                     pullbackRow != nullptr || partyBossPullback))
         {
             DcMovement::StopBot(bot, DcMovement::Stop::HardPin);
             DcMovement::ClearMovementWait(bot);
@@ -2632,10 +2650,14 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
             context->GetValue<Unit*>(DcKey::Stock::CurrentTarget)->Set(rosterBoss);
             bot->Attack(rosterBoss, botAI->IsMelee(bot));
             botAI->ChangeEngine(BOT_STATE_COMBAT);
-            DC_PULL_INFO("[DC:{}] advanced-pull: boss {} (entry {}) took the tank while "
+            Unit* const bossVictim = rosterBoss->GetVictim();
+            DC_PULL_INFO("[DC:{}] advanced-pull: boss {} (entry {}) {}{} while "
                          "{} at {:.1f}yd ({:.1f}yd from his spawn) -> fighting him in "
                          "place, no drag, releasing the party",
                          bot->GetName(), rosterBoss->GetName(), rosterBoss->GetEntry(),
+                         rosterBossViaParty ? "is fighting the party, victim " : "took the tank",
+                         rosterBossViaParty ? (bossVictim ? bossVictim->GetName() : std::string("-"))
+                                            : std::string(),
                          phase == DcPullPhase::Forming ? "forming"
                              : phase == DcPullPhase::Idle ? "scouting" : "tagging",
                          bot->GetExactDist(rosterBoss),

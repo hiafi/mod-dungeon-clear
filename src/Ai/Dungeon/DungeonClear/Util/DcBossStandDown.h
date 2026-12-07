@@ -10,6 +10,7 @@
 
 #include <string_view>
 
+class Creature;
 class Player;
 
 // Raid boss STAND-DOWN — the non-interference contract of a raid run.
@@ -236,6 +237,22 @@ namespace DcBossStandDown
         return isBoss && alive && inCombat && !evading && victimIsOtherMember;
     }
 
+    // Does the boss's VICTIM put the party in his fight? PURE, the victim clause of
+    // HoldsFiveManBossFight. `victimOwnerInParty`: the victim, or the player who owns
+    // it (a pet, a guardian), is in the party. `victimIsAsker`: the victim IS the
+    // asking bot's own body. `askerCounts`: the caller is fine with the asker being
+    // the victim (stranded-recovery and the pull rung ask about the whole party; the
+    // stuck-combat breaker does not, see above).
+    //
+    // A boss on the asker's PET is a real fight for the asker in every mode: the
+    // breaker force-cleared a hunter's combat and threat twice while Hamhock fought
+    // his Raptor (Stockade CLEAR2, tr-20261207-130817-1), because the old clause
+    // judged the pet by its owner and the owner was the bot asking.
+    inline bool VictimHoldsPartyInFight(bool victimOwnerInParty, bool victimIsAsker, bool askerCounts)
+    {
+        return victimOwnerInParty && (askerCounts || !victimIsAsker);
+    }
+
     // THE ANCHORED OBJECTIVE ENCOUNTER, the breaker gate's second shape. Some
     // five-man encounters have no boss at all: the Scarlet Monastery Last Stand is
     // an objective (the roster has no Boss row for it, Mograine carries no
@@ -258,7 +275,24 @@ namespace DcBossStandDown
     // the roster read is the run owner's when there is one, the core's
     // dungeon-boss flag otherwise. No hysteresis: the breaker's own timeout
     // already runs a clock, and this resets it.
-    bool FiveManBossFightLive(Player* bot);
+    //
+    // `askerCounts` widens the victim clause to the asking bot itself
+    // (VictimHoldsPartyInFight): the recovery watchdogs that act on the whole party
+    // (stranded-recovery) stand down for ANY boss fight, the breaker keeps its
+    // phantom exception for a boss that holds only the asker.
+    bool FiveManBossFightLive(Player* bot, bool askerCounts = false);
+
+    // The five-man boss fighting `bot`'s party, or nullptr: a boss (roster BOSS row
+    // or the core's dungeon-boss flag), alive, in combat, not evading, holding a
+    // party member, a member's pet or the asker (`askerCounts`) as his victim, found
+    // through the combat references of every same-map member and their pets. False
+    // on raids and outside a group, like FiveManBossFightLive.
+    //
+    // The pull rung's drag-or-fight question asks this when no boss is among the
+    // tank's own attackers: Hamhock was in combat with the tank while his arena grip
+    // held the healer, the rung found no boss among the tank's attackers and dragged
+    // the fight to a stale camp for 220s with the DPS passive (Stockade CLEAR2).
+    Creature* BossFightingParty(Player* bot, bool askerCounts);
 }
 
 #endif  // _PLAYERBOT_DCBOSSSTANDDOWN_H

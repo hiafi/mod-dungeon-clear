@@ -13,6 +13,7 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "Pet.h"
 #include "Player.h"
 #include "Playerbots.h"
 #include "Timer.h"
@@ -158,7 +159,74 @@ namespace DcBossStandDown
         return v.active;
     }
 
-    bool FiveManBossFightLive(Player* bot)
+    namespace
+    {
+        // The roster the five-man reads judge bosses by: the run owner's rows, or
+        // none (the core flag alone) when there is no owner.
+        std::vector<DungeonBossInfo> OwnerRoster(Player* bot, bool& hasOwner)
+        {
+            Player* const owner = DcLeaderSignal::FindRunOwner(bot);
+            PlayerbotAI* const ownerAI = owner ? GET_PLAYERBOT_AI(owner) : nullptr;
+            hasOwner = ownerAI != nullptr;
+            // Read once per call (Get returns the value by copy).
+            return ownerAI
+                ? ownerAI->GetAiObjectContext()->GetValue<std::vector<DungeonBossInfo>>(DcKey::DungeonBosses)->Get()
+                : std::vector<DungeonBossInfo>{};
+        }
+
+        Creature* FindBossFightingParty(Player* bot, Group* group, std::vector<DungeonBossInfo> const* roster,
+                                        bool askerCounts)
+        {
+            Map* const map = bot->GetMap();
+
+            // The holder's victim, as the player it belongs to (a pet's owner): a
+            // member of the party; the asker's own body only when `askerCounts`.
+            auto const victimHolds = [&](Unit* victim)
+            {
+                Player* const player = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+                if (!player)
+                    return false;
+                bool const inParty = player == bot || (group && group->IsMember(player->GetGUID()));
+                return VictimHoldsPartyInFight(inParty, victim == bot, askerCounts);
+            };
+
+            auto const holder = [&](Unit* member) -> Creature*
+            {
+                if (!member || !member->IsInWorld() || member->GetMap() != map)
+                    return nullptr;
+                for (auto const& kv : member->GetCombatManager().GetPvECombatRefs())
+                {
+                    Unit* const other = kv.second->GetOther(member);
+                    Creature* const creature = other ? other->ToCreature() : nullptr;
+                    // The cheap reads first; the boss test (a roster scan) last.
+                    if (!creature || !creature->IsAlive() || !creature->IsInCombat() ||
+                        creature->GetCombatManager().IsInEvadeMode() || !victimHolds(creature->GetVictim()))
+                        continue;
+                    if (HoldsFiveManBossFight(IsFiveManBoss(creature, roster), true, true, false, true))
+                        return creature;
+                }
+                return nullptr;
+            };
+
+            // A member's pet can hold the boss on its own (the Raptor tanked Hamhock
+            // for 70s after the healer died), so its references are walked too.
+            auto const memberOrPet = [&](Player* member) -> Creature*
+            {
+                if (Creature* const c = holder(member))
+                    return c;
+                return member ? holder(member->GetPet()) : nullptr;
+            };
+
+            if (!group)
+                return memberOrPet(bot);
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                if (Creature* const c = memberOrPet(ref->GetSource()))
+                    return c;
+            return nullptr;
+        }
+    }
+
+    bool FiveManBossFightLive(Player* bot, bool askerCounts)
     {
         if (!bot)
             return false;
@@ -169,13 +237,9 @@ namespace DcBossStandDown
         Group* const group = bot->GetGroup();
         if (!group)
             return false;  // no party: nobody else for a boss to be fighting
-        Player* const owner = DcLeaderSignal::FindRunOwner(bot);
-        PlayerbotAI* const ownerAI = owner ? GET_PLAYERBOT_AI(owner) : nullptr;
-        // Read once per call (Get returns the value by copy).
-        std::vector<DungeonBossInfo> const rosterRows = ownerAI
-            ? ownerAI->GetAiObjectContext()->GetValue<std::vector<DungeonBossInfo>>(DcKey::DungeonBosses)->Get()
-            : std::vector<DungeonBossInfo>{};
-        std::vector<DungeonBossInfo> const* const roster = ownerAI ? &rosterRows : nullptr;
+        bool hasOwner = false;
+        std::vector<DungeonBossInfo> const rosterRows = OwnerRoster(bot, hasOwner);
+        std::vector<DungeonBossInfo> const* const roster = hasOwner ? &rosterRows : nullptr;
 
         // A boss-less encounter the run is standing in (the SM Last Stand): its
         // objective's slot reads IN_PROGRESS, whoever holds whom.
@@ -189,37 +253,21 @@ namespace DcBossStandDown
                     return true;
             }
 
-        // The holder's victim, as the player it belongs to (a pet's owner): a
-        // member of the party, and not the bot asking.
-        auto const victimIsOtherMember = [&](Unit* victim)
-        {
-            Player* const player = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-            if (!player || player == bot)
-                return false;
-            return group->IsMember(player->GetGUID());
-        };
+        return FindBossFightingParty(bot, group, roster, askerCounts) != nullptr;
+    }
 
-        auto const holdsFight = [&](Player* member)
-        {
-            if (!member || member->GetMap() != map)
-                return false;
-            for (auto const& kv : member->GetCombatManager().GetPvECombatRefs())
-            {
-                Unit* const other = kv.second->GetOther(member);
-                Creature* const creature = other ? other->ToCreature() : nullptr;
-                // The cheap reads first; the boss test (a roster scan) last.
-                if (!creature || !creature->IsAlive() || !creature->IsInCombat() ||
-                    creature->GetCombatManager().IsInEvadeMode() || !victimIsOtherMember(creature->GetVictim()))
-                    continue;
-                if (HoldsFiveManBossFight(IsFiveManBoss(creature, roster), true, true, false, true))
-                    return true;
-            }
-            return false;
-        };
-
-        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-            if (holdsFight(ref->GetSource()))
-                return true;
-        return false;
+    Creature* BossFightingParty(Player* bot, bool askerCounts)
+    {
+        if (!bot)
+            return nullptr;
+        Map* const map = bot->GetMap();
+        if (!map || !map->IsDungeon() || map->IsRaid())
+            return nullptr;
+        Group* const group = bot->GetGroup();
+        if (!group)
+            return nullptr;
+        bool hasOwner = false;
+        std::vector<DungeonBossInfo> const rosterRows = OwnerRoster(bot, hasOwner);
+        return FindBossFightingParty(bot, group, hasOwner ? &rosterRows : nullptr, askerCounts);
     }
 }

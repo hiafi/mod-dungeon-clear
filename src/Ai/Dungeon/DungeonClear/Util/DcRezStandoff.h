@@ -134,6 +134,23 @@ namespace DcRezStandoff
         return out;
     }
 
+    // STRANDED-RECOVERY LANDING. The rescue teleports a stray beside its anchor (the tank,
+    // or the run owner's corpse after a wipe). An anchor inside an idle hostile's reach
+    // makes that landing a pull: the last bot alive was put on the tank's corpse 8.3yd
+    // from a reset Hamhock (12yd notice) and pulled him alone (Stockade CLEAR2,
+    // tr-20261207-130817-1, pull 2). A landing spot that `NeedsStandoff` is replaced by
+    // the nearest of these: rings round the anchor from kMinRing out to `maxRing`, kept
+    // outside every reach plus `margin`, nearest the anchor first (the rescued member
+    // must still read in range of it). The glue checks each against the live map
+    // (navmesh, line of sight and a path from the anchor) and skips the rescue for this
+    // member when none passes: a teleport into a reach is worse than a late one.
+    inline std::vector<Point> LandingCandidates(Point const& anchor, float maxRing,
+                                                std::vector<Hostile> const& hostiles, std::size_t maxOut,
+                                                float margin = kMargin)
+    {
+        return Candidates(anchor, anchor, std::max(maxRing, kMinRing), hostiles, maxOut, margin);
+    }
+
     // 2D distance from `p` to the segment a-b.
     inline float SegmentDist2d(Point const& p, Point const& a, Point const& b)
     {

@@ -1126,4 +1126,11 @@ namespace DcRezRecovery
         out.z = run.rezStandoffSpot.z;
         return out;
     }
+
+    std::vector<DcRezStandoff::Hostile> IdleHostilesAround(Player* center, Player* ref, float radius)
+    {
+        if (!center || !ref || !center->IsInWorld())
+            return {};
+        return IdleHostilesNear(center, ref, radius);
+    }
 }
