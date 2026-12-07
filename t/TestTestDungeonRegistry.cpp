@@ -13,6 +13,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "TestRun/DcTestDungeonRegistry.h"
@@ -50,8 +51,8 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
     // gate, and a heroic run is run at its expansion's cap: TBC rows carry 70,
     // WotLK rows 80. Classic dungeons have no stock heroic difficulty, so 0,
     // except a rework whose heroic is offered to the bots: the classic cap, 60.
-    // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery
-    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189};
+    // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery, The Stockade
+    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34};
     std::set<std::uint32_t> const tbcMaps =
         {543, 542, 547, 546, 557, 558, 556, 560, 555, 545, 540, 269, 553, 554, 552, 585};
     std::set<std::uint32_t> const wotlkMaps =
@@ -105,6 +106,30 @@ TEST(DcTestDungeonRegistryTest, RagefireChasmRunsAtSeventeenAndHeroicAtSixty)
     EXPECT_EQ(row->overallTimeoutS, 0u);
     EXPECT_EQ(Find("389"), row);
     EXPECT_EQ(DungeonWingRegistry::Get(389), nullptr);
+}
+
+TEST(DcTestDungeonRegistryTest, StockadeRunsAtTwentyFourAndHeroicAtSixty)
+{
+    // The rework's bosses are level 24-25 (heroic 60). One Finder section (12,
+    // heroic 328): the whole map, entering where the Finder does (areatrigger 101's
+    // target; there is no lfg_dungeon_template row). The global no-progress net
+    // stays (600s): the required path is pull after pull.
+    namespace S = DcStockade;
+    Row const* row = Find("stockade");
+    ASSERT_NE(row, nullptr);
+    EXPECT_EQ(row->mapId, S::MAP_ID);
+    EXPECT_EQ(row->recommendedLevel, 24u);
+    EXPECT_EQ(row->heroicLevel, 60u);
+    EXPECT_STREQ(row->wing, "");
+    EXPECT_FALSE(DcTestDungeonRegistry::IsScenario(*row));
+    EXPECT_NEAR(row->x, S::FINDER_X, 0.01f);
+    EXPECT_NEAR(row->y, S::FINDER_Y, 0.01f);
+    EXPECT_NEAR(row->z, S::FINDER_Z, 0.01f);
+    EXPECT_NEAR(row->o, S::FINDER_O, 0.001f);
+    EXPECT_EQ(row->noProgressS, 0u);
+    EXPECT_EQ(row->overallTimeoutS, 0u);
+    EXPECT_EQ(Find("34"), row);
+    EXPECT_EQ(DungeonWingRegistry::Get(S::MAP_ID), nullptr);
 }
 
 TEST(DcTestDungeonRegistryTest, ZulFarrakRunsAtFortySixAndHeroicAtSixty)

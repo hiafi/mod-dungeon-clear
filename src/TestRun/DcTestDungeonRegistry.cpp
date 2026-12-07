@@ -58,7 +58,14 @@ namespace DcTestDungeonRegistry
             // all. See the RoomAggroRegistry row for map 36.
             { "deadmines",       "The Deadmines",                  36,   -16.40f,  -383.07f,   61.78f, 1.860f, 24, "" },
             { "sfk",             "Shadowfang Keep",                33,  -229.13f,  2109.18f,   76.89f, 1.267f, 24, "" },
-            { "stockade",        "The Stockade",                   34,    54.23f,     0.28f,  -18.34f, 6.260f, 24, "" },
+            // The Stockade: level 24 against the rework's level 24-25 bosses (heroic 60, at
+            // the classic cap). One Finder section, entering where the Finder does
+            // (areatrigger 101's target; no lfg_dungeon_template row). Bruegal runs when
+            // the instance rolled him up; Bazil is waited for after Hamhock (see
+            // StockadeEvents). No no-progress override: the 216yd required path is
+            // pull after pull.
+            { "stockade",        "The Stockade",                   34,    54.23f,     0.28f,  -18.34f, 6.260f, 24,
+              "", /*heroicLevel*/ 60 },
             { "bfd",             "Blackfathom Deeps",              48,  -151.89f,   106.96f,  -39.87f, 4.530f, 24, "" },
             // Gnomeregan: level 28 against the rework's level-28 bosses (heroic 60, at the
             // classic cap). Two Finder sections on one connected map (see

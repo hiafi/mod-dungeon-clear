@@ -36,6 +36,7 @@ namespace
             // never affects behaviour.
             RegisterScarletMonasteryRoster(t);
             RegisterRagefireChasmRoster(t);
+            RegisterStockadeRoster(t);
             RegisterScholomanceRoster(t);
             RegisterSunkenTempleRoster(t);
             RegisterRazorfenDownsRoster(t);

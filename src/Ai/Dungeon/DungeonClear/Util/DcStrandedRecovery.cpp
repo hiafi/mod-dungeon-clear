@@ -17,12 +17,17 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcPullPlanner.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcReleaseRecovery.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRezStandoff.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRunProgress.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStrandedDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
+#include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
+#include "Ai/Dungeon/DungeonClear/Util/NavmeshSnap.h"
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 #include <string>
@@ -33,7 +38,9 @@
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Log.h"
+#include "Map.h"
 #include "MotionMaster.h"
+#include "PathGenerator.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
@@ -169,6 +176,43 @@ namespace
     }
 }
 
+namespace
+{
+    // Where a stray lands when the spot beside the anchor lies in an idle hostile's
+    // reach (DcRezStandoff::LandingCandidates): the nearest candidate that snaps onto
+    // the navmesh, stays outside every reach after the snap, is in sight of the anchor
+    // and is reached from it by a full path. nullopt when none is: the caller skips the
+    // teleport rather than land the member in a reach.
+    std::optional<DcRezStandoff::Point> SafeLanding(Player* anchor, std::vector<DcRezStandoff::Hostile> const& hostiles,
+                                                    float maxSpread, std::size_t& checked)
+    {
+        using DcRezStandoff::Point;
+        Map* const map = anchor->GetMap();
+        Point const at{ anchor->GetPositionX(), anchor->GetPositionY(), anchor->GetPositionZ() };
+        float const ring = std::min(DC_STRANDED_LANDING_MAX_RING, maxSpread - DcRezStandoff::kRangeSlack);
+        checked = 0;
+        for (Point const& p : DcRezStandoff::LandingCandidates(at, ring, hostiles, DC_STRANDED_LANDING_MAX_CHECKED))
+        {
+            ++checked;
+            NavmeshSnap::Result const snap = NavmeshSnap::Snap(map, p.x, p.y, p.z, 2.0f, 4.0f);
+            if (!snap.ok)
+                continue;
+            Point const spot{ snap.x, snap.y, snap.z };
+            if (!DcRezStandoff::SpotSafe(spot, hostiles))
+                continue;
+            if (!map->isInLineOfSight(at.x, at.y, at.z + 2.0f, spot.x, spot.y, spot.z + 2.0f, anchor->GetPhaseMask(),
+                                      LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+                continue;
+            PathGenerator gen(anchor);
+            gen.CalculatePath(spot.x, spot.y, spot.z, /*forceDest*/ false);
+            if (gen.GetPathType() & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_FARFROMPOLY))
+                continue;
+            return spot;
+        }
+        return std::nullopt;
+    }
+}
+
 namespace DcStrandedRecovery
 {
     bool Enabled(Player* bot)
@@ -211,6 +255,22 @@ namespace DcStrandedRecovery
         // phase-flip signal gaps). Same clock treatment as a pause, so the
         // failsafe re-arms clean when the fight ends.
         if (DcBossStandDown::IsActive(bot))
+        {
+            DcRunProgress::Stamp(run.progress, now);
+            return false;
+        }
+
+        // The FIVE-MAN boss fight, same treatment. IsActive above stays false in a
+        // dungeon (DC drives those fights), and engagement below reads the players'
+        // own victims and attackers only: a passive party whose boss is on a pet, or
+        // on a member the engagement radius misses, read "not fighting", and the
+        // rescue teleported a hunter out of Hamhock's hall mid-fight (Stockade CLEAR2,
+        // tr-20261207-130817-1). A boss holding any member, the driver included, or
+        // any member's pet is the fight; the rescue waits for it to end. Deliberately
+        // NOT FiveManBossFightLive: its objective clause reads true for a whole stage
+        // (ZF pyramid, Uldaman, the SM Last Stand) and would switch the rescue off for
+        // all of it (RF-CF2 m2).
+        if (DcBossStandDown::BossFightingParty(bot, /*askerCounts*/ true))
         {
             DcRunProgress::Stamp(run.progress, now);
             return false;
@@ -284,6 +344,7 @@ namespace DcStrandedRecovery
         float const lz = leader->GetPositionZ();
 
         uint32 moved = 0;
+        uint32 refused = 0;
         for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
         {
             Player* member = ref->GetSource();
@@ -316,11 +377,60 @@ namespace DcStrandedRecovery
             // them straight back toward wherever they were stuck.
             float const angle = leader->GetOrientation() + static_cast<float>(moved) * 0.7f;
             float const off = 1.5f + 0.5f * static_cast<float>(moved);
-            float const tx = lx + std::cos(angle) * off;
-            float const ty = ly + std::sin(angle) * off;
+            float tx = lx + std::cos(angle) * off;
+            float ty = ly + std::sin(angle) * off;
+            float tz = lz;
+
+            // NEVER INTO AN IDLE HOSTILE'S REACH. The spot beside the anchor is where
+            // a wipe's corpse lies, often in the reach of the boss that just reset
+            // (pull 2 of Stockade CLEAR2: the last bot landed 7.6yd from Hamhock and
+            // pulled him alone). Such a landing moves out to the nearest checked spot
+            // outside every reach (DcRezStandoff::LandingCandidates); with none, a
+            // corpse landing is skipped and a live tank's lands beside him as before.
+            std::vector<DcRezStandoff::Hostile> const hostiles =
+                DcRezRecovery::IdleHostilesAround(leader, member, DC_REZ_STANDOFF_SCAN_RADIUS);
+            bool standoff = false;
+            if (DcRezStandoff::NeedsStandoff({ tx, ty, lz }, hostiles))
+            {
+                std::size_t checked = 0;
+                std::optional<DcRezStandoff::Point> const land =
+                    SafeLanding(leader, hostiles, bounds.maxSpread, checked);
+                // Refused only over a CORPSE (the wipe case). Beside a live tank the
+                // member lands as before: the tank stands there unnoticed and is about
+                // to move on, and a skipped rescue would strand the member for another
+                // timeout (RF-CF2 m3).
+                if (!land && !leader->isDead())
+                {
+                    LOG_INFO("playerbots.dungeonclear",
+                             "[DC:{}] stranded-recovery: the spot beside the tank lies in an idle hostile's "
+                             "reach and no clear spot was found ({} hostile(s), {} checked) -> landing {} "
+                             "beside the tank as before",
+                             leader->GetName(), hostiles.size(), checked, member->GetName());
+                }
+                else if (!land)
+                {
+                    ++refused;
+                    LOG_INFO("playerbots.dungeonclear",
+                             "[DC:{}] stranded-recovery: {} is out of range, but the spot beside the tank's corpse lies in "
+                             "an idle hostile's reach and no spot within {:.0f}yd of it is clear, on the mesh, "
+                             "in sight and reachable ({} hostile(s), {} checked) -> not teleported",
+                             leader->GetName(), member->GetName(),
+                             std::min(DC_STRANDED_LANDING_MAX_RING,
+                                      bounds.maxSpread - DcRezStandoff::kRangeSlack),
+                             hostiles.size(), checked);
+                    continue;
+                }
+                else
+                {
+                    tx = land->x;
+                    ty = land->y;
+                    tz = land->z;
+                    standoff = true;
+                }
+            }
 
             member->GetMotionMaster()->Clear();
-            member->NearTeleportTo(tx, ty, lz, member->GetOrientation(),
+            member->NearTeleportTo(tx, ty, tz, member->GetOrientation(),
                                    /*casting*/ false, /*vehicle*/ false, /*withPet*/ true);
             ++moved;
 
@@ -342,15 +452,29 @@ namespace DcStrandedRecovery
             LOG_INFO("playerbots.dungeonclear",
                      "[DC:{}] stranded-recovery: no progress past the timeout with {} out of "
                      "range ({:.0f}yd from the tank / {:.0f}; {:.0f}yd from the camp / {:.0f}) "
-                     "-> teleported to the {}",
+                     "-> teleported to the {}{}",
                      leader->GetName(), member->GetName(), strandedDist, bounds.maxSpread,
                      campDist, bounds.campSpread,
                      leader->isDead() ? "tank's corpse (driver " + bot->GetName() + ")"
-                                      : "tank");
+                                      : "tank",
+                     standoff ? Acore::StringFormat(", landed at ({:.1f},{:.1f},{:.1f}) {:.1f}yd off it, outside "
+                                                    "every idle hostile's reach",
+                                                    tx, ty, tz, leader->GetExactDist(tx, ty, tz))
+                              : std::string());
         }
 
         if (moved == 0)
+        {
+            // Every stray's landing was refused: re-arm the clock so the rescue is
+            // re-asked after a full timeout, not on every tick (each ask walks the
+            // landing checks again).
+            if (refused > 0)
+            {
+                DcRunState& run = DcRun::Of(leaderAI);
+                DcRunProgress::Stamp(run.progress, getMSTime());
+            }
             return;
+        }
 
         // Make the rescue STICK. In pull mode the followers are pinned by
         // hold-at-camp, so the moment they land next to the tank they walk right

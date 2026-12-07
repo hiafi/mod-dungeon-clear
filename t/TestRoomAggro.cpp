@@ -10,6 +10,7 @@
 #include "gtest/gtest.h"
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
 
@@ -1332,4 +1333,188 @@ TEST(RoomAggroRegistryTest, ZulGurubOnlyFiveBossesHaveRooms)
     namespace Z = DcZulGurub;
     for (uint32 boss : { Z::NPC_JEKLIK, Z::NPC_ARLOKK, Z::NPC_MANDOKIR, Z::NPC_GAHZRANKA, Z::NPC_GRILEK })
         EXPECT_EQ(RoomAggroRegistry::Find(Z::MAP_ID, boss), nullptr) << boss;
+}
+
+// --- The Stockade (34), the rework --------------------------------------------
+// Live spawns (acore_world.creature, 2026-12-06), after the build's revs: position
+// and wander distance. Bazil's companions are the instance's summons (no wander).
+namespace
+{
+    struct StockadeUnit
+    {
+        float x, y, z, wander;
+        char const* name;
+    };
+
+    float StockadeDist(DcStockade::Point const& a, StockadeUnit const& u)
+    {
+        return std::sqrt((a.x - u.x) * (a.x - u.x) + (a.y - u.y) * (a.y - u.y) + (a.z - u.z) * (a.z - u.z));
+    }
+
+    // Kept as room trash at the nearest and the farthest its wander takes it (both
+    // toward the boss and the room's center: the boss sits inside every room here).
+    bool StockadeKept(RoomAggroBoss const& r, DcStockade::Point const& boss, StockadeUnit const& u, float shift)
+    {
+        float const toBoss = StockadeDist(boss, u) + shift;
+        float const toRoom = RoomAggroRegistry::RoomDistance(r, boss.x, boss.y, boss.z, u.x, u.y, u.z) + shift;
+        return RoomAggroRegistry::InRoomBand(r, u.y) &&
+               RoomAggroRegistry::IsRoomTrashAt(r, 1708, toRoom, toBoss, r.pullOutRadius);
+    }
+
+    bool StockadeAlwaysKept(RoomAggroBoss const& r, DcStockade::Point const& boss, StockadeUnit const& u)
+    {
+        return StockadeKept(r, boss, u, -u.wander) && StockadeKept(r, boss, u, u.wander);
+    }
+
+    bool StockadeNeverKept(RoomAggroBoss const& r, DcStockade::Point const& boss, StockadeUnit const& u)
+    {
+        return !StockadeKept(r, boss, u, -u.wander) && !StockadeKept(r, boss, u, 0.0f);
+    }
+
+    // Every pull-out is under the bosses' 12yd detection and above zero (it forces
+    // the advanced pull), no whitelist (any hostile: the hostages and guards are not).
+    void StockadeRowIsSane(RoomAggroBoss const* r, float radius, float pullOut)
+    {
+        ASSERT_NE(r, nullptr);
+        EXPECT_FLOAT_EQ(r->radius, radius);
+        EXPECT_FLOAT_EQ(r->pullOutRadius, pullOut);
+        EXPECT_GT(r->pullOutRadius, 0.0f);
+        EXPECT_LT(r->pullOutRadius, DcStockade::BOSS_DETECTION);
+        EXPECT_FLOAT_EQ(r->skirtRadius, 0.0f);
+        EXPECT_FALSE(r->hasCampBox);
+        EXPECT_TRUE(r->memberEntries.empty());
+    }
+}
+
+TEST(RoomAggroRegistryTest, StockadeTargorrClearsHisPairAndDoor)
+{
+    namespace S = DcStockade;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(S::MAP_ID, S::NPC_TARGORR);
+    StockadeRowIsSane(r, S::TARGORR_ROOM_RADIUS, S::TARGORR_ROOM_PULLOUT);
+    EXPECT_FALSE(r->hasYBand);
+    EXPECT_FALSE(r->hasRoomCenter);
+    for (StockadeUnit const& u : { StockadeUnit{ 165.9f, 1.1f, -25.6f, 5.0f, "Prisoner 79086" },
+                                   StockadeUnit{ 153.7f, 3.7f, -25.6f, 5.0f, "Captive 79081" },
+                                   StockadeUnit{ 140.3f, 3.1f, -25.5f, 5.0f, "Captive 79062 (the door)" } })
+        EXPECT_TRUE(StockadeAlwaysKept(*r, S::TARGORR_SPAWN, u)) << u.name;
+    // The corridor's Prisoner is the walk in.
+    EXPECT_TRUE(StockadeNeverKept(*r, S::TARGORR_SPAWN, { 131.1f, 3.3f, -25.5f, 0.0f, "Prisoner 79056" }));
+}
+
+TEST(RoomAggroRegistryTest, StockadeBruegalClearsHisCell)
+{
+    namespace S = DcStockade;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(S::MAP_ID, S::NPC_BRUEGAL);
+    StockadeRowIsSane(r, S::BRUEGAL_ROOM_RADIUS, S::BRUEGAL_ROOM_PULLOUT);
+    EXPECT_TRUE(r->hasYBand);
+    for (StockadeUnit const& u : { StockadeUnit{ 145.5f, 43.4f, -34.8f, 0.0f, "Inmate 79082" },
+                                   StockadeUnit{ 151.0f, 39.1f, -34.8f, 5.0f, "Prisoner 79083" },
+                                   StockadeUnit{ 159.9f, 40.0f, -34.9f, 0.0f, "Inmate 79091 (the old pocket)" },
+                                   StockadeUnit{ 131.2f, 40.9f, -33.9f, 0.0f, "Captive 79060 (the cell door)" } })
+        EXPECT_TRUE(StockadeAlwaysKept(*r, S::BRUEGAL_SPAWN, u)) << u.name;
+    // The cells north of his wall and the corridor beyond his door.
+    for (StockadeUnit const& u : { StockadeUnit{ 161.1f, 54.0f, -34.9f, 0.0f, "Inmate 79094" },
+                                   StockadeUnit{ 151.6f, 60.1f, -34.8f, 0.0f, "Inmate 79092" },
+                                   StockadeUnit{ 162.7f, 59.2f, -34.9f, 0.0f, "Prisoner 79096" },
+                                   StockadeUnit{ 148.4f, 65.1f, -34.8f, 0.0f, "Captive 79093" },
+                                   StockadeUnit{ 128.6f, 49.0f, -33.9f, 0.0f, "Inmate 79058" } })
+        EXPECT_TRUE(StockadeNeverKept(*r, S::BRUEGAL_SPAWN, u)) << u.name;
+}
+
+TEST(RoomAggroRegistryTest, StockadeDextrenClearsTheChamberAndTheWestHall)
+{
+    namespace S = DcStockade;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(S::MAP_ID, S::NPC_DEXTREN);
+    StockadeRowIsSane(r, S::DEXTREN_ROOM_RADIUS, S::DEXTREN_ROOM_PULLOUT);
+    ASSERT_TRUE(r->hasRoomCenter);
+    EXPECT_FLOAT_EQ(r->roomCenterX, S::DEXTREN_ROOM_CENTER.x);
+    EXPECT_FLOAT_EQ(r->roomCenterY, S::DEXTREN_ROOM_CENTER.y);
+    for (StockadeUnit const& u : { StockadeUnit{ 167.4f, 127.9f, -33.9f, 0.0f, "Prisoner 79115 (6.9yd)" },
+                                   StockadeUnit{ 161.1f, 129.3f, -33.9f, 0.0f, "Inmate 79114" },
+                                   StockadeUnit{ 171.1f, 142.0f, -33.9f, 0.0f, "Inmate 79117" },
+                                   StockadeUnit{ 176.1f, 142.7f, -33.9f, 0.0f, "Inmate 79119" },
+                                   StockadeUnit{ 169.0f, 147.9f, -33.9f, 0.0f, "Inmate 79118" },
+                                   StockadeUnit{ 156.3f, 109.5f, -35.2f, 0.0f, "Inmate 79108 (the bodies)" },
+                                   StockadeUnit{ 147.5f, 111.8f, -35.2f, 5.0f, "Captive 79107" },
+                                   StockadeUnit{ 148.5f, 103.2f, -35.2f, 5.0f, "Captive 79102" },
+                                   StockadeUnit{ 155.7f, 99.6f, -35.2f, 5.0f, "Inmate 79104" } })
+        EXPECT_TRUE(StockadeAlwaysKept(*r, S::DEXTREN_SPAWN, u)) << u.name;
+    // The cells off the west hall's other doors.
+    for (StockadeUnit const& u : { StockadeUnit{ 130.0f, 122.4f, -33.9f, 0.0f, "Inmate 79106" },
+                                   StockadeUnit{ 171.1f, 93.3f, -33.9f, 0.0f, "Inmate 79103" },
+                                   StockadeUnit{ 182.7f, 95.3f, -33.9f, 0.0f, "Inmate 79110" },
+                                   StockadeUnit{ 142.0f, 84.1f, -33.9f, 5.0f, "Inmate 79095" } })
+        EXPECT_TRUE(StockadeNeverKept(*r, S::DEXTREN_SPAWN, u)) << u.name;
+}
+
+TEST(RoomAggroRegistryTest, StockadeKamClearsHisRoomAndDoor)
+{
+    namespace S = DcStockade;
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(S::MAP_ID, S::NPC_KAM);
+    StockadeRowIsSane(r, S::KAM_ROOM_RADIUS, S::KAM_ROOM_PULLOUT);
+    EXPECT_TRUE(r->hasYBand);
+    for (StockadeUnit const& u : { StockadeUnit{ 140.2f, -64.5f, -34.8f, 5.0f, "Insurgent 79085 (trail 3)" },
+                                   StockadeUnit{ 150.3f, -76.8f, -34.9f, 5.0f, "Inmate 79100" },
+                                   StockadeUnit{ 152.8f, -69.5f, -34.8f, 5.0f, "Inmate 79097" },
+                                   StockadeUnit{ 124.7f, -70.9f, -33.9f, 5.0f, "Convict 79075 (the door)" } })
+        EXPECT_TRUE(StockadeAlwaysKept(*r, S::KAM_SPAWN, u)) << u.name;
+    // The cells north of his room.
+    for (StockadeUnit const& u : { StockadeUnit{ 155.1f, -52.0f, -34.9f, 0.0f, "Convict 79089" },
+                                   StockadeUnit{ 138.6f, -48.1f, -34.8f, 0.0f, "Convict 79078" },
+                                   StockadeUnit{ 129.7f, -47.4f, -33.9f, 0.0f, "Convict 79063" } })
+        EXPECT_TRUE(StockadeNeverKept(*r, S::KAM_SPAWN, u)) << u.name;
+}
+
+// Hamhock's hall is both Hamhock's and Bazil's arena (user ruling #20): its doors
+// and its two dead-end arms are cleared before Hamhock, and Bazil's row keeps the
+// same hall and adds his two companions in the chamber.
+TEST(RoomAggroRegistryTest, StockadeHamhockAndBazilClearTheHall)
+{
+    namespace S = DcStockade;
+    RoomAggroBoss const* h = RoomAggroRegistry::Find(S::MAP_ID, S::NPC_HAMHOCK);
+    RoomAggroBoss const* b = RoomAggroRegistry::Find(S::MAP_ID, S::NPC_BAZIL);
+    StockadeRowIsSane(h, S::HALL_ROOM_RADIUS, S::HAMHOCK_ROOM_PULLOUT);
+    StockadeRowIsSane(b, S::HALL_ROOM_RADIUS, S::BAZIL_ROOM_PULLOUT);
+    for (RoomAggroBoss const* r : { h, b })
+    {
+        ASSERT_TRUE(r->hasRoomCenter);
+        EXPECT_FLOAT_EQ(r->roomCenterX, S::HALL_CENTER.x);
+        EXPECT_FLOAT_EQ(r->roomCenterY, S::HALL_CENTER.y);
+        EXPECT_FALSE(r->hasYBand);
+    }
+
+    StockadeUnit const hall[] = {
+        { 114.6f, -86.4f, -33.9f, 5.0f, "Inmate 79084 (the wing door)" },
+        { 126.3f, -116.8f, -33.9f, 0.0f, "Convict 79120 (north-east arm)" },
+        { 132.3f, -123.6f, -33.9f, 0.0f, "Insurgent 79121 (north-east arm)" },
+        { 82.6f, -94.8f, -33.9f, 5.0f, "Inmate 79076 (south-west arm)" },
+    };
+    for (StockadeUnit const& u : hall)
+    {
+        EXPECT_TRUE(StockadeAlwaysKept(*h, S::HAMHOCK_SPAWN, u)) << u.name;
+        EXPECT_TRUE(StockadeAlwaysKept(*b, S::BAZIL_SPAWN, u)) << u.name;
+    }
+    // The south-west arm's Insurgent wanders across the edge; at its spawn it is in.
+    StockadeUnit const insurgent{ 77.8f, -88.8f, -33.9f, 5.0f, "Insurgent 79037" };
+    EXPECT_TRUE(StockadeKept(*h, S::HAMHOCK_SPAWN, insurgent, 0.0f));
+    // The arms' far ends and Kam's wing.
+    for (StockadeUnit const& u : { StockadeUnit{ 141.4f, -120.3f, -33.9f, 0.0f, "Inmate 79122" },
+                                   StockadeUnit{ 139.7f, -128.9f, -33.9f, 0.0f, "Inmate 79123" },
+                                   StockadeUnit{ 70.6f, -83.9f, -33.9f, 0.0f, "Convict 79039" },
+                                   StockadeUnit{ 67.0f, -90.3f, -33.9f, 0.0f, "Convict 79071" },
+                                   StockadeUnit{ 124.7f, -70.9f, -33.9f, 0.0f, "Convict 79075" },
+                                   StockadeUnit{ 110.8f, -66.0f, -34.8f, 0.0f, "Insurgent 79049" } })
+    {
+        EXPECT_TRUE(StockadeNeverKept(*h, S::HAMHOCK_SPAWN, u)) << u.name;
+        EXPECT_TRUE(StockadeNeverKept(*b, S::BAZIL_SPAWN, u)) << u.name;
+    }
+
+    // Bazil's companions are dragged out before him: kept, and outside his pull-out.
+    for (DcStockade::Point const& p : { S::INSURGENT_SPOT, S::CONVICT_SPOT })
+    {
+        StockadeUnit const u{ p.x, p.y, p.z, 0.0f, "companion" };
+        EXPECT_TRUE(StockadeAlwaysKept(*b, S::BAZIL_SPAWN, u)) << p.x;
+        EXPECT_GT(StockadeDist(S::BAZIL_SPAWN, u), b->pullOutRadius + 0.5f) << p.x;
+        EXPECT_LT(StockadeDist(S::BAZIL_SPAWN, u), S::BOSS_DETECTION) << p.x;   // why they go first
+    }
 }

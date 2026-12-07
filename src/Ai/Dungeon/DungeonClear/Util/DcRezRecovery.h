@@ -13,6 +13,7 @@
 #include "ObjectGuid.h"
 
 #include "Ai/Dungeon/DungeonClear/Util/DcRezDecision.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRezStandoff.h"
 
 class Player;
 class SpellInfo;
@@ -124,6 +125,33 @@ namespace DcRezRecovery
     // falls back to the classic disable). `spot`, when given, receives the
     // place the raid was moved to ("Zul'Gurub entrance").
     bool RegroupAtEntrance(Player* bot, std::string* spot = nullptr);
+
+    // REZ FROM RANGE (Util/DcRezStandoff.h). The elected rezzer's plan for raising `body`
+    // with a resurrect that reaches `spellRange` yards. `needed`: the body lies inside an
+    // idle hostile's aggro reach (plus DcRezStandoff::kMargin), so walking to it wakes
+    // that hostile. Then `castHere` when the rezzer may cast from where it stands (in
+    // range, in sight, outside every reach), else `hasSpot` with the checked spot to walk
+    // to (on the navmesh, in sight of the body, reached by a path that stays outside every
+    // reach). Not needed, or needed with no spot found: the caller walks to the body as it
+    // always has. The raised player stands up at the CASTER's spot
+    // (Player::ResurectUsingRequestData), so a spot outside the reach is safe for both.
+    // Plans are cached on the rezzer's own run state (DC_REZ_STANDOFF_REPLAN_MS).
+    struct Standoff
+    {
+        bool needed = false;
+        bool castHere = false;
+        bool hasSpot = false;
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+    };
+    Standoff PlanStandoff(Player* rezzer, Player* body, float spellRange);
+
+    // The idle hostiles within `radius` of `center` as the rez-from-range plan sees them
+    // (each at its spot, its home while it walks back from an evade, with the reach at
+    // which it notices `ref`). Shared with stranded-recovery's landing check
+    // (DcRezStandoff::LandingCandidates).
+    std::vector<DcRezStandoff::Hostile> IdleHostilesAround(Player* center, Player* ref, float radius);
 
     // "Neko is coming to resurrect Bib." / "Waiting for you to resurrect
     // Bib." — one status-panel sentence for the current recovery, empty when

@@ -246,6 +246,18 @@ struct DcRunState
     // lifts, so a boss mid-reset gets a fresh wait rather than a stale verdict.
     uint32 rezBlockedSinceMs    = 0;
 
+    // === rez from range (the REZZER's own run state) ==============================
+    // DcRezRecovery::PlanStandoff's cached plan for the body this bot is raising: a body
+    // inside an idle hostile's reach is raised from a spot outside every reach
+    // (DcRezStandoff). Re-planned when the body changes or the plan is older than
+    // DC_REZ_STANDOFF_REPLAN_MS, so the path builds behind it run a few times per
+    // recovery, not every tick.
+    ObjectGuid   rezStandoffBody;
+    uint32       rezStandoffPlannedMs = 0;
+    bool         rezStandoffNeeded    = false;  // the body lies inside a reach
+    bool         rezStandoffHasSpot   = false;  // ...and a checked spot was found
+    G3D::Vector3 rezStandoffSpot;
+
     // === release and walk back (leader-owned, written cross-bot) ==================
     // Maintained by DcReleaseRecovery::Track out of DcRezRecovery::Evaluate, from
     // whichever member evaluates first in a tick (the rez clocks' own access pattern).

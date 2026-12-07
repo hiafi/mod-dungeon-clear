@@ -1065,3 +1065,7 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 #   (Blackrock Depths' Iron Hall safe-spot hop, built on the stock Ironhand
 #    Guardians' Gout of Flame rings, which the Blackrock Depths rework retired.
 #    Editing this file forces the re-glob that drops them from the build.)
+
+# New files added: Data/Events/StockadeEvents.cpp, t/TestStockade.cpp
+#   (Stormwind Stockade, map 34 - the rework's clear order, the six room
+#    pre-clears, the wait in Hamhock's hall for Bazil, the heroic row.)

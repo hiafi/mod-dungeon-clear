@@ -3,9 +3,13 @@
  * and/or modify it under version 3 of the License, or (at your option), any later version.
  */
 
+#include <cmath>
+#include <cstdint>
+
 #include "gtest/gtest.h"
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullGather.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
@@ -25,7 +29,7 @@ namespace
     }
 }
 
-TEST(DcPullGatherTest, TheAlertSystemCarriesTheOnlyRow)
+TEST(DcPullGatherTest, TheAlertSystemCarriesItsRow)
 {
     DcPullGather::Row const* row = DcPullGather::Find(DcGnomeregan::MAP_ID, DcGnomeregan::NPC_ALERT_SYSTEM);
     ASSERT_NE(row, nullptr);
@@ -41,7 +45,8 @@ TEST(DcPullGatherTest, TheAlertSystemCarriesTheOnlyRow)
     EXPECT_EQ(DcPullGather::Find(DcGnomeregan::MAP_ID, DcGnomeregan::NPC_THERMAPLUGG), nullptr);
     EXPECT_EQ(DcPullGather::Find(DcGnomeregan::MAP_ID, DcGnomeregan::NPC_STOCK_ALERT), nullptr);
     EXPECT_EQ(DcPullGather::Find(0, DcGnomeregan::NPC_ALERT_SYSTEM), nullptr);
-    EXPECT_EQ(DcPullGather::All().size(), 1u);
+    // Gnomeregan's Alert System and the Stockade's two hall bosses (below).
+    EXPECT_EQ(DcPullGather::All().size(), 3u);
 }
 
 TEST(DcPullGatherTest, StandoffIsTheAggroSpherePlusTheBuffer)
@@ -75,6 +80,45 @@ TEST(DcPullGatherTest, AlertGatherReleasesInsideTheCameraLine)
     // reachable; a release at the radius is gathered, just past it is not.
     EXPECT_TRUE(ReadParty({At(1.5f), At(5.0f)}, row->radius).gathered);
     EXPECT_FALSE(ReadParty({At(1.5f), At(5.1f)}, row->radius).gathered);
+}
+
+// The Stockade (CLEAR1, tr-20261207-105915-2): the party stood in the wing corridor
+// 18 to 34yd from Hamhock's hall while the tank fought him alone. Hamhock and Bazil
+// gather; the Stockade's other bosses keep the generic regroup.
+TEST(DcPullGatherTest, StockadeHallBossesGatherTheParty)
+{
+    namespace S = DcStockade;
+    for (std::uint32_t const entry : { S::NPC_HAMHOCK, S::NPC_BAZIL })
+    {
+        DcPullGather::Row const* row = DcPullGather::Find(S::MAP_ID, entry);
+        ASSERT_NE(row, nullptr) << entry;
+        EXPECT_LE(row->timeoutMs, DC_BOSS_REGROUP_TIMEOUT_MS);
+        EXPECT_LT(row->radius, DC_BOSS_REGROUP_RANGE);
+        EXPECT_GT(row->standoffBuffer, DC_AVOID_EDGE_BACKOFF);   // the glide's stop arms it
+    }
+    for (std::uint32_t const entry : { S::NPC_TARGORR, S::NPC_BRUEGAL, S::NPC_DEXTREN, S::NPC_KAM })
+        EXPECT_EQ(DcPullGather::Find(S::MAP_ID, entry), nullptr) << entry;
+
+    // The release never wakes him: the tank parks on the aggro sphere's edge (notice
+    // 13yd at 24 vs 25, both reaches about 1.5yd, AggroRangeMargin 2, PullEnRouteMargin
+    // 4) and the nearest member stands `radius` closer.
+    DcPullGather::Row const* row = DcPullGather::Find(S::MAP_ID, S::NPC_HAMHOCK);
+    float const notice = S::BOSS_DETECTION + 1.0f;
+    float const sphere = notice + 1.5f + 1.5f + 2.0f + 4.0f;
+    EXPECT_TRUE(DcPullGather::InStandoff(sphere + DC_AVOID_EDGE_BACKOFF, sphere, row->standoffBuffer));
+    EXPECT_GT(sphere + DC_AVOID_EDGE_BACKOFF - row->radius, notice + 2.0f);
+
+    // Bazil's park spot is on the line from his spawn to the hall's center, in the
+    // hall: the party gathered there stands on his fight's floor before the tag.
+    float const dx = S::HALL_CENTER.x - S::BAZIL_SPAWN.x;
+    float const dy = S::HALL_CENTER.y - S::BAZIL_SPAWN.y;
+    float const len = std::sqrt(dx * dx + dy * dy);
+    float const park = sphere + DC_AVOID_EDGE_BACKOFF;
+    float const px = S::BAZIL_SPAWN.x + dx / len * park;
+    float const py = S::BAZIL_SPAWN.y + dy / len * park;
+    float const fromCenter = std::sqrt((px - S::HALL_CENTER.x) * (px - S::HALL_CENTER.x) +
+                                       (py - S::HALL_CENTER.y) * (py - S::HALL_CENTER.y));
+    EXPECT_LE(fromCenter + row->radius, S::HALL_RADIUS + 0.5f);
 }
 
 TEST(DcPullGatherTest, StragglerPastTheRadiusHoldsTheGather)

@@ -13,6 +13,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/FightInPlaceRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/ObjectiveHookRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonEventExecutor.h"
@@ -332,7 +333,8 @@ TEST(DungeonEventRegistryTest, FindAndHasEvents)
     EXPECT_TRUE(DungeonEventRegistry::HasEvents(109));
     EXPECT_TRUE(DungeonEventRegistry::HasEvents(209));
     EXPECT_TRUE(DungeonEventRegistry::HasEvents(90));   // Gnomeregan
-    EXPECT_FALSE(DungeonEventRegistry::HasEvents(34));  // Stockades — none
+    EXPECT_TRUE(DungeonEventRegistry::HasEvents(34));   // The Stockade: room gate, Bazil's arrival
+    EXPECT_FALSE(DungeonEventRegistry::HasEvents(1));   // a map with no dungeon
 }
 
 // Sunken Temple GATE 1: the forcefield is dropped via SIX Anchored ring-anchor
@@ -2594,6 +2596,47 @@ TEST(DungeonEventScarletMonastery, LastStandOpensTheChapelDoorAndHoldsTheNave)
 // names an object, so the heroic hard mode's Blood Shrine and pour spot, the stock
 // Orb and the Searing Spike are never clicked; none of them is a door either, so
 // no door rule may ever name one.
+// The Stockade (34): the room pre-clear gate and Bazil's arrival, nothing else. No
+// step names an object (the map has no door or lever) and no step is a Gossip: the
+// dialogue guard's option arms the hard mode, a human's choice, and the hostages
+// and guards are never a step's creature.
+TEST(DungeonEventStockade, OnlyTheRoomGateAndBazilsArrivalAndNeverAGossip)
+{
+    namespace S = DcStockade;
+    std::size_t count = 0;
+    for (DungeonEvent const& e : DungeonEventRegistry::AllEvents())
+    {
+        if (e.mapId != S::MAP_ID)
+            continue;
+        ++count;
+        EXPECT_TRUE(e.id == S::EVENT_ROOM_AGGRO || e.id == S::EVENT_BAZIL_ARRIVAL) << e.id;
+        EXPECT_TRUE(e.required) << e.id;
+        EXPECT_EQ(e.gate, DcDifficultyGate::Any) << e.id;
+        for (EventStep const& step : e.steps)
+        {
+            EXPECT_EQ(step.goEntry, 0u) << e.id;
+            EXPECT_NE(step.kind, EventStepKind::Gossip) << e.id;
+            EXPECT_NE(step.kind, EventStepKind::EscortCreature) << e.id;
+            EXPECT_NE(step.kind, EventStepKind::Custom) << e.id;
+            for (uint32 friendly : { S::NPC_CAPTURED_GUARD, S::NPC_RESCUED_GUARD, S::NPC_DIALOGUE_GUARD })
+                EXPECT_NE(step.creatureEntry, friendly) << e.id;
+        }
+    }
+    EXPECT_EQ(count, 2u);
+    EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(S::MAP_ID));
+
+    DungeonEvent const* gate = DungeonEventRegistry::Find(S::MAP_ID, S::EVENT_ROOM_AGGRO);
+    ASSERT_NE(gate, nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
+    EXPECT_TRUE(static_cast<bool>(gate->condition));
+
+    DungeonEvent const* arrival = DungeonEventRegistry::Find(S::MAP_ID, S::EVENT_BAZIL_ARRIVAL);
+    ASSERT_NE(arrival, nullptr);
+    EXPECT_EQ(arrival->activation, EventActivation::Anchored);
+    EXPECT_EQ(arrival->orderIndex, static_cast<uint32>(S::ORDER_BAZIL));
+    EXPECT_FALSE(static_cast<bool>(arrival->condition));
+}
+
 TEST(DungeonEventRagefireChasm, OnlyTheRoomGateAndNoObjectIsEverClicked)
 {
     namespace R = DcRagefireChasm;

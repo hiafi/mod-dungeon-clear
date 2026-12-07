@@ -2366,6 +2366,28 @@ namespace
                  maxMana ? bot->GetPower(POWER_MANA) * 100 / maxMana : 0,
                  bot->GetExactDist(target), bot->IsWithinLOSInMap(target) ? 1 : 0);
     }
+
+    // In range and in sight: settle, then cast the class rez at the elected corpse.
+    bool CastRezAt(PlayerbotAI* botAI, Player* bot, Player* target, char const* rezAction)
+    {
+        DcMovement::StopBot(bot, DcMovement::Stop::Soft);
+        // The one prerequisite the stock action carried that a direct cast would
+        // otherwise drop: a druid's feral forms are CAN_ONLY_CAST_SHAPESHIFT_SPELLS, so
+        // Revive fails CheckShapeshift before it reaches the corpse. Shift back exactly
+        // as CastReviveAction::getPrerequisites does. No-op for everyone else. (Same
+        // mechanism as DcFormGate, which gates items rather than spells.)
+        if (bot->GetShapeshiftForm() != FORM_NONE)
+            botAI->DoSpecificAction("caster form", Event(), /*silent*/ true);
+        bool const cast = botAI->CastSpell(rezAction, target);
+        if (cast)
+        {
+            DC_PULL_TRACE("[DC:{}] rez party: cast '{}' on {} -> started", bot->GetName(),
+                          rezAction, target->GetName());
+            return true;
+        }
+        RezRefusalDiag(botAI, bot, target, rezAction);
+        return false;
+    }
 }
 
 bool DungeonClearRezPartyAction::Execute(Event /*event*/)
@@ -2425,6 +2447,45 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
 
     if (!rezAction)
         return false;  // a custom class's resurrect on cooldown; else belt-and-braces
+
+    // REZ FROM RANGE (Util/DcRezStandoff.h, DcRezRecovery::PlanStandoff). A body inside
+    // an idle hostile's reach is not walked to: the rezzer casts from a checked spot
+    // outside every reach, at the spell's own range, and the raised player stands up at
+    // the rezzer's spot. The Stockade: the leader died 10.6yd from a reset Hamhock and the
+    // priest's walk to the body pulled him again (tr-20261207-105915-2). With no checked
+    // spot the walk below runs as it always has.
+    {
+        float spellRange = 30.0f;
+        uint32 const spellId = botAI->GetAiObjectContext()->GetValue<uint32>("spell id", rezAction)->Get();
+        if (SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId) : nullptr)
+            if (float const r = info->GetMaxRange(/*positive*/ true, bot); r > 0.0f)
+                spellRange = r;
+        DcRezRecovery::Standoff const standoff = DcRezRecovery::PlanStandoff(bot, target, spellRange);
+        // On the spot but the plan's own test still says no (a snap, the eye-height sight
+        // line): cast when the spell reaches and the body is in sight, else fall through to
+        // the walk below, the behavior before this existed.
+        bool const onSpot = standoff.hasSpot && bot->GetExactDist(standoff.x, standoff.y, standoff.z) <= 2.0f;
+        if (standoff.needed && !standoff.castHere && onSpot &&
+            bot->GetExactDist(target) <= spellRange - 0.5f && bot->IsWithinLOSInMap(target))
+            return CastRezAt(botAI, bot, target, rezAction);
+        if (standoff.needed && !standoff.castHere && standoff.hasSpot && !onSpot)
+        {
+            if (bot->GetVehicle())
+                return false;
+            DC_PULL_TRACE("[DC:{}] rez party: walking to the standoff spot ({:.1f},{:.1f}) for {}'s body "
+                          "({:.1f}yd)",
+                          bot->GetName(), standoff.x, standoff.y, target->GetName(),
+                          bot->GetExactDist(standoff.x, standoff.y, standoff.z));
+            if (!bot->isMoving())
+                DcMovement::ClearMovementWait(bot);
+            DcMoveTo(target->GetMapId(), standoff.x, standoff.y, standoff.z, /*idle*/ false, /*react*/ false,
+                     /*normal_only*/ false, /*exact_waypoint*/ false, MovementPriority::MOVEMENT_COMBAT);
+            // Owns the tick, as the walk to the body below does (and for the same reason).
+            return true;
+        }
+        if (standoff.castHere)
+            return CastRezAt(botAI, bot, target, rezAction);
+    }
 
     // Beyond cast range (or no line of sight): close on the body.
     //
@@ -2515,23 +2576,7 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
     // A false return (out of mana, LOS lost on the settle) yields the tick so the
     // lower rungs — drink/eat at 26.5 — run; the recovery timeout backstops a rezzer
     // that never affords the cast.
-    DcMovement::StopBot(bot, DcMovement::Stop::Soft);
-    // The one prerequisite the stock action carried that a direct cast would
-    // otherwise drop: a druid's feral forms are CAN_ONLY_CAST_SHAPESHIFT_SPELLS, so
-    // Revive fails CheckShapeshift before it reaches the corpse. Shift back exactly
-    // as CastReviveAction::getPrerequisites does. No-op for everyone else. (Same
-    // mechanism as DcFormGate, which gates items rather than spells.)
-    if (bot->GetShapeshiftForm() != FORM_NONE)
-        botAI->DoSpecificAction("caster form", Event(), /*silent*/ true);
-    bool const cast = botAI->CastSpell(rezAction, target);
-    if (cast)
-    {
-        DC_PULL_TRACE("[DC:{}] rez party: cast '{}' on {} -> started", bot->GetName(),
-                      rezAction, target->GetName());
-        return true;
-    }
-    RezRefusalDiag(botAI, bot, target, rezAction);
-    return false;
+    return CastRezAt(botAI, bot, target, rezAction);
 }
 
 bool DungeonClearReleaseDueAction::Execute(Event /*event*/)

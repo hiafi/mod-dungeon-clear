@@ -13,6 +13,8 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcReleaseRecovery.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRezStandoff.h"
+#include "Ai/Dungeon/DungeonClear/Util/NavmeshSnap.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRunWing.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.h"
@@ -36,6 +38,7 @@
 #include "InstanceScript.h"
 #include "Log.h"
 #include "Map.h"
+#include "PathGenerator.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
@@ -121,31 +124,57 @@ namespace
     // engagement gate's business, and counting it would stand the recovery down
     // (and spend the episode's one announcement) in the middle of a fight that is
     // about to leave the body safe.
+    // A live hostile nobody is fighting, that `ref` could wake: the filter both the
+    // unsafe-corpse read and the rez-from-range plan use.
+    bool IsIdleHostileTo(Creature* c, Player* ref)
+    {
+        if (!c || !c->IsAlive() || c->IsInCombat() || c->IsTotem() || c->IsCivilian() ||
+            c->IsCritter() || c->IsTrigger() || c->HasReactState(REACT_PASSIVE) ||
+            c->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE))
+            return false;
+        if (!c->IsHostileTo(ref))
+            return false;
+        return !DcNeverTargetRegistry::IsNeverTarget(ref->GetMapId(), c->GetEntry(), c->GetPositionX(),
+                                                     c->GetPositionY());
+    }
+
+    std::list<Unit*> UnfriendlyNear(WorldObject* center, Unit* ref, float radius)
+    {
+        std::list<Unit*> nearby;
+        Acore::AnyUnfriendlyUnitInObjectRangeCheck check(center, ref, radius);
+        Acore::UnitListSearcher<Acore::AnyUnfriendlyUnitInObjectRangeCheck> searcher(center, nearby, check);
+        Cell::VisitObjects(center, searcher, radius);
+        return nearby;
+    }
+
     bool CorpseAmongIdleHostiles(Player* corpse)
     {
         if (!corpse || !corpse->IsInWorld())
             return false;
-        std::list<Unit*> nearby;
-        Acore::AnyUnfriendlyUnitInObjectRangeCheck check(corpse, corpse,
-                                                         DC_REZ_CORPSE_HOSTILE_RADIUS);
-        Acore::UnitListSearcher<Acore::AnyUnfriendlyUnitInObjectRangeCheck> searcher(
-            corpse, nearby, check);
-        Cell::VisitObjects(corpse, searcher, DC_REZ_CORPSE_HOSTILE_RADIUS);
-        for (Unit* u : nearby)
-        {
-            Creature* c = u ? u->ToCreature() : nullptr;
-            if (!c || !c->IsAlive() || c->IsInCombat() || c->IsTotem() || c->IsCivilian() ||
-                c->IsCritter() || c->IsTrigger() || c->HasReactState(REACT_PASSIVE) ||
-                c->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE))
-                continue;
-            if (!c->IsHostileTo(corpse))
-                continue;
-            if (DcNeverTargetRegistry::IsNeverTarget(corpse->GetMapId(), c->GetEntry(), c->GetPositionX(),
-                                                    c->GetPositionY()))
-                continue;
-            return true;
-        }
+        for (Unit* u : UnfriendlyNear(corpse, corpse, DC_REZ_CORPSE_HOSTILE_RADIUS))
+            if (IsIdleHostileTo(u ? u->ToCreature() : nullptr, corpse))
+                return true;
         return false;
+    }
+
+    // The idle hostiles round `body` as the rez-from-range plan sees them: each at its
+    // spot (its home while it walks back from an evade, where it will stand when the
+    // rezzer arrives) with the reach at which it notices `rezzer`.
+    std::vector<DcRezStandoff::Hostile> IdleHostilesNear(Player* body, Player* rezzer, float radius)
+    {
+        std::vector<DcRezStandoff::Hostile> out;
+        for (Unit* u : UnfriendlyNear(body, rezzer, radius))
+        {
+            Creature* const c = u ? u->ToCreature() : nullptr;
+            if (!IsIdleHostileTo(c, rezzer))
+                continue;
+            Position const& at = c->IsInEvadeMode() ? c->GetHomePosition() : c->GetPosition();
+            DcRezStandoff::Hostile h;
+            h.at = { at.GetPositionX(), at.GetPositionY(), at.GetPositionZ() };
+            h.reach = c->GetAggroRange(rezzer);
+            out.push_back(h);
+        }
+        return out;
     }
 
     // Same-map group snapshot, KEEPING dead members (unlike the Smart Rest
@@ -999,5 +1028,109 @@ namespace DcRezRecovery
             return "No one left can resurrect " + plan.targetName +
                    " \xe2\x80\x94 finishing this fight first.";
         return plan.rezzerName + " is coming to resurrect " + plan.targetName + ".";
+    }
+
+    Standoff PlanStandoff(Player* rezzer, Player* body, float spellRange)
+    {
+        Standoff out;
+        PlayerbotAI* const botAI = rezzer ? GET_PLAYERBOT_AI(rezzer) : nullptr;
+        if (!botAI || !body || !body->IsInWorld() || body->GetMapId() != rezzer->GetMapId() ||
+            spellRange <= DcRezStandoff::kRangeSlack)
+            return out;
+
+        using DcRezStandoff::Point;
+        Point const bodyAt{ body->GetPositionX(), body->GetPositionY(), body->GetPositionZ() };
+        Point const me{ rezzer->GetPositionX(), rezzer->GetPositionY(), rezzer->GetPositionZ() };
+        float const castRange = spellRange - DcRezStandoff::kRangeSlack;
+        std::vector<DcRezStandoff::Hostile> const hostiles =
+            IdleHostilesNear(body, rezzer, DC_REZ_STANDOFF_SCAN_RADIUS);
+
+        DcRunState& run = DcRun::Of(botAI);
+        out.needed = DcRezStandoff::NeedsStandoff(bodyAt, hostiles);
+        if (!out.needed)
+        {
+            run.rezStandoffNeeded = false;
+            return out;   // the ordinary walk: nothing idle reaches the body
+        }
+        if (DcRezStandoff::CastFromHere(me, bodyAt, castRange, hostiles) && rezzer->IsWithinLOSInMap(body))
+        {
+            out.castHere = true;
+            return out;
+        }
+
+        uint32 const now = getMSTime();
+        bool const fresh = run.rezStandoffNeeded && run.rezStandoffBody == body->GetGUID() &&
+                           run.rezStandoffPlannedMs != 0 && now >= run.rezStandoffPlannedMs &&
+                           now - run.rezStandoffPlannedMs < DC_REZ_STANDOFF_REPLAN_MS;
+        if (!fresh)
+        {
+            run.rezStandoffBody = body->GetGUID();
+            run.rezStandoffPlannedMs = now ? now : 1;
+            run.rezStandoffNeeded = true;
+            run.rezStandoffHasSpot = false;
+
+            Map* const map = rezzer->GetMap();
+            std::size_t checked = 0;
+            for (Point const& p : DcRezStandoff::Candidates(bodyAt, me, castRange, hostiles,
+                                                            DC_REZ_STANDOFF_MAX_CHECKED))
+            {
+                ++checked;
+                NavmeshSnap::Result const snap = NavmeshSnap::Snap(map, p.x, p.y, p.z, 2.0f, 4.0f);
+                if (!snap.ok)
+                    continue;
+                Point const spot{ snap.x, snap.y, snap.z };
+                if (DcRezStandoff::Dist(spot, bodyAt) > castRange || !DcRezStandoff::SpotSafe(spot, hostiles))
+                    continue;
+                if (!map->isInLineOfSight(spot.x, spot.y, spot.z + 2.0f, bodyAt.x, bodyAt.y, bodyAt.z + 2.0f,
+                                          rezzer->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
+                                          VMAP::ModelIgnoreFlags::Nothing))
+                    continue;
+                PathGenerator gen(rezzer);
+                gen.CalculatePath(spot.x, spot.y, spot.z, /*forceDest*/ false);
+                if (gen.GetPathType() & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_FARFROMPOLY))
+                    continue;
+                std::vector<Point> path;
+                for (G3D::Vector3 const& v : gen.GetPath())
+                    path.push_back({ v.x, v.y, v.z });
+                if (!DcRezStandoff::PathClear(path, hostiles))
+                    continue;
+                run.rezStandoffHasSpot = true;
+                run.rezStandoffSpot = G3D::Vector3(spot.x, spot.y, spot.z);
+                break;
+            }
+
+            if (!run.Throttled(DcThrottle::RezStandoffLog, 3000))
+            {
+                if (run.rezStandoffHasSpot)
+                    LOG_INFO("playerbots.dungeonclear",
+                             "[DC:{}] rez party: {}'s body lies inside an idle hostile's reach -> casting "
+                             "from ({:.1f},{:.1f},{:.1f}), {:.1f}yd from it, outside every reach ({} hostile(s), "
+                             "{} spot(s) checked)",
+                             rezzer->GetName(), body->GetName(), run.rezStandoffSpot.x, run.rezStandoffSpot.y,
+                             run.rezStandoffSpot.z,
+                             DcRezStandoff::Dist(bodyAt, { run.rezStandoffSpot.x, run.rezStandoffSpot.y,
+                                                           run.rezStandoffSpot.z }),
+                             hostiles.size(), checked);
+                else
+                    LOG_INFO("playerbots.dungeonclear",
+                             "[DC:{}] rez party: {}'s body lies inside an idle hostile's reach and no spot "
+                             "within {:.0f}yd of it is clear, seen and reachable ({} checked) -> walking to "
+                             "the body",
+                             rezzer->GetName(), body->GetName(), castRange, checked);
+            }
+        }
+
+        out.hasSpot = run.rezStandoffHasSpot;
+        out.x = run.rezStandoffSpot.x;
+        out.y = run.rezStandoffSpot.y;
+        out.z = run.rezStandoffSpot.z;
+        return out;
+    }
+
+    std::vector<DcRezStandoff::Hostile> IdleHostilesAround(Player* center, Player* ref, float radius)
+    {
+        if (!center || !ref || !center->IsInWorld())
+            return {};
+        return IdleHostilesNear(center, ref, radius);
     }
 }

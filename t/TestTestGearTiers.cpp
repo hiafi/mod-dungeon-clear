@@ -53,9 +53,9 @@ TEST(DcTestGearTiersTest, EveryRegistryRowIsClassified)
             // Classic heroics are the reworks' own; each is a decision.
             if (exp == Expansion::Classic && row.mapId != 309u)   // 309: Zul'Gurub's raid heroic, also a decision
             {
-                // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery
+                // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery, The Stockade
                 EXPECT_TRUE(row.mapId == 389u || row.mapId == 209u || row.mapId == 90u || row.mapId == 70u ||
-                            row.mapId == 189u)
+                            row.mapId == 189u || row.mapId == 34u)
                     << row.token;
             }
         }
@@ -141,6 +141,11 @@ TEST(DcTestGearTiersTest, EndgameLadderIsTheDocumentedTiers)
     EXPECT_TRUE(HasIlvl(uldamanHeroic, 65));
     EXPECT_TRUE(HasIlvl(uldamanHeroic, 92));
     EXPECT_FALSE(HasIlvl(uldamanHeroic, 120));
+
+    std::vector<Choice> const stockadeHeroic = Ladder(34, 60);  // The Stockade heroic
+    EXPECT_TRUE(HasIlvl(stockadeHeroic, 65));
+    EXPECT_TRUE(HasIlvl(stockadeHeroic, 92));
+    EXPECT_FALSE(HasIlvl(stockadeHeroic, 120));
 
     std::vector<Choice> const wotlk = Ladder(668, 80);  // Halls of Reflection
     EXPECT_TRUE(HasIlvl(wotlk, 200));

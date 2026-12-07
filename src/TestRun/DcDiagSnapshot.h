@@ -322,6 +322,9 @@ namespace DcDiag
         float tankX = 0.f, tankY = 0.f, tankZ = 0.f;
         bool tankInCombat = false;
         bool tankMoving = false;
+        // The run's leader is a corpse: its DC ladder stopped ticking when it died,
+        // so a stale heartbeat is the death, not a wedged bot (Summarize says so).
+        bool tankDead = false;
         std::string tankVictim;
         std::uint32_t completedEncounterMask = 0;
         std::uint32_t partySize = 0;

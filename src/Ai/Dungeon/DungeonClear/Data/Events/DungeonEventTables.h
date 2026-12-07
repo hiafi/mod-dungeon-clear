@@ -65,6 +65,7 @@ void RegisterGnomereganEvents(std::vector<DungeonEvent>& out);
 void RegisterShadowfangKeepEvents(std::vector<DungeonEvent>& out);
 void RegisterScarletMonasteryEvents(std::vector<DungeonEvent>& out);
 void RegisterRagefireChasmEvents(std::vector<DungeonEvent>& out);
+void RegisterStockadeEvents(std::vector<DungeonEvent>& out);
 void RegisterRazorfenDownsEvents(std::vector<DungeonEvent>& out);
 void RegisterBlackrockDepthsEvents(std::vector<DungeonEvent>& out);
 void RegisterBlackrockSpireEvents(std::vector<DungeonEvent>& out);
@@ -7093,6 +7094,7 @@ std::vector<uint32> const& VioletHoldPrisonerEntries();
 // patch, so no roster appender).
 void RegisterScarletMonasteryRoster(std::vector<BossRosterPatch>& t);
 void RegisterRagefireChasmRoster(std::vector<BossRosterPatch>& t);
+void RegisterStockadeRoster(std::vector<BossRosterPatch>& t);
 void RegisterScholomanceRoster(std::vector<BossRosterPatch>& t);
 void RegisterSunkenTempleRoster(std::vector<BossRosterPatch>& t);
 void RegisterRazorfenDownsRoster(std::vector<BossRosterPatch>& t);

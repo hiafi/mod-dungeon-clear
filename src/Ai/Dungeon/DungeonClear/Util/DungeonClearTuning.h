@@ -7,6 +7,7 @@
 #define _DUNGEON_CLEAR_TUNING_H
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 using uint32 = std::uint32_t;  // matches the core's Define.h typedef; this
@@ -293,6 +294,23 @@ constexpr uint32 DC_REZ_BLOCKED_HOLD_MAX_MS = 20000;
 // one floor below a corpse on the route does not count. Aggro reach for an elite
 // at party level is ~20yd, and the rezzer's walk ends at the body's side.
 constexpr float DC_REZ_CORPSE_HOSTILE_RADIUS = 20.0f;
+
+// Rez from range (DcRezStandoff, DcRezRecovery::PlanStandoff). How far round the body
+// idle hostiles are gathered for the plan: the spell's 30yd plus the widest reach that
+// can cover a spot on the cast ring (aggro reach is capped at 45yd, but a dungeon mob at
+// party level notices at 10-25yd). How long a plan stands before it is re-checked
+// (path builds behind it). How many candidate spots one plan path-checks at most.
+constexpr float  DC_REZ_STANDOFF_SCAN_RADIUS = 60.0f;
+constexpr uint32 DC_REZ_STANDOFF_REPLAN_MS   = 4000;
+constexpr std::size_t DC_REZ_STANDOFF_MAX_CHECKED = 10;
+
+// Stranded-recovery landing (DcRezStandoff::LandingCandidates): the farthest ring from
+// the anchor a rescued member may land on when the anchor lies in an idle hostile's
+// reach. Kept inside the rescue's own range (RescueSpread less kRangeSlack) by the glue.
+constexpr float DC_STRANDED_LANDING_MAX_RING = 20.0f;
+// How many landing candidates one rescue checks at most (a snap, a sight line and a path
+// each, once per rescue and member, so a wider net than the rez plan's per-4s replan).
+constexpr std::size_t DC_STRANDED_LANDING_MAX_CHECKED = 24;
 
 // Raid recovery budget scaling: extra out-of-combat clock granted per corpse
 // beyond the first (capped at twice the configured budget in the glue). Even

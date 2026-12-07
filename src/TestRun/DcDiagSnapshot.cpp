@@ -446,6 +446,7 @@ namespace DcDiag
         snap.tankZ = tank->GetPositionZ();
         snap.tankInCombat = tank->IsInCombat();
         snap.tankMoving = tank->isMoving();
+        snap.tankDead = tank->isDead();
         if (Unit* victim = tank->GetVictim())
             snap.tankVictim = victim->GetName();
 
@@ -786,6 +787,7 @@ namespace DcDiag
           << ",\"x\":" << snap.tankX << ",\"y\":" << snap.tankY << ",\"z\":" << snap.tankZ
           << ",\"inCombat\":" << (snap.tankInCombat ? "true" : "false")
           << ",\"moving\":" << (snap.tankMoving ? "true" : "false")
+          << ",\"dead\":" << (snap.tankDead ? "true" : "false")
           << ",\"victim\":";
         AppendEscaped(s, snap.tankVictim);
         s << ",\"completedEncounterMask\":" << snap.completedEncounterMask
@@ -968,13 +970,16 @@ namespace DcDiag
           << " pos=" << snap.mapId << ":" << snap.tankX << "," << snap.tankY << "," << snap.tankZ
           << " party=" << snap.aliveCount << "/" << snap.partySize << " alive"
           << (snap.offlineCount ? " offline=" + std::to_string(snap.offlineCount) : "")
-          << " combat=" << snap.inCombatCount
-          << " route=" << (snap.pathReachable ? "ok" : "UNREACHABLE")
-          << "/" << snap.pathSegments << "seg"
-          << " dev=" << snap.routeDeviation
-          << " stuck=" << snap.routeGlideStuck << "/" << snap.pursuitStuck
-          << "/" << snap.finalApproachStuck
-          << " resnaps=" << snap.resnapAttempts;
+          << " combat=" << snap.inCombatCount;
+        // A disabled run builds no route, so an empty one there is not a finding
+        // (tr-20261207-105915-2 read "route=UNREACHABLE/0seg" after the run ended).
+        if (snap.stateStr != "off")
+            s << " route=" << (snap.pathReachable ? "ok" : "UNREACHABLE")
+              << "/" << snap.pathSegments << "seg"
+              << " dev=" << snap.routeDeviation
+              << " stuck=" << snap.routeGlideStuck << "/" << snap.pursuitStuck
+              << "/" << snap.finalApproachStuck
+              << " resnaps=" << snap.resnapAttempts;
         // Only when it is load-bearing. A DC ladder is evaluated every AI tick
         // (>=100ms apart), so a healthy age is hundreds of milliseconds; the
         // threshold sits far past any legitimate scheduling hiccup so this line
@@ -994,8 +999,12 @@ namespace DcDiag
                 if (m.dcTickSeen && m.dcTickAgeMs < kTickStaleMs)
                     ++live;
             }
+            // A dead leader stops ticking when it dies: name the death, not a stall
+            // (the age is then roughly how long the body has lain there).
             if (!snap.dcTickSeen)
                 s << " DC-TICK-NEVER";
+            else if (snap.tankDead)
+                s << " LEADER-DEAD " << (snap.dcTickAgeMs / 1000) << "s";
             else
                 s << " DC-TICK-STALE " << (snap.dcTickAgeMs / 1000) << "s";
             s << " (ticking " << live << "/" << dcMembers << ")";
