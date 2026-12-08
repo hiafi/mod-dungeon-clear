@@ -1055,6 +1055,19 @@ public:
     bool Execute(Event event) override;
 };
 
+// DIRE MAUL NORTH ONLY, the leader tank, combat engine: walk onto
+// DcDireMaul::RankPullX/Y of the next waiting Kromcrush rank, whose run-into
+// brings it in early (HANDOFF s10 R16). Driven by DungeonClearKromcrushRankPullTrigger.
+class DungeonClearKromcrushRankPullAction : public DcMovementAction
+{
+public:
+    DungeonClearKromcrushRankPullAction(PlayerbotAI* botAI)
+        : DcMovementAction(botAI, "dungeon clear kromcrush rank pull")
+    {
+    }
+    bool Execute(Event event) override;
+};
+
 // THE OCULUS ONLY, every member, both engines: the rider rung — an essence from
 // the givers, the mount, this member's drake on its lane, the landing, the
 // dismount, and the stations on Eregos. A PLAIN Action on purpose: stock

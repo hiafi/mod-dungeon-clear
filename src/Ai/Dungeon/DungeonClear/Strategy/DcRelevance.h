@@ -280,6 +280,12 @@ namespace DcRel
     inline constexpr float KzChess                = 64.25f; // any role: the Karazhan chess seat (and conductor)
     inline constexpr float HorStayAhead           = 56.0f; // any role: forward, with the party and out of his ring
     inline constexpr float HazardVacate           = 55.0f; // any role: clear an unfightable hazard's pulse
+    // DIRE MAUL NORTH ONLY, the leader tank: walk onto the next Kromcrush rank's
+    // pull spot (HANDOFF s10 R16). Above the stock combat movers (MoveChase ~30)
+    // and attacks, so the tank leaves him for the walk; below the hazard vacate
+    // (55), so standing in something that hurts still wins, and far below BM's
+    // mechanic moves (ACTION_EMERGENCY + 6). Map-partitioned from the Lyceum (44).
+    inline constexpr float KromcrushRankPull      = 50.5f; // leader: Dire Maul, pull the next Kromcrush rank
     // Blackrock Depths' Lyceum only: any member but the tank, in a fight inside
     // the room, more than 15yd from the tank walks back to it. Above every mover
     // that would hold it out there — stock MoveChase / reach (~30), the reach-heal

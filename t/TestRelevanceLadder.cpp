@@ -248,6 +248,20 @@ TEST(DungeonClearRelevanceTest, TheLyceumCloseUpOutranksTheRangeMoversButNotAHaz
     EXPECT_NE(DcRel::LyceumCloseUp, DcRel::StrandedRecovery) << "no tie";
 }
 
+// DIRE MAUL NORTH's Kromcrush rank pull (HANDOFF s10 R16): the leader tank walks
+// off him onto the next rank's pull spot, so it outranks the stock combat movers
+// and the DC combat followers, and loses to the hazard vacate. No tie with any
+// rung near it (AllCleared 50 is the non-combat ladder's).
+TEST(DungeonClearRelevanceTest, TheKromcrushRankPullOutranksTheCombatMoversButNotAHazard)
+{
+    EXPECT_GT(DcRel::KromcrushRankPull, 30.0f) << "stock MoveChase";
+    EXPECT_GT(DcRel::KromcrushRankPull, DcRel::AssistCampCombat);
+    EXPECT_GT(DcRel::KromcrushRankPull, DcRel::LyceumCloseUp);
+    EXPECT_LT(DcRel::KromcrushRankPull, DcRel::HazardVacate);
+    EXPECT_LT(DcRel::KromcrushRankPull, DcRel::PullManeuver);
+    EXPECT_NE(DcRel::KromcrushRankPull, DcRel::AllCleared) << "no tie";
+}
+
 // HALLS OF REFLECTION's forward step sits ONE RUNG ABOVE the generic vacate, and
 // the gap has to be exactly that: they answer the SAME danger — the Lich King's
 // Remorseless Winter ring — with opposite bearings, so whichever wins the tick is

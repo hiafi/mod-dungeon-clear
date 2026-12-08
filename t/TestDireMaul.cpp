@@ -209,6 +209,43 @@ TEST(DcDireMaulTest, SquadBoxHoldsTheRanksOnly)
     EXPECT_EQ(D::NPC_SQUAD_LAST - D::NPC_SQUAD_FIRST, 3u);
 }
 
+// R16: the early pull's spots and decision (KromcrushLogic RankPullSpot, the
+// run-into reach). The spot reaches its own rank's middle member and no rank behind it.
+TEST(DcDireMaulTest, KromcrushRankPullSpots)
+{
+    for (std::uint32_t g = 0; g < D::SQUAD_RANKS; ++g)
+    {
+        float const behind = D::SQUAD_RANK_NEAR_YD + D::SQUAD_RANK_STEP_YD * float(g);
+        EXPECT_FLOAT_EQ(D::RankX(g), D::SQUAD_HOME_X + behind);
+        EXPECT_EQ(D::RankOfX(D::RankX(g)), int(g));
+        EXPECT_EQ(D::RankOfX(D::RankX(g) + 1.0f), int(g));
+        D::Point const spot{ D::RankPullX(g), D::RankPullY(), 0.0f };
+        D::Point const middle{ D::RankX(g), D::SQUAD_HOME_Y, 0.0f };
+        EXPECT_LT(Dist2(spot, middle), D::SQUAD_RUN_INTO_YD);
+        // Only the ranks behind it can still be waiting (the next rank is the
+        // nearest waiting one), and the spot reaches none of them. Rank g-1 is
+        // 5yd away, but it is already called or dead, and the script's run-into
+        // skips called members.
+        for (std::uint32_t o = g + 1; o < D::SQUAD_RANKS; ++o)
+            EXPECT_GT(std::fabs(spot.x - D::RankX(o)), D::SQUAD_RUN_INTO_YD) << g << " reaches " << o;
+        EXPECT_GT(spot.x, D::KROMCRUSH_SPAWN.x);
+    }
+    EXPECT_FLOAT_EQ(D::RankX(D::SQUAD_RANKS - 1), D::SQUAD_HOME_X + D::SQUAD_RANK_FAR_YD);
+    // Between two lines (a member walking back) is no rank.
+    EXPECT_EQ(D::RankOfX(D::RankX(0) + 5.0f), -1);
+    EXPECT_EQ(D::RankOfX(D::SQUAD_HOME_X), -1);
+}
+
+TEST(DcDireMaulTest, KromcrushPullsTheNextRankOnlyWhenTheGroupIsFree)
+{
+    EXPECT_TRUE(D::ShouldPullNextRank(true, D::SQUAD_PULL_AFTER_MS, 0, 0));
+    EXPECT_TRUE(D::ShouldPullNextRank(true, 120000, 0, 3));
+    EXPECT_FALSE(D::ShouldPullNextRank(false, 120000, 0, 1));            // not fighting him
+    EXPECT_FALSE(D::ShouldPullNextRank(true, D::SQUAD_PULL_AFTER_MS - 1, 0, 0));
+    EXPECT_FALSE(D::ShouldPullNextRank(true, 120000, 1, 1));             // a called member still stands
+    EXPECT_FALSE(D::ShouldPullNextRank(true, 120000, 0, -1));            // every rank is in
+}
+
 // The runner's levels: every section at 60, normal and heroic.
 TEST(DcDireMaulTest, RunsAtSixty)
 {

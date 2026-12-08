@@ -237,6 +237,60 @@ namespace DcDireMaul
     constexpr float SQUAD_RANK_NEAR_YD = 30.0f;
     constexpr float SQUAD_RANK_FAR_YD = 60.0f;
 
+    // Kromcrush's early pull (HANDOFF s10 R16, the bot side of F-1e's contract):
+    // no health floor holds him at 12%, so a bot group earns his favor by bringing
+    // the next waiting rank in early, as soon as no called squad member is left
+    // standing, and the squad dies before the hold line. The script pulls a
+    // rank when a player stands within its run-into reach (8yd) of a waiting
+    // member; RankPullSpot (KromcrushLogic.h) is the spot on the hall's center
+    // line 5yd short of rank g, inside that reach of its middle members and
+    // farther than it from every rank behind (ranks are 10yd apart; rank g-1,
+    // 5yd off, is already called, and the run-into skips called members).
+    constexpr std::uint32_t SQUAD_RANKS = 4;
+    constexpr float SQUAD_RANK_STEP_YD = 10.0f;
+    constexpr float SQUAD_RUN_INTO_YD = 8.0f;          // KromcrushLogic Tune::kRunIntoYd
+    constexpr float SQUAD_PULL_STAND_YD = 5.0f;        // Tune::kRankPullStandYd
+    constexpr float SQUAD_RANK_SNAP_YD = 1.5f;         // a waiting member stands on its rank's line
+    constexpr std::uint32_t SQUAD_PULL_AFTER_MS = 5000; // the tank's first seconds on him first
+    constexpr float SQUAD_PULL_ARRIVE_YD = 1.5f;
+
+    // The x of rank g's line (g 0..3: 30, 40, 50, 60yd behind him).
+    constexpr float RankX(std::uint32_t g)
+    {
+        return SQUAD_HOME_X + SQUAD_RANK_NEAR_YD + SQUAD_RANK_STEP_YD * float(g < SQUAD_RANKS ? g : SQUAD_RANKS - 1);
+    }
+
+    // The rank a waiting member at x stands in, or -1 when it stands on no
+    // rank's line (a member walking back after an evade: the script returns it).
+    constexpr int RankOfX(float x)
+    {
+        for (std::uint32_t g = 0; g < SQUAD_RANKS; ++g)
+        {
+            float const d = x - RankX(g);
+            if (d <= SQUAD_RANK_SNAP_YD && -d <= SQUAD_RANK_SNAP_YD)
+                return int(g);
+        }
+        return -1;
+    }
+
+    // KromcrushLogic RankPullSpot(g), x and y (z: the rank's floor).
+    constexpr float RankPullX(std::uint32_t g)
+    {
+        return RankX(g) - SQUAD_PULL_STAND_YD;
+    }
+    constexpr float RankPullY()
+    {
+        return SQUAD_HOME_Y;
+    }
+
+    // Pull the next rank now? He is up and fighting for SQUAD_PULL_AFTER_MS, no
+    // called member stands (the group is free), and a rank still waits.
+    constexpr bool ShouldPullNextRank(bool bossFighting, std::uint32_t fightMs, std::uint32_t squadFighting,
+                                      int nextWaitingRank)
+    {
+        return bossFighting && fightMs >= SQUAD_PULL_AFTER_MS && squadFighting == 0 && nextWaitingRank >= 0;
+    }
+
     // Room pre-clears (RoomAggroRegistry). No boss here calls for help by script;
     // these are the packs a pull at the boss would wake, measured from the live
     // spawns (3D, wander included). A pull-out keeps a pack that stands inside the
