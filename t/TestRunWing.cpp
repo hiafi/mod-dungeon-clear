@@ -14,6 +14,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/DcNavPenaltyRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
@@ -303,6 +304,81 @@ TEST(DcRunWingTest, DireMaulProximityPickIsUnchanged)
     EXPECT_EQ(dm->wings[north].token, "dm-north");
     // No registered boss in the list -> no pick.
     EXPECT_EQ(DcRunWing::PickByProximity(*dm, { Boss(1, 0, 0, 0, 0, 429) }, 0, 0, 0), dm->wings.size());
+}
+
+// Dire Maul, the rework: each section is a Finder entry (normal and heroic), ends
+// on its own last boss, and owns its own encounter bits; the three masks split the
+// map's sixteen bits with no overlap (no section reads another's state). From each
+// section's Finder start, the real spawns pick that section.
+TEST(DcRunWingTest, DireMaulSectionsAreFinderEntriesWithTheirOwnEnds)
+{
+    namespace D = DcDireMaul;
+    DungeonWingLayout const* dm = DungeonWingRegistry::Get(D::MAP_ID);
+    ASSERT_NE(dm, nullptr);
+    ASSERT_EQ(dm->wings.size(), 3u);
+
+    struct Section
+    {
+        char const* token;
+        uint32 lfg;
+        uint32 lfgHeroic;
+        uint32 terminal;
+        uint32 mask;
+        D::Start start;
+    };
+    Section const sections[] = {
+        { "dm-east", D::LFG_EAST, D::LFG_EAST_HEROIC, D::NPC_ALZZIN, D::EAST_ENCOUNTER_MASK, D::EAST_START },
+        { "dm-west", D::LFG_WEST, D::LFG_WEST_HEROIC, D::NPC_IMMOLTHAR, D::WEST_ENCOUNTER_MASK, D::WEST_START },
+        { "dm-north", D::LFG_NORTH, D::LFG_NORTH_HEROIC, D::NPC_GORDOK, D::NORTH_ENCOUNTER_MASK,
+          D::NORTH_START },
+    };
+
+    std::vector<DungeonBossInfo> const roster = {
+        Boss(D::NPC_LETHTENDRIS, D::BIT_LETHTENDRIS, D::LETHTENDRIS_SPAWN.x, D::LETHTENDRIS_SPAWN.y,
+             D::LETHTENDRIS_SPAWN.z, D::MAP_ID),
+        Boss(D::NPC_ZEVRIM, D::BIT_ZEVRIM, D::ZEVRIM_SPAWN.x, D::ZEVRIM_SPAWN.y, D::ZEVRIM_SPAWN.z, D::MAP_ID),
+        Boss(D::NPC_ALZZIN, D::BIT_ALZZIN, D::ALZZIN_SPAWN.x, D::ALZZIN_SPAWN.y, D::ALZZIN_SPAWN.z, D::MAP_ID),
+        Boss(D::NPC_TENDRIS, D::BIT_TENDRIS, D::TENDRIS_SPAWN.x, D::TENDRIS_SPAWN.y, D::TENDRIS_SPAWN.z,
+             D::MAP_ID),
+        Boss(D::NPC_IMMOLTHAR, D::BIT_IMMOLTHAR, D::IMMOLTHAR_SPAWN.x, D::IMMOLTHAR_SPAWN.y,
+             D::IMMOLTHAR_SPAWN.z, D::MAP_ID),
+        Boss(D::NPC_MOLDAR, D::BIT_MOLDAR, D::MOLDAR_SPAWN.x, D::MOLDAR_SPAWN.y, D::MOLDAR_SPAWN.z, D::MAP_ID),
+        Boss(D::NPC_GORDOK, D::BIT_GORDOK, D::GORDOK_SPAWN.x, D::GORDOK_SPAWN.y, D::GORDOK_SPAWN.z, D::MAP_ID),
+    };
+
+    uint32 seen = 0;
+    for (Section const& s : sections)
+    {
+        DungeonWing const* wing = DungeonWingRegistry::FindWing(*dm, s.token);
+        ASSERT_NE(wing, nullptr) << s.token;
+        EXPECT_EQ(wing->lfgDungeonId, s.lfg) << s.token;
+        EXPECT_EQ(wing->lfgHeroicDungeonId, s.lfgHeroic) << s.token;
+        EXPECT_EQ(wing->terminalBossEntry, s.terminal) << s.token;
+        EXPECT_EQ(wing->encounterMask, s.mask) << s.token;
+        EXPECT_EQ(seen & s.mask, 0u) << s.token << ": masks overlap";
+        seen |= s.mask;
+
+        ASSERT_NE(DungeonWingRegistry::WingForLfgDungeon(D::MAP_ID, s.lfg), nullptr) << s.token;
+        EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(D::MAP_ID, s.lfg)->token, s.token);
+        ASSERT_NE(DungeonWingRegistry::WingForLfgDungeon(D::MAP_ID, s.lfgHeroic), nullptr) << s.token;
+        EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(D::MAP_ID, s.lfgHeroic)->token, s.token);
+
+        std::size_t const pick = DcRunWing::PickByProximity(*dm, roster, s.start.x, s.start.y, s.start.z);
+        ASSERT_LT(pick, dm->wings.size()) << s.token;
+        EXPECT_EQ(dm->wings[pick].token, s.token);
+    }
+    EXPECT_EQ(seen, 0xFFFFu) << "the sixteen DBC bits, each in one section";
+
+    // The North run ends on the King's bit (Cho'Rush's 14 is credited with it).
+    DungeonWing const* north = DungeonWingRegistry::FindWing(*dm, "dm-north");
+    ASSERT_NE(north, nullptr);
+    EXPECT_FALSE(DcRunWing::TerminalDone(*north, roster, 0x3E00u, false)) << "every henchman done, King alive";
+    EXPECT_TRUE(DcRunWing::TerminalDone(*north, roster, 1u << D::BIT_GORDOK, false));
+    // The West run ends on Immol'thar, not on the Prince who dies before him.
+    DungeonWing const* west = DungeonWingRegistry::FindWing(*dm, "dm-west");
+    ASSERT_NE(west, nullptr);
+    EXPECT_FALSE(DcRunWing::TerminalDone(*west, roster, 1u << D::BIT_PRINCE, false));
+    EXPECT_TRUE(DcRunWing::TerminalDone(*west, roster, 1u << D::BIT_IMMOLTHAR, false));
 }
 
 // ---- terminal boss ---------------------------------------------------------------

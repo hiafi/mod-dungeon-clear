@@ -534,8 +534,8 @@ TEST(DungeonEventIntegrityTest, AnchoredEventsAreWiredByExactlyOneObjective)
     // An anchored event enters the clear only through an objective anchor's eventId.
     // An anchored event no objective references is dead data (authored, never fired).
     // NOTE: DungeonEvent::orderIndex is doc-only and has drifted from the roster's
-    // real order key in a few files (DireMaul pylons reuse the eventId, Uldaman uses
-    // 7/8 vs roster 8/9) — so we assert the WIRING exists, not orderIndex equality.
+    // real order key in a few files (the Dire Maul sweep reuses the eventId, Uldaman
+    // uses 7/8 vs roster 8/9), so we assert the WIRING exists, not orderIndex equality.
     for (DungeonEvent const& ev : DungeonEventRegistry::AllEvents())
     {
         if (ev.activation != EventActivation::Anchored)

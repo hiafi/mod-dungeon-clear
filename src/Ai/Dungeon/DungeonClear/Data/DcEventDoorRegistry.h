@@ -1315,12 +1315,10 @@ namespace DcEventDoorRegistry
             // an already-activated door returns early on lootState).
             case 177219:  // Gordok Courtyard Door (lock 1563, Gordok Courtyard Key)
             case 177217:  // Gordok Inner Door (lock 1564, Gordok Inner Door Key)
-            // The North wing's Crescent Key door, in the lower corridor among
-            // the Gordok Brute/Mastiff/Mage-Lord packs. Dire Maul's other two
-            // lock-1562 doors (177221, 179550) are West-wing and already open
-            // via map-429 events 9 and 10; this one has no event because it sits
-            // off the West boss path — the exemption is its only opener.
-            case 179549:  // Dire Maul North — Door (lock 1562, Crescent Key)
+            // NOT the North wing's Crescent Key door (179549): the Dire Maul
+            // rework seals it (s7 #14 A: flags LOCKED + NOT_SELECTABLE), and a
+            // server-side Use() on a DOOR ignores the lock, so an exemption here
+            // would let the clear break the seal. No section's route crosses it.
 
             // --- Blackrock Depths (map 230) ------------------------------
             // Lock 680 — the Shadowforge Key (11000), or lockpicking 250. The

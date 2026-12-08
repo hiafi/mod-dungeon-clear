@@ -12,6 +12,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
@@ -783,162 +784,180 @@ TEST(BossRosterRegistryTest, UnderbogDropSortsBetweenGhazanAndSwamplord)
     EXPECT_NE(Find(out, 17882), nullptr) << "The Black Stalker must remain";
 }
 
-// Dire Maul East: the Ironbark / Conservatory Door objective (orderOverride 40,
-// eventId 1) must sort after the three southern bosses (reordered 10/20/30) and
-// before Alzzin the Wildshaper (reordered 50), so the tank gossips Ironbark to
-// open the door before heading to Alzzin's grove. The reorder leaves the real
-// DBC kill-bits (the base encounterIndex) untouched.
-TEST(BossRosterRegistryTest, DireMaulEastIronbarkSortsBeforeAlzzin)
+// Dire Maul (429), the rework. The derived roster as BossSpawnIndex emits it: the
+// real DBC bits (DcDireMaul::BIT_*), all three sections in one list. ONE map-429
+// patch serves every section; the wing filter (after Apply) scopes a run.
+namespace
 {
-    std::vector<DungeonBossInfo> base = {
-        Boss(11490, 0, "Zevrim Thornhoof", 429),
-        Boss(13280, 1, "Hydrospawn", 429),
-        Boss(14327, 2, "Lethtendris", 429),
-        Boss(11492, 3, "Alzzin the Wildshaper", 429),
-    };
-    std::vector<DungeonBossInfo> out = BossRosterRegistry::Apply(429, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
-
-    // NOTE: Dire Maul shares ONE map-429 patch across wings, so Apply() also
-    // appends the West pylon objectives (eventId 4-8). Identify Ironbark by his
-    // eventId (1), not "any objective", which would now match a West pylon.
-    int lethIdx = -1, ironbarkIdx = -1, alzzinIdx = -1;
-    for (int i = 0; i < (int)out.size(); ++i)
+    std::vector<DungeonBossInfo> DireMaulBase()
     {
-        if (out[i].entry == 14327)
-            lethIdx = i;
-        if (out[i].kind == DungeonAnchorKind::Objective && out[i].eventId == 1)
-            ironbarkIdx = i;
-        if (out[i].entry == 11492)
-            alzzinIdx = i;
+        namespace D = DcDireMaul;
+        return {
+            Boss(D::NPC_ZEVRIM, D::BIT_ZEVRIM, "Zevrim Thornhoof", 429),
+            Boss(D::NPC_HYDROSPAWN, D::BIT_HYDROSPAWN, "Hydrospawn", 429),
+            Boss(D::NPC_LETHTENDRIS, D::BIT_LETHTENDRIS, "Lethtendris", 429),
+            Boss(D::NPC_ALZZIN, D::BIT_ALZZIN, "Alzzin the Wildshaper", 429),
+            Boss(D::NPC_ILLYANNA, D::BIT_ILLYANNA, "Illyanna Ravenoak", 429),
+            Boss(D::NPC_KALENDRIS, D::BIT_KALENDRIS, "Magister Kalendris", 429),
+            Boss(D::NPC_IMMOLTHAR, D::BIT_IMMOLTHAR, "Immol'thar", 429),
+            Boss(D::NPC_TENDRIS, D::BIT_TENDRIS, "Tendris Warpwood", 429),
+            Boss(D::NPC_PRINCE, D::BIT_PRINCE, "Prince Tortheldrin", 429),
+            Boss(D::NPC_MOLDAR, D::BIT_MOLDAR, "Guard Mol'dar", 429),
+            Boss(D::NPC_KREEG, D::BIT_KREEG, "Stomper Kreeg", 429),
+            Boss(D::NPC_FENGUS, D::BIT_FENGUS, "Guard Fengus", 429),
+            Boss(D::NPC_SLIPKIK, D::BIT_SLIPKIK, "Guard Slip'kik", 429),
+            Boss(D::NPC_KROMCRUSH, D::BIT_KROMCRUSH, "Captain Kromcrush", 429),
+            Boss(D::NPC_CHORUSH, D::BIT_CHORUSH, "Cho'Rush the Observer", 429),
+            Boss(D::NPC_GORDOK, D::BIT_GORDOK, "King Gordok", 429),
+        };
     }
-    ASSERT_GE(ironbarkIdx, 0) << "Ironbark / Conservatory Door objective missing";
-    ASSERT_GE(lethIdx, 0);
-    ASSERT_GE(alzzinIdx, 0);
-    EXPECT_LT(lethIdx, ironbarkIdx) << "Ironbark must follow the southern bosses";
-    EXPECT_LT(ironbarkIdx, alzzinIdx) << "Ironbark must precede Alzzin";
-    EXPECT_EQ(out[ironbarkIdx].eventId, 1u);
 
-    // Reorder keys: 10/20/30/objective 40/50; real kill-bits untouched.
-    EXPECT_EQ(BossOrderKey(*Find(out, 14327)), 30u);
-    EXPECT_EQ(BossOrderKey(out[ironbarkIdx]), 40u);
-    EXPECT_EQ(BossOrderKey(*Find(out, 11492)), 50u);
-    EXPECT_EQ(Find(out, 11492)->encounterIndex, 3u) << "Alzzin DBC kill-bit intact";
+    // The anchors of `out` that belong to one section, in clear order.
+    std::vector<uint32> DireMaulSectionOrder(std::vector<DungeonBossInfo> const& out,
+                                             std::vector<uint32> const& section)
+    {
+        std::vector<uint32> order;
+        for (DungeonBossInfo const& b : out)
+            if (std::find(section.begin(), section.end(), b.entry) != section.end())
+                order.push_back(b.entry);
+        return order;
+    }
 }
 
-// Dire Maul West: the kill order is fixed (Immol'thar before the friendly-until-
-// his-death Prince), and Immol'thar's five Crystal Generator pylons are added as
-// travel objectives — three before Tendris, two before Immol'thar. Real DBC
-// kill-bits stay intact; objective encounterIndex values are synthetic highs.
-TEST(BossRosterRegistryTest, DireMaulWestPylonsAndOrder)
+// East: Lethtendris, Hydrospawn, Zevrim, Ironbark (OBJ(1), event 1), Alzzin. Zevrim
+// sits right before Ironbark (his DONE brings Ironbark the Redeemed). The reorder
+// leaves the DBC kill bits untouched.
+TEST(BossRosterRegistryTest, DireMaulEastOrderEndsOnIronbarkThenAlzzin)
 {
-    // Arbitrary DBC bit order (deliberately NOT the kill order) to prove the
-    // reorder is what fixes it.
-    std::vector<DungeonBossInfo> base = {
-        Boss(11486, 0, "Prince Tortheldrin", 429),
-        Boss(11496, 1, "Immol'thar", 429),
-        Boss(11487, 2, "Magister Kalendris", 429),
-        Boss(11488, 3, "Illyanna Ravenoak", 429),
-        Boss(11489, 4, "Tendris Warpwood", 429),
-    };
-    std::vector<DungeonBossInfo> out = BossRosterRegistry::Apply(429, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
+    namespace D = DcDireMaul;
+    std::vector<DungeonBossInfo> const out =
+        BossRosterRegistry::Apply(429, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), DireMaulBase());
 
-    // All five West bosses survive with their real kill-bits untouched.
-    ASSERT_NE(Find(out, 11489), nullptr);
-    EXPECT_EQ(Find(out, 11489)->encounterIndex, 4u) << "Tendris DBC kill-bit intact";
-    EXPECT_EQ(Find(out, 11486)->encounterIndex, 0u) << "Prince DBC kill-bit intact";
+    uint32 const ironbark = BossRosterRegistry::ObjectiveEntry(D::OBJ_IRONBARK);
+    std::vector<uint32> const expected = { D::NPC_LETHTENDRIS, D::NPC_HYDROSPAWN, D::NPC_ZEVRIM, ironbark,
+                                           D::NPC_ALZZIN };
+    EXPECT_EQ(DireMaulSectionOrder(out, expected), expected);
 
-    // Reorder keys put the kill order right: Tendris < Illyanna < Kalendris <
-    // Immol'thar < Prince.
-    EXPECT_EQ(BossOrderKey(*Find(out, 11489)), 10u);
-    EXPECT_EQ(BossOrderKey(*Find(out, 11488)), 20u);
-    EXPECT_EQ(BossOrderKey(*Find(out, 11487)), 30u);
-    EXPECT_EQ(BossOrderKey(*Find(out, 11496)), 45u);
-    EXPECT_EQ(BossOrderKey(*Find(out, 11486)), 50u);
+    DungeonBossInfo const* obj = Find(out, ironbark);
+    ASSERT_NE(obj, nullptr);
+    EXPECT_EQ(obj->kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(obj->eventId, D::EVENT_IRONBARK);
+    EXPECT_GE(obj->encounterIndex, 32u) << "a synthetic high, never a real kill bit";
+    EXPECT_EQ(BossOrderKey(*obj), static_cast<uint32>(D::ORDER_IRONBARK));
 
-    // Immol'thar strictly precedes the Prince in the final order.
-    int immolIdx = -1, princeIdx = -1;
-    for (int i = 0; i < (int)out.size(); ++i)
+    EXPECT_EQ(Find(out, D::NPC_ZEVRIM)->encounterIndex, D::BIT_ZEVRIM);
+    EXPECT_EQ(Find(out, D::NPC_HYDROSPAWN)->encounterIndex, D::BIT_HYDROSPAWN);
+    EXPECT_EQ(Find(out, D::NPC_LETHTENDRIS)->encounterIndex, D::BIT_LETHTENDRIS);
+    EXPECT_EQ(Find(out, D::NPC_ALZZIN)->encounterIndex, D::BIT_ALZZIN);
+}
+
+// West: the Warpwood sweep (OBJ(8)..OBJ(14)), then Tendris, Illyanna, Kalendris,
+// the Prince and Immol'thar. The Prince's DONE opens Immol'thar's field (D8), so
+// he dies first. The stock pylon objectives (OBJ(2)..OBJ(7)) are gone.
+TEST(BossRosterRegistryTest, DireMaulWestSweepThenPrinceBeforeImmolthar)
+{
+    namespace D = DcDireMaul;
+    std::vector<DungeonBossInfo> const out =
+        BossRosterRegistry::Apply(429, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), DireMaulBase());
+
+    std::vector<uint32> expected;
+    for (uint32 seq : { 8u, 9u, 10u, 11u, 12u, 13u, 14u })
+        expected.push_back(BossRosterRegistry::ObjectiveEntry(seq));
+    for (uint32 e : { D::NPC_TENDRIS, D::NPC_ILLYANNA, D::NPC_KALENDRIS, D::NPC_PRINCE, D::NPC_IMMOLTHAR })
+        expected.push_back(e);
+    EXPECT_EQ(DireMaulSectionOrder(out, expected), expected);
+
+    for (uint32 seq = D::RETIRED_OBJ_FIRST; seq <= D::RETIRED_OBJ_LAST; ++seq)
+        EXPECT_EQ(Find(out, BossRosterRegistry::ObjectiveEntry(seq)), nullptr)
+            << "retired pylon / skirt objective OBJ(" << seq << ") is back";
+
+    // The West DBC bits differ from the slots; the reorder must not touch them.
+    EXPECT_EQ(Find(out, D::NPC_TENDRIS)->encounterIndex, D::BIT_TENDRIS);
+    EXPECT_EQ(Find(out, D::NPC_ILLYANNA)->encounterIndex, D::BIT_ILLYANNA);
+    EXPECT_EQ(Find(out, D::NPC_KALENDRIS)->encounterIndex, D::BIT_KALENDRIS);
+    EXPECT_EQ(Find(out, D::NPC_PRINCE)->encounterIndex, D::BIT_PRINCE);
+    EXPECT_EQ(Find(out, D::NPC_IMMOLTHAR)->encounterIndex, D::BIT_IMMOLTHAR);
+
+    // REGRESSION GUARD (the stock-era live deadlocks): every sweep objective has a
+    // MODERATE arriveRadius against its ClearRadius. Too small (< 25) and the tank
+    // never "arrives"; too large (> ClearRadius + 20) and the clear no-ops in 0ms.
+    for (uint32 seq = D::OBJ_SWEEP_FIRST; seq <= D::OBJ_SWEEP_LAST; ++seq)
     {
-        if (out[i].entry == 11496)
-            immolIdx = i;
-        if (out[i].entry == 11486)
-            princeIdx = i;
-    }
-    ASSERT_GE(immolIdx, 0);
-    ASSERT_GE(princeIdx, 0);
-    EXPECT_LT(immolIdx, princeIdx) << "Immol'thar must die before the Prince";
-
-    // The five pylon objectives are present, wired to events 4-8, with synthetic
-    // (>= 32, so never confused with a real DBC bit) encounterIndex values.
-    int pylonCount = 0;
-    for (DungeonBossInfo const& b : out)
-    {
-        if (b.kind == DungeonAnchorKind::Objective && b.eventId >= 4 && b.eventId <= 8)
-        {
-            ++pylonCount;
-            EXPECT_GE(b.encounterIndex, 32u)
-                << "pylon objective kill-bit must be synthetic-high";
-        }
-    }
-    EXPECT_EQ(pylonCount, 5) << "all five Crystal Generator objectives present";
-
-    // Two pylons are placed after Kalendris (order 40/41), three before Tendris
-    // (order 5/6/7) — i.e. the northern pair comes after Immol'thar's order in
-    // the list? No: orderOverride 40/41 < Immol'thar's 45, so both northern
-    // pylons precede the Immol'thar engage.
-    EXPECT_LT(BossOrderKey(*Find(out, BossRosterRegistry::ObjectiveEntry(5))), 45u);
-    EXPECT_LT(BossOrderKey(*Find(out, BossRosterRegistry::ObjectiveEntry(6))), 45u);
-    EXPECT_LT(BossOrderKey(*Find(out, BossRosterRegistry::ObjectiveEntry(2))),
-              BossOrderKey(*Find(out, 11489)))
-        << "southern pylon trio routed before Tendris";
-
-    // Barrier-skirt waypoint (OBJ 7) is sequenced strictly between the two
-    // northern pylons (Gen4 OBJ5 -> waypoint -> Gen5 OBJ6) so the route around
-    // Immol'thar's force field is taken between them, and it carries no event.
-    DungeonBossInfo const* wp = Find(out, BossRosterRegistry::ObjectiveEntry(7));
-    ASSERT_NE(wp, nullptr);
-    EXPECT_EQ(wp->kind, DungeonAnchorKind::Objective);
-    EXPECT_EQ(wp->eventId, 0u) << "waypoint is a pure travel anchor (no event)";
-    EXPECT_LT(BossOrderKey(*Find(out, BossRosterRegistry::ObjectiveEntry(5))),
-              BossOrderKey(*wp));
-    EXPECT_LT(BossOrderKey(*wp),
-              BossOrderKey(*Find(out, BossRosterRegistry::ObjectiveEntry(6))));
-
-    // The Warpwood entrance sweep (OBJ 8 west / OBJ 9 east) exists and is ordered
-    // FIRST — before every pylon and Tendris — so the entrance room is swept on
-    // the way in.
-    for (uint32 obj : {8u, 9u})
-    {
-        DungeonBossInfo const* sweep = Find(out, BossRosterRegistry::ObjectiveEntry(obj));
-        ASSERT_NE(sweep, nullptr);
-        EXPECT_LT(BossOrderKey(*sweep),
-                  BossOrderKey(*Find(out, BossRosterRegistry::ObjectiveEntry(2))))
-            << "entrance sweep OBJ" << obj << " precedes crystal generator 1";
-        EXPECT_LT(BossOrderKey(*sweep), BossOrderKey(*Find(out, 11489)));
-    }
-
-    // REGRESSION GUARD: every objective that carries a ClearRadius (the entrance
-    // pre-clear AND the five crystals) must have a MODERATE arriveRadius. Two ways
-    // it has broken live, both guarded here:
-    //   * too SMALL (< the ~10-17yd the tank parks short of an off-mesh GO dais)
-    //     -> the tank never "arrives", thrashes in travel (deadlock). Need >= 25.
-    //   * too LARGE -> the tank "arrives" far from the mobs, the ClearRadius gate
-    //     finds nothing loaded and completes in 0ms (premature no-op). Keep it
-    //     within ~ClearRadius + 20 so "arrived" means "among the mobs".
-    for (uint32 obj : {8u, 9u, 2u, 3u, 4u, 5u, 6u})
-    {
-        DungeonBossInfo const* o = Find(out, BossRosterRegistry::ObjectiveEntry(obj));
+        DungeonBossInfo const* o = Find(out, BossRosterRegistry::ObjectiveEntry(seq));
         ASSERT_NE(o, nullptr);
+        EXPECT_GE(o->eventId, D::EVENT_SWEEP_FIRST);
+        EXPECT_LE(o->eventId, D::EVENT_SWEEP_LAST);
         DungeonEvent const* e = DungeonEventRegistry::Find(429, o->eventId);
         ASSERT_NE(e, nullptr);
         for (auto const& step : e->steps)
             if (step.kind == EventStepKind::ClearRadius)
             {
-                EXPECT_GE(o->arriveRadius, 25.0f)
-                    << "OBJ" << obj << " arriveRadius too small -> deadlock risk";
-                EXPECT_LE(o->arriveRadius, step.radius + 20.0f)
-                    << "OBJ" << obj << " arriveRadius too large -> premature 0ms clear";
+                EXPECT_GE(o->arriveRadius, 25.0f) << "OBJ" << seq;
+                EXPECT_LE(o->arriveRadius, step.radius + 20.0f) << "OBJ" << seq;
             }
+    }
+}
+
+// North: the henchmen in walk order, then the King. Each henchman may YIELD (alive,
+// friendly, no corpse): the instance sets his slot DONE and credits his encounter,
+// so his anchor carries both the DBC bit and the slot, and either ends it. Cho'Rush
+// is never an anchor (credited at the King's DONE). The King keeps his bit.
+TEST(BossRosterRegistryTest, DireMaulNorthHenchmenEndOnBitOrSlot)
+{
+    namespace D = DcDireMaul;
+    std::vector<DungeonBossInfo> const out =
+        BossRosterRegistry::Apply(429, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), DireMaulBase());
+
+    EXPECT_EQ(Find(out, D::NPC_CHORUSH), nullptr) << "Cho'Rush is never killed: no anchor";
+
+    std::vector<uint32> const expected = { D::NPC_MOLDAR, D::NPC_KREEG, D::NPC_FENGUS, D::NPC_SLIPKIK,
+                                           D::NPC_KROMCRUSH, D::NPC_GORDOK };
+    EXPECT_EQ(DireMaulSectionOrder(out, expected), expected);
+
+    struct Henchman { uint32 entry; uint32 bit; uint32 slot; };
+    Henchman const henchmen[] = {
+        { D::NPC_MOLDAR, D::BIT_MOLDAR, D::SLOT_MOLDAR },
+        { D::NPC_KREEG, D::BIT_KREEG, D::SLOT_KREEG },
+        { D::NPC_FENGUS, D::BIT_FENGUS, D::SLOT_FENGUS },
+        { D::NPC_SLIPKIK, D::BIT_SLIPKIK, D::SLOT_SLIPKIK },
+        { D::NPC_KROMCRUSH, D::BIT_KROMCRUSH, D::SLOT_KROMCRUSH },
+    };
+    for (Henchman const& h : henchmen)
+    {
+        DungeonBossInfo const* b = Find(out, h.entry);
+        ASSERT_NE(b, nullptr) << h.entry;
+        EXPECT_EQ(b->kind, DungeonAnchorKind::Boss);
+        EXPECT_EQ(b->encounterIndex, h.bit) << h.entry << ": the mask bit a yield credits";
+        EXPECT_EQ(b->doneBossStateIndex, static_cast<int32>(h.slot)) << h.entry << ": the slot a yield sets DONE";
+        EXPECT_EQ(b->mapId, 429u);
+        EXPECT_NE(b->x, 0.0f);
+
+        // The picker's rule: a henchman whose slot reads DONE is finished, and one
+        // still in progress is not (a yield is never waited on as a kill).
+        EXPECT_EQ(AnchorDoneByInstanceValues(*b, /*DONE*/ 3, 0), DcAnchorDoneVia::BossState);
+        EXPECT_EQ(AnchorDoneByInstanceValues(*b, /*IN_PROGRESS*/ 1, 0), DcAnchorDoneVia::None);
+    }
+
+    DungeonBossInfo const* gordok = Find(out, D::NPC_GORDOK);
+    ASSERT_NE(gordok, nullptr);
+    EXPECT_EQ(gordok->encounterIndex, D::BIT_GORDOK);
+    EXPECT_EQ(gordok->doneBossStateIndex, -1) << "the King is a kill";
+}
+
+// The heroic difficulty uses the same patch (no difficulty gate): the same order
+// and the same completion signals.
+TEST(BossRosterRegistryTest, DireMaulHeroicMatchesNormal)
+{
+    std::vector<DungeonBossInfo> const normal =
+        BossRosterRegistry::Apply(429, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), DireMaulBase());
+    std::vector<DungeonBossInfo> const heroic =
+        BossRosterRegistry::Apply(429, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_HEROIC), DireMaulBase());
+    ASSERT_EQ(normal.size(), heroic.size());
+    for (std::size_t i = 0; i < normal.size(); ++i)
+    {
+        EXPECT_EQ(normal[i].entry, heroic[i].entry) << i;
+        EXPECT_EQ(normal[i].encounterIndex, heroic[i].encounterIndex) << i;
+        EXPECT_EQ(normal[i].doneBossStateIndex, heroic[i].doneBossStateIndex) << i;
     }
 }
 
@@ -1465,50 +1484,6 @@ TEST(BossRosterRegistryTest, MaraudonDropsRotgrip)
     DungeonBossInfo const* princess = Find(out, 12201);
     ASSERT_NE(princess, nullptr);
     EXPECT_EQ(princess->encounterIndex, 7u);
-}
-
-// --- Apply: Dire Maul North drops Cho'Rush -------------------------------
-
-// Cho'Rush the Observer carries a real DungeonEncounter row but his SmartAI
-// sets faction 35 (friendly to all) 5s after spawn and never reverts, so his
-// kill-bit can never be set. Left in, he is the anchor the North clear parks on
-// forever (tr-20260816-061103-16 idled on him for 40 minutes after King Gordok
-// died). The rest of the North roster must survive untouched and in order.
-TEST(BossRosterRegistryTest, DireMaulNorthDropsChoRush)
-{
-    // The auto-derived North list as BossSpawnIndex emits it (DBC bits).
-    std::vector<DungeonBossInfo> base = {
-        Boss(14326, 1, "Guard Mol'dar", 429),
-        Boss(14322, 2, "Stomper Kreeg", 429),
-        Boss(14321, 3, "Guard Fengus", 429),
-        Boss(14323, 4, "Guard Slip'kik", 429),
-        Boss(14325, 5, "Captain Kromcrush", 429),
-        Boss(14324, 6, "Cho'Rush the Observer", 429),
-        Boss(11501, 7, "King Gordok", 429),
-    };
-
-    std::vector<DungeonBossInfo> const out =
-        BossRosterRegistry::Apply(429, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
-
-    EXPECT_EQ(Find(out, 14324), nullptr)
-        << "Cho'Rush is permanently friendly — he must not be in the clear list";
-
-    // The North bosses that remain keep their DBC order. (Dire Maul shares ONE
-    // map-429 patch across wings, so Apply() also appends the East/West
-    // objectives — filter to real creatures before checking the order.)
-    std::vector<uint32> kept;
-    for (DungeonBossInfo const& b : out)
-        if (b.kind != DungeonAnchorKind::Objective)
-            kept.push_back(b.entry);
-
-    std::vector<uint32> const expected = {14326, 14322, 14321, 14323, 14325, 11501};
-    EXPECT_EQ(kept, expected) << "North clear order changed";
-
-    // King Gordok (the real end boss, one bit after Cho'Rush) keeps his own
-    // kill-bit: removing Cho'Rush must not renumber anything.
-    DungeonBossInfo const* gordok = Find(out, 11501);
-    ASSERT_NE(gordok, nullptr);
-    EXPECT_EQ(gordok->encounterIndex, 7u);
 }
 
 // Utgarde Keep (574): the three forge objectives must sort AHEAD of all three

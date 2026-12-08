@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
@@ -269,6 +270,40 @@ namespace
         { 230, 9019,  36.0f, {} }, // Blackrock Depths — Emperor Dagran Thaurissan
         { 429, 14354,  50.0f, {} }, // Dire Maul East — Pusillin
 
+        // Dire Maul (429), the rework. Not script radii: no boss here calls for
+        // help by script. Each row is the pack a fight at the boss would wake,
+        // measured from the live spawns (3D, wander included); the reasoning per
+        // row is in DcDireMaul::*_ROOM_* (DireMaulData.h). Units on another floor
+        // inside a 3D sphere (Zevrim's, Slip'kik's) are dropped by the level
+        // filter. The map's room gate is DireMaulEvents 429/18. No row for
+        // Lethtendris, Tendris, the Prince, Immol'thar or Kromcrush: nothing
+        // stands in their fights that the walk in does not already kill.
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_HYDROSPAWN, DcDireMaul::HYDROSPAWN_ROOM_RADIUS, {},
+          /*hasYBand*/ true, DcDireMaul::HYDROSPAWN_ROOM_MIN_Y, DcDireMaul::HYDROSPAWN_ROOM_MAX_Y,
+          DcDireMaul::HYDROSPAWN_ROOM_PULLOUT },
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_ZEVRIM, DcDireMaul::ZEVRIM_ROOM_RADIUS, {} },
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_ALZZIN, DcDireMaul::ALZZIN_ROOM_RADIUS, {} },
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_ILLYANNA, DcDireMaul::ILLYANNA_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcDireMaul::ILLYANNA_ROOM_PULLOUT },
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_KALENDRIS, DcDireMaul::KALENDRIS_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcDireMaul::KALENDRIS_ROOM_PULLOUT },
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_MOLDAR, DcDireMaul::MOLDAR_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcDireMaul::MOLDAR_ROOM_PULLOUT },
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_KREEG, DcDireMaul::KREEG_ROOM_RADIUS, {} },
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_FENGUS, DcDireMaul::FENGUS_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcDireMaul::FENGUS_ROOM_PULLOUT, /*skirtRadius*/ 0.0f,
+          /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
+          /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
+          /*hasRoomCenter*/ true, DcDireMaul::FENGUS_ROOM_CENTER.x, DcDireMaul::FENGUS_ROOM_CENTER.y,
+          DcDireMaul::FENGUS_ROOM_CENTER.z },
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_SLIPKIK, DcDireMaul::SLIPKIK_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
+          DcDireMaul::SLIPKIK_ROOM_PULLOUT, /*skirtRadius*/ 0.0f,
+          /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
+          /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
+          /*hasRoomCenter*/ true, DcDireMaul::SLIPKIK_ROOM_CENTER.x, DcDireMaul::SLIPKIK_ROOM_CENTER.y,
+          DcDireMaul::SLIPKIK_ROOM_CENTER.z },
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_GORDOK, DcDireMaul::GORDOK_ROOM_RADIUS, {} },
+
         // Upper Blackrock Spire (229) — General Drakkisath. NOT a script radius:
         // his own engage only DoZoneInCombats his two Chromatic Elite Guards (his
         // formation, fought with him). The room around him is the problem — 14
@@ -325,9 +360,9 @@ namespace
         // showed it clearing the Eldreth ghosts standing behind him (which don't
         // assist the pull) while the mobs that actually matter — the Warpwood
         // treants in the entrance room ~200yd south, on a higher floor — sit far
-        // outside any sane boss radius. That room is cleared instead by an
-        // anchored ClearRadius objective co-located with crystal generator 1
-        // (DireMaulEvents 429/11 / BossRosterRegistry OBJ(8)), ordered first.
+        // outside any sane boss radius. That room is cleared instead by the
+        // Warpwood sweep's anchored ClearRadius objectives (DireMaulEvents
+        // 429/11-17 / OBJ(8)-OBJ(14)), ordered first.
 
         // Trial of the Champion (650) — Grand Champions, CallForHelp(100) on
         // unmount. Both faction rosters flagged; the other live champions are

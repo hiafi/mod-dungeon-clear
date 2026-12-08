@@ -178,11 +178,12 @@ TEST(DcDoorPolicyTest, ScholomanceStratholmeAndDireMaulNorthKeyedDoorsAreExempt)
     EXPECT_TRUE(DcEventDoorRegistry::IsKeyExempt(175357));   // Gauntlet Gate
     EXPECT_TRUE(DcEventDoorRegistry::IsKeyExempt(175368));   // Service Entrance Gate
 
-    // Dire Maul North: the two Gordok doors (also covered by map-429 events 2/3)
-    // and the North wing's Crescent Key door, which has no event.
+    // Dire Maul North: the two Gordok doors (also covered by map-429 events 2/3).
+    // The North wing's Crescent Key door is sealed by the rework (s7 #14 A), so it
+    // is NOT exempt: a Use() would open it past its lock.
     EXPECT_TRUE(DcEventDoorRegistry::IsKeyExempt(177219));   // Gordok Courtyard Door
     EXPECT_TRUE(DcEventDoorRegistry::IsKeyExempt(177217));   // Gordok Inner Door
-    EXPECT_TRUE(DcEventDoorRegistry::IsKeyExempt(179549));   // DM North Crescent Key door
+    EXPECT_FALSE(DcEventDoorRegistry::IsKeyExempt(179549));  // DM North Crescent Key door (sealed)
 
     // Still scoped to DOORS in those dungeons, and still not a lock-level rule:
     // the script-driven gates and the keyed non-door objects stay untouched.

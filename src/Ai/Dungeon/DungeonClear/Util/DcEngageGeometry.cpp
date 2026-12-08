@@ -1183,10 +1183,10 @@ namespace
     // GO entries that are TYPED as GAMEOBJECT_TYPE_DOOR but are encounter
     // force-fields / spell-visual barriers, NOT navigation doors the tank can or
     // should open. They are raised/dropped by the encounter (e.g. Immol'thar's
-    // prison dome falls when his five demon crystals are destroyed), the navmesh
-    // already routes correctly past/around them, and the bot has no way to "open"
-    // one — so left in the door predicates they read as a permanently-shut
-    // corridor blocker and the run auto-pauses in front of thin air. Observed in
+    // prison dome opens at Prince Tortheldrin's DONE in the Dire Maul rework, and
+    // the clear kills the Prince first), the navmesh already routes correctly
+    // past/around them, and the bot has no way to "open" one, so left in the door
+    // predicates they read as a permanently-shut corridor blocker and the run auto-pauses in front of thin air. Observed in
     // Dire Maul West: the path to Prince Tortheldrin grazes the Magic Vortex
     // doodad (179506) and the run paused "blocked by a door" right after
     // Immol'thar died, though nothing was in the way.

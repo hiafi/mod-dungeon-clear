@@ -15,6 +15,7 @@
 #include "Log.h"
 #include "PlayerbotAIConfig.h"
 
+#include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
@@ -173,9 +174,20 @@ namespace DcTestDungeonRegistry
             { "lbrs",            "Lower Blackrock Spire",         229,    78.51f,  -225.04f,   49.84f, 5.100f, 58, "LBRS" },
             { "ubrs",            "Upper Blackrock Spire",         229,   105.00f,  -320.00f,   65.50f, 0.041f, 60, "UBRS",
               0, nullptr, {}, {}, 0, 0, /*noProgressS*/ 900 },
-            { "dm-east",         "Dire Maul: East",               429,    44.45f,  -154.82f,   -2.71f, 0.000f, 58, "East" },
-            { "dm-west",         "Dire Maul: West",               429,   -62.97f,   159.87f,   -3.46f, 3.148f, 60, "West" },
-            { "dm-north",        "Dire Maul: North",              429,   255.25f,   -16.06f,   -2.59f, 4.700f, 60, "North" },
+            // Dire Maul, the rework (DireMaulEvents): three Finder sections on map 429,
+            // each its own run from its own Finder start (East 34 / 329, West 36 / 330,
+            // North 38 / 331). All three run at 60, normal and heroic (East's stock 58
+            // is raised: the build's band is 55 to 60 and the sections share one gear
+            // rung). No no-progress override: every leg is boss to boss through trash.
+            { "dm-east",         "Dire Maul: East",               429,  DcDireMaul::EAST_START.x,
+              DcDireMaul::EAST_START.y, DcDireMaul::EAST_START.z, DcDireMaul::EAST_START.o,
+              DcDireMaul::RUN_LEVEL, "East", /*heroicLevel*/ DcDireMaul::HEROIC_LEVEL },
+            { "dm-west",         "Dire Maul: West",               429,  DcDireMaul::WEST_START.x,
+              DcDireMaul::WEST_START.y, DcDireMaul::WEST_START.z, DcDireMaul::WEST_START.o,
+              DcDireMaul::RUN_LEVEL, "West", /*heroicLevel*/ DcDireMaul::HEROIC_LEVEL },
+            { "dm-north",        "Dire Maul: North",              429,  DcDireMaul::NORTH_START.x,
+              DcDireMaul::NORTH_START.y, DcDireMaul::NORTH_START.z, DcDireMaul::NORTH_START.o,
+              DcDireMaul::RUN_LEVEL, "North", /*heroicLevel*/ DcDireMaul::HEROIC_LEVEL },
             { "scholo",          "Scholomance",                   289,   196.37f,   127.05f,  134.91f, 6.090f, 60, "" },
             { "strat",           "Stratholme",                    329,  3593.15f, -3646.56f,  138.50f, 5.330f, 60, "" },
             // --- The Burning Crusade --------------------------------------

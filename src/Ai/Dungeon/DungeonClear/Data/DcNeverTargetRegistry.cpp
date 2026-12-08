@@ -5,6 +5,8 @@
 
 #include "DcNeverTargetRegistry.h"
 
+#include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
+
 namespace
 {
     // ---- the table ------------------------------------------------------
@@ -408,6 +410,34 @@ namespace
         // must never path to that room (D14H's contract). BOXED to the room
         // (x 1148-1169, y 1334-1362 with margin).
         { 189, 4542, 1146.0f, 1171.0f, 1332.0f, 1364.0f },  // Scarlet Monastery — Fairbanks, his room only
+
+        // --- Dire Maul (429), the rework --------------------------------------
+        //
+        // Class 2: Pimgib (14349) is Lethtendris's half. He waits in the Web
+        // (-47, -450, 16.4) and joins her fight; a clear that pulled him on his
+        // own would split the encounter. He is fought when her fight brings him.
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_PIMGIB },  // Dire Maul East: Pimgib (Lethtendris's half)
+        //
+        // Class 1: Cho'Rush the Observer (14324) is never killed. He joins King
+        // Gordok's fight and the instance credits his encounter at the King's DONE
+        // (s7 #8 A); a clear that picked him would chase a unit that cannot end in
+        // a kill. The roster removes his anchor (DireMaulEvents).
+        { DcDireMaul::MAP_ID, DcDireMaul::NPC_CHORUSH },  // Dire Maul North: Cho'Rush the Observer
+        //
+        // Class 2: Kromcrush's squad (301710-301713) waits in four ranks 30 to
+        // 60yd behind him (x 657.6-687.6, y 474.2-489.2) and marches in rank by
+        // rank during his fight (D14). Picking a waiting rank would start his
+        // encounter from the back. BOXED to the ranks' spot, so a squad member
+        // that marched in is fought wherever the fight is (the combat engine owns
+        // it either way).
+        { DcDireMaul::MAP_ID, 301710, DcDireMaul::SQUAD_MIN_X, DcDireMaul::SQUAD_MAX_X, DcDireMaul::SQUAD_MIN_Y,
+          DcDireMaul::SQUAD_MAX_Y },  // Dire Maul North: Kromcrush's squad (Captain), waiting
+        { DcDireMaul::MAP_ID, 301711, DcDireMaul::SQUAD_MIN_X, DcDireMaul::SQUAD_MAX_X, DcDireMaul::SQUAD_MIN_Y,
+          DcDireMaul::SQUAD_MAX_Y },  // Dire Maul North: Kromcrush's squad (Reaver), waiting
+        { DcDireMaul::MAP_ID, 301712, DcDireMaul::SQUAD_MIN_X, DcDireMaul::SQUAD_MAX_X, DcDireMaul::SQUAD_MIN_Y,
+          DcDireMaul::SQUAD_MAX_Y },  // Dire Maul North: Kromcrush's squad (Mastiff), waiting
+        { DcDireMaul::MAP_ID, 301713, DcDireMaul::SQUAD_MIN_X, DcDireMaul::SQUAD_MAX_X, DcDireMaul::SQUAD_MIN_Y,
+          DcDireMaul::SQUAD_MAX_Y },  // Dire Maul North: Kromcrush's squad (Mage-Lord), waiting
     };
 }
 
