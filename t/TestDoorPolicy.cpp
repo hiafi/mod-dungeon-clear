@@ -257,8 +257,9 @@ TEST(DcDoorPolicyTest, ShadowfangKeepEventGatesAreScriptOnly)
     EXPECT_TRUE(DcEventDoorRegistry::IsScriptOnly(18971));   // Arugal's Lair
 
     // Not a blanket refusal of lock-85 doors: the plainly clickable ones the
-    // tank must keep opening stay openable.
-    EXPECT_FALSE(DcEventDoorRegistry::IsScriptOnly(104600));  // SM High Inquisitor's
+    // tank must keep opening stay openable. (The SM High Inquisitor's Door
+    // 104600 was the other example until the Scarlet Monastery rework gave it
+    // to the instance: it is script-only now, DcEventDoorRegistry.h.)
     EXPECT_FALSE(DcEventDoorRegistry::IsScriptOnly(183049));  // Steamvault Main Chambers
     EXPECT_FALSE(DcEventDoorRegistry::IsScriptOnly(0));
 }

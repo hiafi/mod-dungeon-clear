@@ -371,6 +371,17 @@ namespace
             // RescueFromLibraryPit) teleports the party out and reports Done.
             // Repeatable: never latched, a second fall re-fires it.
             {532, 4},
+            // Zul'Gurub (the rework) "Kill the Vilebranch Speaker":
+            // MandokirSpeakerDue reads true only while the tank is within 90yd
+            // (2D, MANDOKIR_SPEAKER_ACTIVATE) of Mandokir's fight spot with him
+            // next and idle; its clears and the Speaker kill happen there, so
+            // nothing completes from afar. Repeatable: he respawns on a reset.
+            {309, 2},
+            // Zul'Gurub (the rework) "Clear the bowl under Jeklik's ledge":
+            // JeklikBowlDue first arms only with the tank within 100yd (2D,
+            // JEKLIK_BOWL_ACTIVATE) of the bowl's ground spot, then stays due
+            // through its latch while she is next, idle and out of combat.
+            {309, 6},
         };
         for (Row const& r : kRows)
             if (r.mapId == mapId && r.eventId == eventId)
