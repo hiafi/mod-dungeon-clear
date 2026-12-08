@@ -15,6 +15,12 @@
 
 AC_ADD_SCRIPT("${CMAKE_CURRENT_LIST_DIR}/src")
 
+# New files added: Action/DcDireMaulKromcrushAction.cpp
+#   (Dire Maul North, Captain Kromcrush: the leader tank pulls the next waiting
+#    squad rank early from its pull spot once no squad member stands (HANDOFF
+#    s10 R16); the decision is DcDireMaul::ShouldPullNextRank in DireMaulData.h,
+#    pinned by t/TestDireMaul.)
+
 # New files added: Data/Events/GnomereganEvents.cpp
 #   (Gnomeregan, map 90 - the rework's clear order, its two Finder sections and
 #    the full clear as run wings, the Workshop Door clicked from the inside on

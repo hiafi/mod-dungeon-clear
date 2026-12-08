@@ -681,6 +681,20 @@ public:
     bool IsActive() override;
 };
 
+// DIRE MAUL NORTH ONLY, combat engine, the elected leader of a running clear:
+// Captain Kromcrush is fighting, no called squad member stands and a rank still
+// waits (HANDOFF s10 R16), so the tank walks onto that rank's pull spot. Free on
+// every other map: the first test is the map id. See DcDireMaulKromcrushAction.cpp.
+class DungeonClearKromcrushRankPullTrigger : public Trigger
+{
+public:
+    DungeonClearKromcrushRankPullTrigger(PlayerbotAI* botAI)
+        : Trigger(botAI, "dungeon clear kromcrush rank pull", 1)
+    {
+    }
+    bool IsActive() override;
+};
+
 // THE OCULUS ONLY: active for a member that sits on a drake, or whose party plan
 // (the flight driver's, DcOculusPlanView) has something for the riders to do.
 // Free on every other map — the first test is an integer compare on the map id.

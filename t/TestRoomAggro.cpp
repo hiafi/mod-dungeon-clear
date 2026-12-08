@@ -9,6 +9,7 @@
 
 #include "gtest/gtest.h"
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
@@ -1517,4 +1518,152 @@ TEST(RoomAggroRegistryTest, StockadeHamhockAndBazilClearTheHall)
         EXPECT_GT(StockadeDist(S::BAZIL_SPAWN, u), b->pullOutRadius + 0.5f) << p.x;
         EXPECT_LT(StockadeDist(S::BAZIL_SPAWN, u), S::BOSS_DETECTION) << p.x;   // why they go first
     }
+}
+
+// --- Dire Maul (429), the rework ------------------------------------------------
+// Live spawns (acore_world.creature, 2026-12-07): position and wander distance. The
+// pull-out (or, with none, the computed boss sphere the room value applies live)
+// decides what comes with the boss; these checks use the row's pull-out, so a row
+// without one is checked only for its radius and band.
+namespace
+{
+    struct DmUnit
+    {
+        float x, y, z, wander;
+        char const* name;
+    };
+
+    bool DmKept(RoomAggroBoss const& r, DcDireMaul::Point const& boss, DmUnit const& u)
+    {
+        float const toBoss = std::sqrt((boss.x - u.x) * (boss.x - u.x) + (boss.y - u.y) * (boss.y - u.y) +
+                                       (boss.z - u.z) * (boss.z - u.z));
+        float const toRoom = RoomAggroRegistry::RoomDistance(r, boss.x, boss.y, boss.z, u.x, u.y, u.z);
+        return RoomAggroRegistry::InRoomBand(r, u.y) &&
+               RoomAggroRegistry::IsRoomTrashAt(r, 13036, toRoom, toBoss, r.pullOutRadius);
+    }
+
+    RoomAggroBoss const* DmRow(uint32 boss, float radius, float pullOut)
+    {
+        RoomAggroBoss const* r = RoomAggroRegistry::Find(DcDireMaul::MAP_ID, boss);
+        EXPECT_NE(r, nullptr) << boss;
+        if (!r)
+            return nullptr;
+        EXPECT_FLOAT_EQ(r->radius, radius) << boss;
+        EXPECT_FLOAT_EQ(r->pullOutRadius, pullOut) << boss;
+        EXPECT_FLOAT_EQ(r->skirtRadius, 0.0f) << boss;
+        EXPECT_FALSE(r->hasCampBox) << boss;
+        EXPECT_TRUE(r->memberEntries.empty()) << boss;
+        return r;
+    }
+}
+
+TEST(RoomAggroRegistryTest, DireMaulRowsAndTheBossesWithout)
+{
+    namespace D = DcDireMaul;
+    // The bosses whose fights have no pack the walk in leaves standing.
+    for (uint32 none : { D::NPC_LETHTENDRIS, D::NPC_TENDRIS, D::NPC_PRINCE, D::NPC_IMMOLTHAR, D::NPC_KROMCRUSH })
+        EXPECT_EQ(RoomAggroRegistry::Find(D::MAP_ID, none), nullptr) << none;
+    // Pusillin's stock row stays.
+    EXPECT_NE(RoomAggroRegistry::Find(D::MAP_ID, D::NPC_PUSILLIN), nullptr);
+}
+
+TEST(RoomAggroRegistryTest, DireMaulEastRooms)
+{
+    namespace D = DcDireMaul;
+    // Hydrospawn: the imp pack on his floor, dragged out; the band keeps Zevrim's
+    // floor above (y -435 to -444) out.
+    RoomAggroBoss const* hydro = DmRow(D::NPC_HYDROSPAWN, D::HYDROSPAWN_ROOM_RADIUS, D::HYDROSPAWN_ROOM_PULLOUT);
+    ASSERT_NE(hydro, nullptr);
+    EXPECT_TRUE(hydro->hasYBand);
+    for (DmUnit const& u : { DmUnit{ -3.1f, -456.8f, -58.5f, 2.0f, "Imp 248395" },
+                             DmUnit{ -6.9f, -459.4f, -58.5f, 2.0f, "Hellcaller 248391" },
+                             DmUnit{ -14.2f, -460.9f, -58.6f, 2.0f, "Imp 248393" } })
+        EXPECT_TRUE(DmKept(*hydro, D::HYDROSPAWN_SPAWN, u)) << u.name;
+    for (DmUnit const& u : { DmUnit{ 4.6f, -437.2f, -37.9f, 2.0f, "Hellcaller 248423 (Zevrim's floor)" },
+                             DmUnit{ 21.9f, -408.8f, -58.5f, 0.0f, "Spores 247565" } })
+        EXPECT_FALSE(DmKept(*hydro, D::HYDROSPAWN_SPAWN, u)) << u.name;
+
+    // Zevrim: his floor's imps at 36 to 43yd; Hydrospawn (46.3) is outside.
+    RoomAggroBoss const* zevrim = DmRow(D::NPC_ZEVRIM, D::ZEVRIM_ROOM_RADIUS, 0.0f);
+    ASSERT_NE(zevrim, nullptr);
+    for (DmUnit const& u : { DmUnit{ -1.0f, -435.3f, -38.0f, 2.0f, "Imp 248428" },
+                             DmUnit{ 7.7f, -443.7f, -37.9f, 2.0f, "Imp 248427" } })
+        EXPECT_TRUE(DmKept(*zevrim, D::ZEVRIM_SPAWN, u)) << u.name;
+    EXPECT_FALSE(DmKept(*zevrim, D::ZEVRIM_SPAWN, { D::HYDROSPAWN_SPAWN.x, D::HYDROSPAWN_SPAWN.y,
+                                                    D::HYDROSPAWN_SPAWN.z, 0.0f, "Hydrospawn" }));
+
+    // Alzzin: the Spores and the lasher pack.
+    RoomAggroBoss const* alzzin = DmRow(D::NPC_ALZZIN, D::ALZZIN_ROOM_RADIUS, 0.0f);
+    ASSERT_NE(alzzin, nullptr);
+    for (DmUnit const& u : { DmUnit{ 242.9f, -420.1f, -119.9f, 0.0f, "Spores 247562" },
+                             DmUnit{ 290.4f, -470.0f, -119.9f, 2.0f, "Death Lash 248543" },
+                             DmUnit{ 292.8f, -482.1f, -119.0f, 2.0f, "Whip Lasher 248548" } })
+        EXPECT_TRUE(DmKept(*alzzin, D::ALZZIN_SPAWN, u)) << u.name;
+}
+
+TEST(RoomAggroRegistryTest, DireMaulWestRooms)
+{
+    namespace D = DcDireMaul;
+    // Illyanna: the undead around her balcony are dragged out; Ferra comes with her.
+    RoomAggroBoss const* illyanna = DmRow(D::NPC_ILLYANNA, D::ILLYANNA_ROOM_RADIUS, D::ILLYANNA_ROOM_PULLOUT);
+    ASSERT_NE(illyanna, nullptr);
+    for (DmUnit const& u : { DmUnit{ -105.7f, 535.6f, 28.7f, 0.0f, "Rotting Highborne 247961" },
+                             DmUnit{ -61.6f, 526.8f, 28.7f, 0.0f, "Sorcerer 247880" },
+                             DmUnit{ -54.9f, 568.5f, 28.7f, 0.0f, "Darter 247588" } })
+        EXPECT_TRUE(DmKept(*illyanna, D::ILLYANNA_SPAWN, u)) << u.name;
+    EXPECT_FALSE(DmKept(*illyanna, D::ILLYANNA_SPAWN, { -87.3f, 543.8f, 28.6f, 0.0f, "Ferra" }));
+
+    // Kalendris: everything in his hall is dragged out before him.
+    RoomAggroBoss const* kalendris =
+        DmRow(D::NPC_KALENDRIS, D::KALENDRIS_ROOM_RADIUS, D::KALENDRIS_ROOM_PULLOUT);
+    ASSERT_NE(kalendris, nullptr);
+    for (DmUnit const& u : { DmUnit{ 32.1f, 567.0f, -4.3f, 8.0f, "Apparition 247893" },
+                             DmUnit{ 33.9f, 557.8f, -4.3f, 8.0f, "Spirit 247907" },
+                             DmUnit{ 21.8f, 551.8f, -4.4f, 8.0f, "Phantasm 247934" },
+                             DmUnit{ 54.1f, 542.7f, -4.4f, 8.0f, "Apparition 247889" } })
+        EXPECT_TRUE(DmKept(*kalendris, D::KALENDRIS_SPAWN, u)) << u.name;
+}
+
+TEST(RoomAggroRegistryTest, DireMaulNorthRooms)
+{
+    namespace D = DcDireMaul;
+    RoomAggroBoss const* moldar = DmRow(D::NPC_MOLDAR, D::MOLDAR_ROOM_RADIUS, D::MOLDAR_ROOM_PULLOUT);
+    ASSERT_NE(moldar, nullptr);
+    for (DmUnit const& u : { DmUnit{ 404.8f, 9.2f, -25.0f, 5.0f, "Mastiff 248176" },
+                             DmUnit{ 415.3f, -37.1f, -23.9f, 0.0f, "Mastiff 248108" },
+                             DmUnit{ 404.6f, 33.3f, -25.3f, 0.0f, "Mastiff 248180" } })
+        EXPECT_TRUE(DmKept(*moldar, D::MOLDAR_SPAWN, u)) << u.name;
+
+    RoomAggroBoss const* kreeg = DmRow(D::NPC_KREEG, D::KREEG_ROOM_RADIUS, 0.0f);
+    ASSERT_NE(kreeg, nullptr);
+    for (DmUnit const& u : { DmUnit{ 469.8f, 66.3f, -3.8f, 0.0f, "Brute 247719" },
+                             DmUnit{ 479.5f, 59.2f, -3.8f, 0.0f, "Mage-Lord 247757" } })
+        EXPECT_TRUE(DmKept(*kreeg, D::KREEG_SPAWN, u)) << u.name;
+
+    // The two patrolling guards: a fixed room on their courtyard / hall.
+    RoomAggroBoss const* fengus = DmRow(D::NPC_FENGUS, D::FENGUS_ROOM_RADIUS, D::FENGUS_ROOM_PULLOUT);
+    ASSERT_NE(fengus, nullptr);
+    EXPECT_TRUE(fengus->hasRoomCenter);
+    EXPECT_FLOAT_EQ(fengus->roomCenterX, D::FENGUS_ROOM_CENTER.x);
+    RoomAggroBoss const* slipkik = DmRow(D::NPC_SLIPKIK, D::SLIPKIK_ROOM_RADIUS, D::SLIPKIK_ROOM_PULLOUT);
+    ASSERT_NE(slipkik, nullptr);
+    EXPECT_TRUE(slipkik->hasRoomCenter);
+    EXPECT_FLOAT_EQ(slipkik->roomCenterY, D::SLIPKIK_ROOM_CENTER.y);
+    // Neither room reaches the other section's walk: Kreeg's spot and the King's
+    // hall are outside both.
+    EXPECT_GT(RoomAggroRegistry::RoomDistance(*fengus, D::FENGUS_SPAWN.x, D::FENGUS_SPAWN.y, D::FENGUS_SPAWN.z,
+                                              D::KREEG_SPAWN.x, D::KREEG_SPAWN.y, D::KREEG_SPAWN.z),
+              fengus->radius);
+    EXPECT_GT(RoomAggroRegistry::RoomDistance(*slipkik, D::SLIPKIK_SPAWN.x, D::SLIPKIK_SPAWN.y,
+                                              D::SLIPKIK_SPAWN.z, D::GORDOK_SPAWN.x, D::GORDOK_SPAWN.y,
+                                              D::GORDOK_SPAWN.z),
+              slipkik->radius);
+
+    // The King: the three Mastiffs at his door. Cho'Rush (10.6yd) comes with him.
+    RoomAggroBoss const* king = DmRow(D::NPC_GORDOK, D::GORDOK_ROOM_RADIUS, 0.0f);
+    ASSERT_NE(king, nullptr);
+    for (DmUnit const& u : { DmUnit{ 792.7f, 495.5f, 37.3f, 5.0f, "Mastiff 248146" },
+                             DmUnit{ 780.9f, 483.8f, 36.0f, 0.0f, "Mastiff 248145" },
+                             DmUnit{ 778.8f, 490.1f, 35.1f, 5.0f, "Mastiff 248147" } })
+        EXPECT_TRUE(DmKept(*king, D::GORDOK_SPAWN, u)) << u.name;
 }

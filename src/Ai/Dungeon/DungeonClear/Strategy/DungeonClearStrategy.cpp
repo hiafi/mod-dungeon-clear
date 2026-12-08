@@ -599,6 +599,15 @@ void DungeonClearCombatStrategy::InitTriggers(std::vector<TriggerNode*>& trigger
         "dungeon clear lyceum close up",
         { NextAction("dungeon clear lyceum close up", DcRel::LyceumCloseUp) }));
 
+    // Dire Maul North only, combat engine, the leader tank: Captain Kromcrush's
+    // early rank pull (HANDOFF s10 R16: no 12% floor; the bot group brings the
+    // next rank in as soon as no squad member stands, so the squad dies before
+    // the hold line). Inert everywhere else: the trigger's first test is the map
+    // id. See DungeonClearKromcrushRankPullTrigger.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear kromcrush rank pull",
+        { NextAction("dungeon clear kromcrush rank pull", DcRel::KromcrushRankPull) }));
+
     // The Oculus only: the rider rung, combat side. See the non-combat copy; the
     // stand-down exempts it by name (DcBossStandDown::ClassifyAction), because the
     // Eregos fight is fought entirely from this rung.

@@ -6,6 +6,7 @@
 #include "gtest/gtest.h"
 
 #include "Ai/Dungeon/DungeonClear/Data/DcNeverTargetRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 
 // The Nexus's Crystalline Frayer is the row this registry exists for. It cannot
 // be killed while Ormorok lives (npc_crystalline_frayer::DamageTaken discards the
@@ -228,4 +229,45 @@ TEST(DcNeverTargetRegistryTest, ScarletMonasteryNeverGoesLookingForMograineOrFai
     EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(189, 3977));
     EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(189, 3975));
     EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(189, 300956));
+}
+
+// --- Dire Maul (429), the rework ---------------------------------------------------
+//
+// Pimgib (Lethtendris's half) and Cho'Rush (the King's judge, never killed) are
+// never clear targets, map-wide. Kromcrush's squad is boxed to its waiting ranks
+// (30 to 60yd behind him on +x): once a rank marches in, it is fought wherever the
+// fight is. Kromcrush, the King, Lethtendris and the stock Gordok trash stay targets.
+TEST(DcNeverTargetRegistryTest, DireMaulNeverGoesLookingForTheHalvesOrTheWaitingSquad)
+{
+    namespace D = DcDireMaul;
+    EXPECT_TRUE(DcNeverTargetRegistry::IsNeverTarget(D::MAP_ID, D::NPC_PIMGIB));
+    EXPECT_TRUE(DcNeverTargetRegistry::IsNeverTarget(D::MAP_ID, D::NPC_PIMGIB, D::PIMGIB_WEB.x, D::PIMGIB_WEB.y));
+    EXPECT_TRUE(DcNeverTargetRegistry::IsNeverTarget(D::MAP_ID, D::NPC_CHORUSH));
+    EXPECT_TRUE(DcNeverTargetRegistry::IsNeverTarget(D::MAP_ID, D::NPC_CHORUSH, D::CHORUSH_SPAWN.x,
+                                                     D::CHORUSH_SPAWN.y));
+
+    // Every rank's every member: x = home + 30/40/50/60, y = home -7.5 to +7.5.
+    for (uint32 entry = D::NPC_SQUAD_FIRST; entry <= D::NPC_SQUAD_LAST; ++entry)
+    {
+        for (float behind : { 30.0f, 40.0f, 50.0f, 60.0f })
+            for (float dy : { -7.5f, 0.0f, 7.5f })
+                EXPECT_TRUE(DcNeverTargetRegistry::IsNeverTarget(D::MAP_ID, entry, D::SQUAD_HOME_X + behind,
+                                                                 D::SQUAD_HOME_Y + dy))
+                    << entry << " at +" << behind;
+        // Marched in to Kromcrush, or anywhere on the King's walk: a target.
+        EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(D::MAP_ID, entry, D::KROMCRUSH_SPAWN.x,
+                                                          D::KROMCRUSH_SPAWN.y)) << entry;
+        EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(D::MAP_ID, entry, D::GORDOK_SPAWN.x,
+                                                          D::GORDOK_SPAWN.y)) << entry;
+        EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(D::MAP_ID, entry)) << entry;
+        // Scoped to its own map.
+        EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(34, entry, 670.0f, 480.0f)) << entry;
+    }
+    EXPECT_GT(D::SQUAD_MIN_X, D::KROMCRUSH_SPAWN.x + 15.0f) << "Kromcrush himself stays outside the box";
+    EXPECT_LT(D::SQUAD_MIN_X, D::SQUAD_HOME_X + D::SQUAD_RANK_NEAR_YD);
+    EXPECT_GT(D::SQUAD_MAX_X, D::SQUAD_HOME_X + D::SQUAD_RANK_FAR_YD);
+
+    for (uint32 target : { D::NPC_KROMCRUSH, D::NPC_GORDOK, D::NPC_LETHTENDRIS, D::NPC_ILLYANNA, D::NPC_FERRA,
+                           13036u /*Gordok Mastiff*/, 11441u /*Gordok Brute*/ })
+        EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(D::MAP_ID, target)) << target;
 }

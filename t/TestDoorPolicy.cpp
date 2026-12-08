@@ -178,11 +178,12 @@ TEST(DcDoorPolicyTest, ScholomanceStratholmeAndDireMaulNorthKeyedDoorsAreExempt)
     EXPECT_TRUE(DcEventDoorRegistry::IsKeyExempt(175357));   // Gauntlet Gate
     EXPECT_TRUE(DcEventDoorRegistry::IsKeyExempt(175368));   // Service Entrance Gate
 
-    // Dire Maul North: the two Gordok doors (also covered by map-429 events 2/3)
-    // and the North wing's Crescent Key door, which has no event.
+    // Dire Maul North: the two Gordok doors (also covered by map-429 events 2/3).
+    // The North wing's Crescent Key door is sealed by the rework (s7 #14 A), so it
+    // is NOT exempt: a Use() would open it past its lock.
     EXPECT_TRUE(DcEventDoorRegistry::IsKeyExempt(177219));   // Gordok Courtyard Door
     EXPECT_TRUE(DcEventDoorRegistry::IsKeyExempt(177217));   // Gordok Inner Door
-    EXPECT_TRUE(DcEventDoorRegistry::IsKeyExempt(179549));   // DM North Crescent Key door
+    EXPECT_FALSE(DcEventDoorRegistry::IsKeyExempt(179549));  // DM North Crescent Key door (sealed)
 
     // Still scoped to DOORS in those dungeons, and still not a lock-level rule:
     // the script-driven gates and the keyed non-door objects stay untouched.
@@ -256,8 +257,9 @@ TEST(DcDoorPolicyTest, ShadowfangKeepEventGatesAreScriptOnly)
     EXPECT_TRUE(DcEventDoorRegistry::IsScriptOnly(18971));   // Arugal's Lair
 
     // Not a blanket refusal of lock-85 doors: the plainly clickable ones the
-    // tank must keep opening stay openable.
-    EXPECT_FALSE(DcEventDoorRegistry::IsScriptOnly(104600));  // SM High Inquisitor's
+    // tank must keep opening stay openable. (The SM High Inquisitor's Door
+    // 104600 was the other example until the Scarlet Monastery rework gave it
+    // to the instance: it is script-only now, DcEventDoorRegistry.h.)
     EXPECT_FALSE(DcEventDoorRegistry::IsScriptOnly(183049));  // Steamvault Main Chambers
     EXPECT_FALSE(DcEventDoorRegistry::IsScriptOnly(0));
 }

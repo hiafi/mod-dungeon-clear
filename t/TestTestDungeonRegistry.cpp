@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
@@ -51,8 +52,9 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
     // gate, and a heroic run is run at its expansion's cap: TBC rows carry 70,
     // WotLK rows 80. Classic dungeons have no stock heroic difficulty, so 0,
     // except a rework whose heroic is offered to the bots: the classic cap, 60.
-    // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery, The Stockade
-    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34};
+    // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery, The Stockade,
+    // Dire Maul
+    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34, 429};
     std::set<std::uint32_t> const tbcMaps =
         {543, 542, 547, 546, 557, 558, 556, 560, 555, 545, 540, 269, 553, 554, 552, 585};
     std::set<std::uint32_t> const wotlkMaps =
@@ -130,6 +132,33 @@ TEST(DcTestDungeonRegistryTest, StockadeRunsAtTwentyFourAndHeroicAtSixty)
     EXPECT_EQ(row->overallTimeoutS, 0u);
     EXPECT_EQ(Find("34"), row);
     EXPECT_EQ(DungeonWingRegistry::Get(S::MAP_ID), nullptr);
+}
+
+TEST(DcTestDungeonRegistryTest, DireMaulSectionsRunAtSixtyNormalAndHeroic)
+{
+    // The rework's three Finder sections (East 34 / 329, West 36 / 330, North 38 /
+    // 331), each its own row entering at its Finder start, all at 60 normal and
+    // heroic. The global no-progress net stays (600s): every leg is boss to boss.
+    namespace D = DcDireMaul;
+    struct Section { char const* token; char const* wing; D::Start start; };
+    for (Section const& s : { Section{ "dm-east", "East", D::EAST_START },
+                              Section{ "dm-west", "West", D::WEST_START },
+                              Section{ "dm-north", "North", D::NORTH_START } })
+    {
+        Row const* row = Find(s.token);
+        ASSERT_NE(row, nullptr) << s.token;
+        EXPECT_EQ(row->mapId, D::MAP_ID);
+        EXPECT_EQ(row->recommendedLevel, 60u) << s.token;
+        EXPECT_EQ(row->heroicLevel, 60u) << s.token;
+        EXPECT_STREQ(row->wing, s.wing);
+        EXPECT_FALSE(DcTestDungeonRegistry::IsScenario(*row)) << s.token;
+        EXPECT_NEAR(row->x, s.start.x, 0.01f) << s.token;
+        EXPECT_NEAR(row->y, s.start.y, 0.01f) << s.token;
+        EXPECT_NEAR(row->z, s.start.z, 0.01f) << s.token;
+        EXPECT_NEAR(row->o, s.start.o, 0.001f) << s.token;
+        EXPECT_EQ(row->noProgressS, 0u) << s.token;
+        EXPECT_EQ(row->overallTimeoutS, 0u) << s.token;
+    }
 }
 
 TEST(DcTestDungeonRegistryTest, ZulFarrakRunsAtFortySixAndHeroicAtSixty)

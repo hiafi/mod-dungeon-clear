@@ -12,6 +12,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DcNeverTargetRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/FightInPlaceRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
@@ -2703,47 +2704,80 @@ TEST(DungeonEventRoomAggro, PredicateAndHasRoomAggroEvent)
     EXPECT_FALSE(DungeonEventRegistry::IsRoomAggroPreClear(anchored));
 }
 
-// --- Dire Maul West (map 429) --------------------------------------------
+// --- Dire Maul (map 429), the rework ----------------------------------------
 
-// Immol'thar's five Crystal Generator pylons (events 4-8) are Anchored UseGO +
-// Wait objectives — Persistent (a combat gap at a guarded pylon must not rewind
-// and re-click the spent BUTTON) and Optional (a misfire degrades to standing at
-// the still-shielded boss). Each clicks one generator GO; the instance flips the
-// pylon bit and, at all five, makes Immol'thar attackable.
-TEST(DungeonEventAnchored, DireMaulWestPylonEventShape)
+// The map's events, all of them: Ironbark (1), the Gordok doors (2, 3), the West
+// Crescent doors (9, 10), the Warpwood sweep (11 to 17) and the room gate (18).
+// The stock pylons (4 to 8) are retired. No step ever arms a hard mode: no object
+// step names the Fel-Ripe Pod or the Arcane Limiter, the only Gossip is Ironbark
+// the Redeemed's (never Kromcrush, whose gossip calls Da Court), and no step names
+// Pimgib, Cho'Rush or the squad.
+TEST(DungeonEventDireMaul, TheMapsEventsAndNoHardModeArming)
 {
-    struct Pylon { uint32 eventId; uint32 goEntry; };
-    for (Pylon const& p : { Pylon{4, 177259}, Pylon{5, 177257}, Pylon{6, 177258},
-                            Pylon{7, 179504}, Pylon{8, 179505} })
+    namespace D = DcDireMaul;
+    std::vector<uint32> ids;
+    for (DungeonEvent const& e : DungeonEventRegistry::AllEvents())
     {
-        DungeonEvent const* e = DungeonEventRegistry::Find(429, p.eventId);
-        ASSERT_NE(e, nullptr) << "missing pylon event " << p.eventId;
-        EXPECT_EQ(e->activation, EventActivation::Anchored);
-        EXPECT_TRUE(e->persistent);
-        EXPECT_FALSE(e->required);  // Optional
-        // Uldaman keeper pattern: clear the guards, close to the crystal, click,
-        // wait. ClearRadius first (kill guards/treants), then MoveTo (reach the
-        // dais), then UseGO (click), then Wait (activation delay).
-        ASSERT_EQ(e->steps.size(), 4u);
-        EXPECT_EQ(e->steps[0].kind, EventStepKind::ClearRadius);
-        EXPECT_GT(e->steps[0].radius, 15.0f);      // covers guards + blink hop
-        EXPECT_GT(e->steps[0].timeoutMs, 30000u);  // generous for a caster pack
-        EXPECT_EQ(e->steps[1].kind, EventStepKind::MoveTo);
-        EXPECT_EQ(e->steps[2].kind, EventStepKind::UseGameObject);
-        EXPECT_EQ(e->steps[2].goEntry, p.goEntry);
-        EXPECT_EQ(e->steps[3].kind, EventStepKind::Wait);
-        EXPECT_GT(e->steps[3].durationMs, 0u);
+        if (e.mapId != D::MAP_ID)
+            continue;
+        ids.push_back(e.id);
+        EXPECT_EQ(e.gate, DcDifficultyGate::Any) << e.id;
+        for (EventStep const& step : e.steps)
+        {
+            EXPECT_NE(step.goEntry, D::GO_FEL_RIPE_POD) << e.id;
+            EXPECT_NE(step.goEntry, D::GO_ARCANE_LIMITER) << e.id;
+            EXPECT_NE(step.goEntry, D::GO_CRESCENT_DOOR_NORTH) << e.id << ": the sealed door";
+            EXPECT_NE(step.kind, EventStepKind::EscortCreature) << e.id;
+            EXPECT_NE(step.kind, EventStepKind::Custom) << e.id;
+            if (step.kind == EventStepKind::Gossip)
+                EXPECT_EQ(step.creatureEntry, D::NPC_IRONBARK_REDEEMED) << e.id;
+            for (uint32 never : { D::NPC_KROMCRUSH, D::NPC_PIMGIB, D::NPC_CHORUSH, D::NPC_SQUAD_FIRST,
+                                  D::NPC_SQUAD_LAST, D::NPC_COURT_REAVER })
+                EXPECT_NE(step.creatureEntry, never) << e.id;
+        }
     }
+    std::sort(ids.begin(), ids.end());
+    std::vector<uint32> const expected = { 1, 2, 3, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 };
+    EXPECT_EQ(ids, expected);
+    for (uint32 id = D::RETIRED_EVENT_FIRST; id <= D::RETIRED_EVENT_LAST; ++id)
+        EXPECT_EQ(DungeonEventRegistry::Find(D::MAP_ID, id), nullptr) << "retired pylon event " << id;
+
+    EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(D::MAP_ID));
+    DungeonEvent const* gate = DungeonEventRegistry::Find(D::MAP_ID, D::EVENT_ROOM_AGGRO);
+    ASSERT_NE(gate, nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
+    EXPECT_TRUE(static_cast<bool>(gate->condition));
 }
 
-// The Warpwood entrance is swept by two small ClearRadius-only Anchored
-// waypoints (events 429/11 west, 429/12 east), ordered first. Small radius (so
-// the tank fights the closing pack in place, not chasing far); no UseGO.
+// East: Ironbark gossips once, then the tank holds while he walks to the door and
+// opens it to state 2 (GO_STATE_ACTIVE_ALTERNATIVE). Persistent (no re-gossip after
+// a combat gap) and Optional.
+TEST(DungeonEventAnchored, DireMaulEastIronbarkShape)
+{
+    namespace D = DcDireMaul;
+    DungeonEvent const* e = DungeonEventRegistry::Find(D::MAP_ID, D::EVENT_IRONBARK);
+    ASSERT_NE(e, nullptr);
+    EXPECT_EQ(e->activation, EventActivation::Anchored);
+    EXPECT_TRUE(e->persistent);
+    EXPECT_FALSE(e->required);
+    ASSERT_EQ(e->steps.size(), 2u);
+    EXPECT_EQ(e->steps[0].kind, EventStepKind::Gossip);
+    EXPECT_EQ(e->steps[0].creatureEntry, D::NPC_IRONBARK_REDEEMED);
+    EXPECT_EQ(e->steps[1].kind, EventStepKind::WaitForGameObjectState);
+    EXPECT_EQ(e->steps[1].goEntry, D::GO_CONSERVATORY_DOOR);
+    EXPECT_EQ(e->steps[1].wantState, 2u);
+    EXPECT_GE(e->steps[1].radius, 200.0f) << "the door is ~187yd east of Ironbark";
+}
+
+// West: the Warpwood entrance is swept by seven small ClearRadius-only Anchored
+// waypoints (events 11 to 17), ordered first. Small radius (the tank fights the
+// closing pack in place); no object step.
 TEST(DungeonEventAnchored, DireMaulWestEntranceSweepShape)
 {
-    for (uint32 id : {11u, 12u})
+    namespace D = DcDireMaul;
+    for (uint32 id = D::EVENT_SWEEP_FIRST; id <= D::EVENT_SWEEP_LAST; ++id)
     {
-        DungeonEvent const* e = DungeonEventRegistry::Find(429, id);
+        DungeonEvent const* e = DungeonEventRegistry::Find(D::MAP_ID, id);
         ASSERT_NE(e, nullptr) << "missing entrance sweep event " << id;
         EXPECT_EQ(e->activation, EventActivation::Anchored);
         EXPECT_TRUE(e->persistent);
@@ -2751,32 +2785,36 @@ TEST(DungeonEventAnchored, DireMaulWestEntranceSweepShape)
         ASSERT_EQ(e->steps.size(), 1u);
         EXPECT_EQ(e->steps[0].kind, EventStepKind::ClearRadius);
         EXPECT_GT(e->steps[0].radius, 30.0f);
-        EXPECT_LT(e->steps[0].radius, 60.0f);      // small -> fight in place
+        EXPECT_LT(e->steps[0].radius, 60.0f);  // small -> fight in place
+        EXPECT_GT(e->steps[0].zBand, 0.0f) << "keeps the z+28 Highborne out";
         EXPECT_GT(e->steps[0].timeoutMs, 30000u);
     }
 }
 
-// The two Crescent Key doors (events 9/10, conditions 14/15) are on-path
-// Conditional door events — the same UseGO + WaitForGameObjectState shape as the
-// Gordok doors, so they preempt the door-blocked stall. GameObject::Use on a DOOR
-// ignores the lock, so no Crescent Key is needed.
-TEST(DungeonEventConditional, DireMaulWestCrescentDoorEventShape)
+// The on-path doors (Gordok 2 / 3, West Crescent 9 / 10) are Conditional UseGO +
+// WaitForGameObjectState events, so they preempt the door-blocked stall. The West
+// Crescent doors open freely in the rework; the events stay as the backstop.
+TEST(DungeonEventConditional, DireMaulOnPathDoorEventShape)
 {
-    struct Door { uint32 eventId; uint32 goEntry; };
-    for (Door const& d : { Door{9, 177221}, Door{10, 179550} })
+    namespace D = DcDireMaul;
+    struct Door { uint32 eventId; uint32 goEntry; uint32 panelBoss; };
+    for (Door const& d : { Door{ D::EVENT_COURTYARD_DOOR, D::GO_GORDOK_COURTYARD, D::NPC_FENGUS },
+                           Door{ D::EVENT_INNER_DOOR, D::GO_GORDOK_INNER, D::NPC_SLIPKIK },
+                           Door{ D::EVENT_CRESCENT_LOWER, D::GO_CRESCENT_DOOR_WEST, D::NPC_TENDRIS },
+                           Door{ D::EVENT_CRESCENT_UPPER, D::GO_CRESCENT_DOOR_WEST_2, D::NPC_KALENDRIS } })
     {
-        DungeonEvent const* e = DungeonEventRegistry::Find(429, d.eventId);
-        ASSERT_NE(e, nullptr) << "missing crescent door event " << d.eventId;
+        DungeonEvent const* e = DungeonEventRegistry::Find(D::MAP_ID, d.eventId);
+        ASSERT_NE(e, nullptr) << "missing door event " << d.eventId;
         EXPECT_EQ(e->activation, EventActivation::Conditional);
         EXPECT_TRUE(static_cast<bool>(e->condition));
         EXPECT_FALSE(e->required);  // Optional
+        EXPECT_EQ(e->panelSortAfterBossEntry, d.panelBoss);
         ASSERT_EQ(e->steps.size(), 2u);
         EXPECT_EQ(e->steps[0].kind, EventStepKind::UseGameObject);
         EXPECT_EQ(e->steps[0].goEntry, d.goEntry);
         EXPECT_EQ(e->steps[1].kind, EventStepKind::WaitForGameObjectState);
         EXPECT_EQ(e->steps[1].goEntry, d.goEntry);
         EXPECT_EQ(e->steps[1].wantState, 0u);  // GO_STATE_ACTIVE (open)
-
     }
 }
 
