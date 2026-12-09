@@ -15,6 +15,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "TestRun/DcTestDungeonRegistry.h"
@@ -53,8 +54,8 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
     // WotLK rows 80. Classic dungeons have no stock heroic difficulty, so 0,
     // except a rework whose heroic is offered to the bots: the classic cap, 60.
     // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery, The Stockade,
-    // Dire Maul
-    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34, 429};
+    // Dire Maul, Wailing Caverns
+    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34, 429, 43};
     std::set<std::uint32_t> const tbcMaps =
         {543, 542, 547, 546, 557, 558, 556, 560, 555, 545, 540, 269, 553, 554, 552, 585};
     std::set<std::uint32_t> const wotlkMaps =
@@ -218,6 +219,49 @@ TEST(DcTestDungeonRegistryTest, GnomereganRunsAtTwentyEightInTwoSectionsAndWhole
     EXPECT_NEAR(s2->z, -249.99f, 0.01f);
     EXPECT_NEAR(s2->o, G::DEPOT_O, 0.001f);
     EXPECT_EQ(Find("90"), nullptr);   // a section split map: a token is required
+}
+
+// Wailing Caverns: the bosses are level 20 (the rare 19), heroic 60. Two Finder
+// sections and the whole dungeon, each its own row on map 43 whose token is the
+// run wing: the full clear and section 1 (The Pit of Fangs) from the stock
+// entrance, section 2 (The Winding Chasm) from its own start. The bar runs at
+// level 20 (HANDOFF s7 #35; the row was 22). A bare map id names no row.
+TEST(DcTestDungeonRegistryTest, WailingCavernsRunsAtTwentyInTwoSectionsAndWhole)
+{
+    namespace W = DcWailingCaverns;
+    for (char const* token : { "wc", "wc-s1", "wc-s2" })
+    {
+        Row const* row = Find(token);
+        ASSERT_NE(row, nullptr) << token;
+        EXPECT_EQ(row->mapId, 43u) << token;
+        EXPECT_EQ(row->recommendedLevel, 20u) << token;
+        EXPECT_EQ(row->heroicLevel, 60u) << token;
+        EXPECT_EQ(row->noProgressS, 0u) << token;
+        EXPECT_EQ(row->overallTimeoutS, 0u) << token;
+        EXPECT_FALSE(DcTestDungeonRegistry::IsScenario(*row)) << token;
+        ASSERT_NE(DungeonWingRegistry::Get(43), nullptr);
+        DungeonWing const* wing = DungeonWingRegistry::FindWing(*DungeonWingRegistry::Get(43), token);
+        ASSERT_NE(wing, nullptr) << token;
+        EXPECT_EQ(wing->token, token);
+    }
+    Row const* whole = Find("wc");
+    Row const* s1 = Find("wc-s1");
+    Row const* s2 = Find("wc-s2");
+    EXPECT_STREQ(whole->wing, "");
+    EXPECT_STREQ(s1->wing, "The Pit of Fangs");
+    EXPECT_STREQ(s2->wing, "The Winding Chasm");
+    // The stock entrance (area trigger 228's target), Finder 1's start.
+    EXPECT_NEAR(whole->x, -163.49f, 0.01f);
+    EXPECT_NEAR(whole->y, 132.90f, 0.01f);
+    EXPECT_NEAR(whole->z, -73.66f, 0.01f);
+    EXPECT_NEAR(s1->x, whole->x, 0.01f);
+    EXPECT_NEAR(s1->y, whole->y, 0.01f);
+    // Section 2's start (ruling 24), Finder 332's.
+    EXPECT_NEAR(s2->x, -118.1f, 0.01f);
+    EXPECT_NEAR(s2->y, -73.1f, 0.01f);
+    EXPECT_NEAR(s2->z, -68.1f, 0.01f);
+    EXPECT_NEAR(s2->o, W::S2_START.o, 0.001f);
+    EXPECT_EQ(Find("43"), nullptr);   // a section split map: a token is required
 }
 
 // Uldaman: the bosses are level 39 (section 1) and 40 (sections 2 and 3); heroic

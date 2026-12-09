@@ -7227,6 +7227,9 @@ void RegisterGnomereganWings(std::unordered_map<uint32, DungeonWingLayout>& stor
 // Uldaman (70): the three Finder sections (uldaman-s1 to uldaman-s3) and the
 // full clear (uldaman, the default), chosen per run. Lives in UldamanEvents.cpp.
 void RegisterUldamanWings(std::unordered_map<uint32, DungeonWingLayout>& store);
+// Wailing Caverns (43): the two Finder sections (wc-s1, wc-s2) and the full
+// clear (wc, the default), chosen per run. Lives in WailingCavernsEvents.cpp.
+void RegisterWailingCavernsWings(std::unordered_map<uint32, DungeonWingLayout>& store);
 
 // --- anchor routes (one appender per dungeon that hand-authors a route) ---
 // Waypoint anchors StridedPathfinder walks INSTEAD of asking the navmesh

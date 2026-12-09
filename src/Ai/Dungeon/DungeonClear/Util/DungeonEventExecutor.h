@@ -183,7 +183,10 @@ public:
     // send the NPC's OWN guid rather than the master's target — lives in one
     // place. The caller is responsible for being in interact range and (if it
     // matters) facing the NPC.
-    static bool SelectGossip(Player* bot, Creature* npc, int32 option);
+    //
+    // `action` nonzero picks the option by its action instead of its position
+    // (ResolveGossipListIdByAction); `option` is then ignored.
+    static bool SelectGossip(Player* bot, Creature* npc, int32 option, uint32 action = 0);
 
     // Translate a POSITIONAL gossip option into the gossipListId the protocol
     // wants. GossipMenu keys its items by the DB's gossip_menu_option.OptionID
@@ -199,6 +202,11 @@ public:
     // it is the one line standing between an authored `option 0` and a dungeon
     // that cannot start.
     static bool ResolveGossipListId(GossipMenu const& menu, int32 option, uint32& listId);
+
+    // The gossipListId of the option whose action is `action`; false when the menu
+    // has none (an option that is not offered now: the caller retries, and never
+    // falls back to a position). Pure over the menu, like ResolveGossipListId.
+    static bool ResolveGossipListIdByAction(GossipMenu const& menu, uint32 action, uint32& listId);
 
     // Static-geometry (vmap-only) line of sight from the bot to a step's
     // GameObject, eye-bumped on both ends. Shared by the UseItemOnGO RunStep and

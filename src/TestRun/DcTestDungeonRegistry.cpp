@@ -17,6 +17,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
@@ -51,7 +52,22 @@ namespace DcTestDungeonRegistry
             // the clock re-arms on every pull, target and yard closed, not on kills alone.
             { "rfc",             "Ragefire Chasm",                389,     3.81f,   -14.82f,  -17.84f, 4.390f, 17,
               "", /*heroicLevel*/ 60 },
-            { "wc",              "Wailing Caverns",                43,  -163.49f,   132.90f,  -73.66f, 5.830f, 22, "" },
+            // Wailing Caverns, the rework (WailingCavernsEvents): two Finder sections on one
+            // connected map, each its own row whose token IS the run wing, plus the whole
+            // dungeon, `wc`, which ends on Mutanus through the Naralex awakening. `wc` and
+            // section 1 (The Pit of Fangs, Finder 1 / 333) enter at the stock entrance,
+            // section 2 (The Winding Chasm, Finder 332 / 334) at its own start. Level 20
+            // against the level 20 bosses (the bar, HANDOFF s7 #35; was 22), heroic 60. No
+            // no-progress override: every leg is boss to boss through trash.
+            { "wc",              "Wailing Caverns",                43,  DcWailingCaverns::ENTRANCE.x,
+              DcWailingCaverns::ENTRANCE.y, DcWailingCaverns::ENTRANCE.z, DcWailingCaverns::ENTRANCE.o,
+              DcWailingCaverns::RUN_LEVEL, "", /*heroicLevel*/ DcWailingCaverns::HEROIC_LEVEL },
+            { "wc-s1",           "Wailing Caverns: The Pit of Fangs", 43, DcWailingCaverns::ENTRANCE.x,
+              DcWailingCaverns::ENTRANCE.y, DcWailingCaverns::ENTRANCE.z, DcWailingCaverns::ENTRANCE.o,
+              DcWailingCaverns::RUN_LEVEL, "The Pit of Fangs", /*heroicLevel*/ DcWailingCaverns::HEROIC_LEVEL },
+            { "wc-s2",           "Wailing Caverns: The Winding Chasm", 43, DcWailingCaverns::S2_START.x,
+              DcWailingCaverns::S2_START.y, DcWailingCaverns::S2_START.z, DcWailingCaverns::S2_START.o,
+              DcWailingCaverns::RUN_LEVEL, "The Winding Chasm", /*heroicLevel*/ DcWailingCaverns::HEROIC_LEVEL },
             // Deadmines runs at 24, well above the 18 the instance nominally opens at.
             // Its back half is a level-18 party's problem: Gilnid is a level-20
             // elite and his foundry holds 19 level-18 ELITES, so at 18 the party

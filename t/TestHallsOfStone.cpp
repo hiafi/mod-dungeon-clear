@@ -254,6 +254,31 @@ TEST(DungeonEventHallsOfStoneTest, GossipOptionIsAPositionNotTheDbOptionId)
     EXPECT_FALSE(DungeonEventExecutor::ResolveGossipListId(empty, /*option*/ 0, unused));
 }
 
+// Select by ACTION (EventStep::gossipAction): Wailing Caverns' Disciple builds
+// his Waiting menu by state, so "Wake him." (action 1001) may sit at any position
+// or be absent (an armed hard mode hides it, leaving only "Wake him all at once."
+// 1002 and the stand-down 1003). The resolver finds the option by its action and
+// never falls back to a position.
+TEST(DungeonEventHallsOfStoneTest, GossipByActionFindsTheOptionWhereverItSits)
+{
+    GossipMenu menu;
+    menu.AddMenuItem(/*menuItemId*/ 0, GOSSIP_ICON_CHAT, "Wake him all at once.", 0, /*action*/ 1002, "", 0);
+    menu.AddMenuItem(/*menuItemId*/ 1, GOSSIP_ICON_CHAT, "Stand down.", 0, /*action*/ 1003, "", 0);
+    menu.AddMenuItem(/*menuItemId*/ 2, GOSSIP_ICON_CHAT, "Wake him.", 0, /*action*/ 1001, "", 0);
+
+    uint32 listId = 99;
+    EXPECT_TRUE(DungeonEventExecutor::ResolveGossipListIdByAction(menu, 1001, listId));
+    EXPECT_EQ(listId, 2u);
+
+    GossipMenu armed;
+    armed.AddMenuItem(/*menuItemId*/ 0, GOSSIP_ICON_CHAT, "Wake him all at once.", 0, /*action*/ 1002, "", 0);
+    uint32 unused = 0;
+    EXPECT_FALSE(DungeonEventExecutor::ResolveGossipListIdByAction(armed, 1001, unused));
+    EXPECT_FALSE(DungeonEventExecutor::ResolveGossipListIdByAction(menu, 0, unused));
+    GossipMenu empty;
+    EXPECT_FALSE(DungeonEventExecutor::ResolveGossipListIdByAction(empty, 1001, unused));
+}
+
 // The other half of the same guarantee: every OptionID-0 NPC the module talks to
 // (Shadowfang, Wailing Caverns, Zul'Farrak, Black Morass, Old Hillsbrad, Dire
 // Maul, Blackwing Lair) must keep resolving position 0 -> key 0, or this fix

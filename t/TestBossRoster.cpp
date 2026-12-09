@@ -15,6 +15,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBossStandDown.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBossOrdering.h"
@@ -1219,70 +1220,124 @@ TEST(BossRosterRegistryTest, InheritResolvesBeforeRemoval)
               1);
 }
 
-// Wailing Caverns: the Mutanus finale. The Disciple/escort OBJECTIVE (eventId 2)
-// and the summoned Mutanus BOSS both key at 7 (after Verdan's bit 6); the
-// objective-before-boss tie-break puts the escort FIRST, then Mutanus. Mutanus is
-// a TempSummon BossSpawnIndex can't emit, so he is added with his real
-// DungeonEncounter bit 7 (instance_encounters credit 3654) so his kill completes
-// the dungeon.
-TEST(BossRosterRegistryTest, WailingCavernsEscortObjectiveSortsBeforeMutanus)
+// Wailing Caverns, the rework (WailingCavernsEvents). The derived roster as
+// BossSpawnIndex emits it: the seven spawned bosses on their DBC bits 0-6. The
+// patch reorders them by the route (Kresh between Anacondra and Cobrahn), adds the
+// rare (no encounter row: slot 8 or the absent roll ends him), the drop and shaft
+// objectives (events 1 and 3), and Mutanus (summoned, bit 7, at his stop beside
+// the bed). The stock escort objective (event 2) is gone.
+namespace
 {
-    // Auto-derived static bosses (DBC encounterIndex order), bits 0-6.
-    std::vector<DungeonBossInfo> base = {
-        Boss(3671, 0, "Lady Anacondra", 43),
-        Boss(3669, 1, "Lord Cobrahn", 43),
-        Boss(3653, 2, "Kresh", 43),
-        Boss(3670, 3, "Lord Pythas", 43),
-        Boss(3674, 4, "Skum", 43),
-        Boss(3673, 5, "Lord Serpentis", 43),
-        Boss(5775, 6, "Verdan the Everliving", 43),
-    };
-
-    std::vector<DungeonBossInfo> out = BossRosterRegistry::Apply(43, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
-
-    DungeonBossInfo const* escort = nullptr;
-    DungeonBossInfo const* drop = nullptr;
-    DungeonBossInfo const* mutanus = Find(out, 3654);
-    int escortIdx = -1, dropIdx = -1, mutanusIdx = -1, verdanIdx = -1;
-    for (size_t i = 0; i < out.size(); ++i)
+    std::vector<DungeonBossInfo> WcRoster()
     {
-        if (out[i].kind == DungeonAnchorKind::Objective && out[i].eventId == 2)
-        {
-            escort = &out[i];
-            escortIdx = static_cast<int>(i);
-        }
-        if (out[i].kind == DungeonAnchorKind::Objective && out[i].eventId == 3)
-        {
-            drop = &out[i];
-            dropIdx = static_cast<int>(i);
-        }
-        if (out[i].entry == 3654) mutanusIdx = static_cast<int>(i);
-        if (out[i].entry == 5775) verdanIdx = static_cast<int>(i);
+        std::vector<DungeonBossInfo> base = {
+            Boss(3671, 0, "Lady Anacondra", 43),
+            Boss(3669, 1, "Lord Cobrahn", 43),
+            Boss(3653, 2, "Kresh", 43),
+            Boss(3670, 3, "Lord Pythas", 43),
+            Boss(3674, 4, "Skum", 43),
+            Boss(3673, 5, "Lord Serpentis", 43),
+            Boss(5775, 6, "Verdan the Everliving", 43),
+        };
+        return BossRosterRegistry::Apply(43, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
     }
+}
 
-    ASSERT_NE(escort, nullptr);
-    ASSERT_NE(drop, nullptr);
+TEST(BossRosterRegistryTest, WailingCavernsClearOrderRunsBothSectionsThenTheShaftAndMutanus)
+{
+    namespace W = DcWailingCaverns;
+    std::vector<DungeonBossInfo> const out = WcRoster();
+    uint32 const objDrop = BossRosterRegistry::ObjectiveEntry(W::OBJ_DROP);
+    uint32 const objShaft = BossRosterRegistry::ObjectiveEntry(W::OBJ_SHAFT);
+    std::vector<uint32> const want = { W::NPC_ANACONDRA, W::NPC_KRESH, W::NPC_COBRAHN, W::NPC_FAERIE_DRAGON,
+                                       W::NPC_PYTHAS, W::NPC_SKUM, objDrop, W::NPC_SERPENTIS,
+                                       W::NPC_VERDAN, objShaft, W::NPC_MUTANUS };
+    std::vector<uint32> got;
+    for (DungeonBossInfo const& b : out)
+        got.push_back(b.entry);
+    EXPECT_EQ(got, want);
+
+    // The derived bosses keep their DBC bits (the kill mask still completes them).
+    std::pair<uint32, uint32> const bits[] = { { W::NPC_ANACONDRA, 0 }, { W::NPC_COBRAHN, 1 }, { W::NPC_KRESH, 2 },
+                                               { W::NPC_PYTHAS, 3 }, { W::NPC_SKUM, 4 }, { W::NPC_SERPENTIS, 5 },
+                                               { W::NPC_VERDAN, 6 } };
+    for (auto const& [entry, bit] : bits)
+    {
+        DungeonBossInfo const* b = Find(out, entry);
+        ASSERT_NE(b, nullptr) << entry;
+        EXPECT_EQ(b->encounterIndex, bit) << entry;
+        EXPECT_EQ(b->kind, DungeonAnchorKind::Boss) << entry;
+        EXPECT_FALSE(b->skipByDesign) << entry;
+    }
+    // No retired escort objective, no EscortCreature event behind any objective.
+    EXPECT_EQ(Find(out, BossRosterRegistry::ObjectiveEntry(W::OBJ_ESCORT_RETIRED)), nullptr);
+    for (DungeonBossInfo const& b : out)
+        if (b.kind == DungeonAnchorKind::Objective)
+            EXPECT_NE(b.eventId, W::EVENT_ESCORT_RETIRED) << b.name;
+}
+
+// Kresh is faction 7 (neutral, s10 #14 B): a plain derived BOSS anchor, never
+// skipped. The boss rung finds him by entry wherever his patrol has him and
+// EngageDirect force-engages a non-hostile boss: that is the explicit attack.
+TEST(BossRosterRegistryTest, WailingCavernsKreshIsARequiredBossFoundByEntry)
+{
+    namespace W = DcWailingCaverns;
+    std::vector<DungeonBossInfo> const out = WcRoster();
+    DungeonBossInfo const* kresh = Find(out, W::NPC_KRESH);
+    ASSERT_NE(kresh, nullptr);
+    EXPECT_EQ(kresh->kind, DungeonAnchorKind::Boss);
+    EXPECT_EQ(kresh->encounterIndex, W::SLOT_KRESH);
+    EXPECT_EQ(kresh->orderOverride, W::ORDER_KRESH);
+    EXPECT_FALSE(kresh->skipByDesign);
+    EXPECT_FALSE(kresh->optionalByDesign);
+    EXPECT_EQ(kresh->doneBossStateIndex, -1);
+}
+
+// The rare: done on his slot 8 DONE or the saved roll reading absent (2), never a
+// stall; no DBC bit (parked past 31). Mutanus: bit 7 and slot 7, at his stop.
+TEST(BossRosterRegistryTest, WailingCavernsRareAndMutanusFinishOnTheInstance)
+{
+    namespace W = DcWailingCaverns;
+    std::vector<DungeonBossInfo> const out = WcRoster();
+
+    DungeonBossInfo const* rare = Find(out, W::NPC_FAERIE_DRAGON);
+    ASSERT_NE(rare, nullptr);
+    EXPECT_EQ(rare->kind, DungeonAnchorKind::Boss);
+    EXPECT_EQ(rare->doneBossStateIndex, static_cast<int32>(W::SLOT_FAERIE_DRAGON));
+    EXPECT_EQ(rare->doneInstanceDataId, static_cast<int32>(W::DATA_RARE_ROLL));
+    EXPECT_EQ(rare->doneInstanceDataValue, W::RARE_ABSENT);
+    EXPECT_GE(rare->encounterIndex, 32u);
+    EXPECT_FALSE(rare->optionalByDesign);
+    EXPECT_NEAR(rare->x, W::FAERIE_DRAGON_SPAWN.x, 0.01f);
+    EXPECT_NEAR(rare->y, W::FAERIE_DRAGON_SPAWN.y, 0.01f);
+    // Slot 8 DONE or the roll absent ends him; up and alive (roll 1) does not.
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, /*DONE*/ 3, /*present*/ 1), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, /*NOT_STARTED*/ 0, W::RARE_ABSENT), DcAnchorDoneVia::InstanceData);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, /*IN_PROGRESS*/ 1, /*present*/ 1), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, /*NOT_STARTED*/ 0, /*unrolled*/ 0), DcAnchorDoneVia::None);
+
+    DungeonBossInfo const* mutanus = Find(out, W::NPC_MUTANUS);
     ASSERT_NE(mutanus, nullptr);
-
-    // Mutanus carries his real kill-bit 7 and is a combat boss.
-    EXPECT_EQ(mutanus->encounterIndex, 7u);
     EXPECT_EQ(mutanus->kind, DungeonAnchorKind::Boss);
+    EXPECT_EQ(mutanus->encounterIndex, W::BIT_MUTANUS);
+    EXPECT_EQ(mutanus->doneBossStateIndex, static_cast<int32>(W::SLOT_MUTANUS));
+    EXPECT_EQ(mutanus->inheritCompletionFrom, 0u);
+    EXPECT_NEAR(mutanus->x, 115.8f, 0.01f);
+    EXPECT_NEAR(mutanus->y, 236.5f, 0.01f);
+    EXPECT_NEAR(mutanus->z, -96.0f, 0.01f);
+    EXPECT_EQ(std::count_if(out.begin(), out.end(), [](DungeonBossInfo const& b) { return b.entry == 3654; }), 1);
 
-    // The escort objective wires event 2 and arrives generously (among the
-    // Disciple, who the gossip then closes the rest of the way to).
-    EXPECT_EQ(escort->encounterIndex, 7u);
-    EXPECT_FLOAT_EQ(escort->arriveRadius, 18.0f);
-
-    // The return-fall objective wires event 3 and also keys at 7 (an objective's
-    // index is an ordering hint; it latches by entry, so sharing Mutanus's bit is
-    // harmless). It sorts BEFORE the escort by insertion order (stable_sort).
-    EXPECT_EQ(drop->encounterIndex, 7u);
-    EXPECT_EQ(drop->kind, DungeonAnchorKind::Objective);
-
-    // Order: Verdan (6) -> hole-drop (7, obj) -> escort (7, obj) -> Mutanus (7, boss).
-    EXPECT_LT(verdanIdx, dropIdx);
-    EXPECT_LT(dropIdx, escortIdx);
-    EXPECT_LT(escortIdx, mutanusIdx);
+    // The two one-way drops: their events, on the lips.
+    DungeonBossInfo const* drop = Find(out, BossRosterRegistry::ObjectiveEntry(W::OBJ_DROP));
+    DungeonBossInfo const* shaft = Find(out, BossRosterRegistry::ObjectiveEntry(W::OBJ_SHAFT));
+    ASSERT_NE(drop, nullptr);
+    ASSERT_NE(shaft, nullptr);
+    EXPECT_EQ(drop->eventId, W::EVENT_DROP);
+    EXPECT_EQ(shaft->eventId, W::EVENT_SHAFT);
+    EXPECT_NEAR(drop->x, -290.65567f, 0.01f);
+    EXPECT_NEAR(shaft->x, -55.89f, 0.01f);
+    EXPECT_FLOAT_EQ(drop->arriveRadius, 6.0f);
+    EXPECT_FLOAT_EQ(shaft->arriveRadius, 6.0f);
 }
 
 // Sethekk Halls (556): the forced-Anzu objective and its room pre-clear.

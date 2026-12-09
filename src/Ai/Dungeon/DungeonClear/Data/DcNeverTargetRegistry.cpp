@@ -6,6 +6,7 @@
 #include "DcNeverTargetRegistry.h"
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 
 namespace
 {
@@ -438,6 +439,14 @@ namespace
           DcDireMaul::SQUAD_MAX_Y },  // Dire Maul North: Kromcrush's squad (Mastiff), waiting
         { DcDireMaul::MAP_ID, 301713, DcDireMaul::SQUAD_MIN_X, DcDireMaul::SQUAD_MAX_X, DcDireMaul::SQUAD_MIN_Y,
           DcDireMaul::SQUAD_MAX_Y },  // Dire Maul North: Kromcrush's squad (Mage-Lord), waiting
+
+        // --- Wailing Caverns (43), the rework ---------------------------------
+        //
+        // Class 2: a Fragment of Nightmare (301754) stands in each fang lord's
+        // heroic dream (phase 2) and belongs to the hard mode, a human's choice:
+        // bots never touch one (s7 #12 A). A dreaming bot that picked one would
+        // spend the group's Fragment on a pull nobody armed.
+        { DcWailingCaverns::MAP_ID, DcWailingCaverns::NPC_FRAGMENT },  // Wailing Caverns: the Fragment of Nightmare
     };
 }
 
