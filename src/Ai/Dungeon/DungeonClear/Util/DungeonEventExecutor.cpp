@@ -490,7 +490,21 @@ bool DungeonEventExecutor::ResolveGossipListId(GossipMenu const& menu, int32 opt
     return true;
 }
 
-bool DungeonEventExecutor::SelectGossip(Player* bot, Creature* npc, int32 option)
+bool DungeonEventExecutor::ResolveGossipListIdByAction(GossipMenu const& menu, uint32 action, uint32& listId)
+{
+    if (!action)
+        return false;
+    // The action is kept beside the item (GossipMenu::GetMenuItemAction), not in it.
+    for (auto const& entry : menu.GetMenuItems())
+        if (menu.GetMenuItemAction(entry.first) == action)
+        {
+            listId = entry.first;
+            return true;
+        }
+    return false;
+}
+
+bool DungeonEventExecutor::SelectGossip(Player* bot, Creature* npc, int32 option, uint32 action)
 {
     if (!bot || !npc)
         return false;
@@ -511,8 +525,9 @@ bool DungeonEventExecutor::SelectGossip(Player* bot, Creature* npc, int32 option
     // refused silently on every tick.
     GossipMenu& menu = bot->PlayerTalkClass->GetGossipMenu();
     uint32 gossipListId = 0;
-    if (!ResolveGossipListId(menu, option, gossipListId))
-        return false;  // menu/option not ready yet — caller retries
+    if (action ? !ResolveGossipListIdByAction(menu, action, gossipListId)
+               : !ResolveGossipListId(menu, option, gossipListId))
+        return false;  // menu/option not ready yet (or not offered now): caller retries
 
     // Send the NPC's OWN guid: HandleGossipSelectOptionOpcode rejects the select
     // unless the packet guid equals the open menu's sender GUID, and a real bot's
@@ -1036,7 +1051,7 @@ StepResult DungeonEventExecutor::RunStep(Player* bot, AiObjectContext* context,
 
             // Drive the open-menu + select opcodes (shared with the escort step's
             // self-heal start). Running while the menu/option isn't populated yet.
-            return SelectGossip(bot, npc, step.gossipOption) ? StepResult::Done
+            return SelectGossip(bot, npc, step.gossipOption, step.gossipAction) ? StepResult::Done
                                                              : StepResult::Running;
         }
 

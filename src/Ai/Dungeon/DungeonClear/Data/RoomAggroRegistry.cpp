@@ -11,6 +11,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 
 namespace
@@ -140,6 +141,27 @@ namespace
           /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
           /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
           /*hasRoomCenter*/ true, DcStockade::HALL_CENTER.x, DcStockade::HALL_CENTER.y, DcStockade::HALL_CENTER.z },
+
+        // Wailing Caverns (43), the rework. Not script radii: no boss calls or
+        // answers assistance (12yd detection); the rows clear the units each boss
+        // report names before its pull (Anacondra's Guardians, Cobrahn's Pythons and
+        // Druid, Pythas's room, Skum's two Druids, the rare's Druids and Shambler,
+        // Serpentis's Venomwing and Druid). Kresh (neutral, patrolling), Verdan and
+        // Mutanus have none. The numbers and the units are DcWailingCaverns::*_ROOM_*
+        // (WailingCavernsData.h); each pull-out sits under the closest its room's
+        // units ever come to the boss, so all are dragged out.
+        { DcWailingCaverns::MAP_ID, DcWailingCaverns::NPC_ANACONDRA, DcWailingCaverns::ANACONDRA_ROOM_RADIUS, {},
+          false, 0.0f, 0.0f, DcWailingCaverns::ANACONDRA_ROOM_PULLOUT },
+        { DcWailingCaverns::MAP_ID, DcWailingCaverns::NPC_COBRAHN, DcWailingCaverns::COBRAHN_ROOM_RADIUS, {},
+          false, 0.0f, 0.0f, DcWailingCaverns::COBRAHN_ROOM_PULLOUT },
+        { DcWailingCaverns::MAP_ID, DcWailingCaverns::NPC_FAERIE_DRAGON, DcWailingCaverns::FAERIE_DRAGON_ROOM_RADIUS,
+          {}, false, 0.0f, 0.0f, DcWailingCaverns::FAERIE_DRAGON_ROOM_PULLOUT },
+        { DcWailingCaverns::MAP_ID, DcWailingCaverns::NPC_PYTHAS, DcWailingCaverns::PYTHAS_ROOM_RADIUS, {},
+          false, 0.0f, 0.0f, DcWailingCaverns::PYTHAS_ROOM_PULLOUT },
+        { DcWailingCaverns::MAP_ID, DcWailingCaverns::NPC_SKUM, DcWailingCaverns::SKUM_ROOM_RADIUS, {},
+          false, 0.0f, 0.0f, DcWailingCaverns::SKUM_ROOM_PULLOUT },
+        { DcWailingCaverns::MAP_ID, DcWailingCaverns::NPC_SERPENTIS, DcWailingCaverns::SERPENTIS_ROOM_RADIUS, {},
+          false, 0.0f, 0.0f, DcWailingCaverns::SERPENTIS_ROOM_PULLOUT },
 
         // Zul'Farrak (209), the rework. Not script radii: no boss calls or
         // answers assistance; the rows clear Theka's escorts, Zum'rah's bowl

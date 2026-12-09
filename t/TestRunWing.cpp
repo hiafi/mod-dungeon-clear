@@ -17,6 +17,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBossOrdering.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRunWing.h"
@@ -1718,4 +1719,156 @@ TEST(DcRunWingTest, UldamanFallsBackToTheWholeDungeonEverywhere)
         EXPECT_EQ(region, nullptr) << s.x;
         EXPECT_EQ(DcRunWing::ResolveFallback(Uldaman(), region), "uldaman") << s.x;
     }
+}
+
+// ---- Wailing Caverns (map 43): two Finder sections and the full clear ----------
+
+namespace
+{
+    namespace W = DcWailingCaverns;
+
+    // What BossSpawnIndex yields for 43: the seven spawned bosses on their DBC
+    // bits, at their spawns (the rare and Mutanus are added by the patch).
+    std::vector<DungeonBossInfo> WcSpawnIndex()
+    {
+        return {
+            Boss(W::NPC_ANACONDRA, W::SLOT_ANACONDRA, W::ANACONDRA_SPAWN.x, W::ANACONDRA_SPAWN.y,
+                 W::ANACONDRA_SPAWN.z, W::MAP_ID),
+            Boss(W::NPC_COBRAHN, W::SLOT_COBRAHN, W::COBRAHN_SPAWN.x, W::COBRAHN_SPAWN.y, W::COBRAHN_SPAWN.z,
+                 W::MAP_ID),
+            Boss(W::NPC_KRESH, W::SLOT_KRESH, W::KRESH_SPAWN.x, W::KRESH_SPAWN.y, W::KRESH_SPAWN.z, W::MAP_ID),
+            Boss(W::NPC_PYTHAS, W::SLOT_PYTHAS, W::PYTHAS_SPAWN.x, W::PYTHAS_SPAWN.y, W::PYTHAS_SPAWN.z, W::MAP_ID),
+            Boss(W::NPC_SKUM, W::SLOT_SKUM, W::SKUM_SPAWN.x, W::SKUM_SPAWN.y, W::SKUM_SPAWN.z, W::MAP_ID),
+            Boss(W::NPC_SERPENTIS, W::SLOT_SERPENTIS, W::SERPENTIS_SPAWN.x, W::SERPENTIS_SPAWN.y,
+                 W::SERPENTIS_SPAWN.z, W::MAP_ID),
+            Boss(W::NPC_VERDAN, W::SLOT_VERDAN, W::VERDAN_SPAWN.x, W::VERDAN_SPAWN.y, W::VERDAN_SPAWN.z, W::MAP_ID),
+        };
+    }
+
+    std::vector<DungeonBossInfo> WcRoster(DcDiffKey key = DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL))
+    {
+        return BossRosterRegistry::Apply(W::MAP_ID, key, WcSpawnIndex());
+    }
+
+    DungeonWingLayout const& Wc()
+    {
+        DungeonWingLayout const* layout = DungeonWingRegistry::Get(W::MAP_ID);
+        EXPECT_NE(layout, nullptr);
+        return *layout;
+    }
+
+    std::vector<DungeonBossInfo> WcWing(char const* token,
+                                        DcDiffKey key = DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL))
+    {
+        DungeonWing const* wing = DungeonWingRegistry::FindWing(Wc(), token);
+        EXPECT_NE(wing, nullptr) << token;
+        return wing ? DcRunWing::FilterToWing(WcRoster(key), *wing) : std::vector<DungeonBossInfo>{};
+    }
+}
+
+TEST(DcRunWingTest, WailingCavernsIsAnExplicitSectionLayoutWithAWholeDungeonDefault)
+{
+    DungeonWingLayout const& layout = Wc();
+    EXPECT_TRUE(layout.isolated);
+    EXPECT_EQ(layout.select, WingSelect::Explicit);
+    EXPECT_EQ(layout.defaultWing, "wc");
+    ASSERT_EQ(layout.wings.size(), 3u);
+    EXPECT_EQ(layout.wings.back().token, "wc");   // last, so WingOf names the section
+
+    DungeonWing const* s1 = DungeonWingRegistry::FindWing(layout, "wc-s1");
+    DungeonWing const* s2 = DungeonWingRegistry::FindWing(layout, "wc-s2");
+    DungeonWing const* whole = DungeonWingRegistry::FindWing(layout, "wc");
+    ASSERT_NE(s1, nullptr);
+    ASSERT_NE(s2, nullptr);
+    ASSERT_NE(whole, nullptr);
+    EXPECT_EQ(s1->lfgDungeonId, 1u);
+    EXPECT_EQ(s1->lfgHeroicDungeonId, 333u);
+    EXPECT_EQ(s1->terminalBossEntry, W::NPC_COBRAHN);
+    EXPECT_EQ(s1->encounterMask, 0x07u);              // bits 0-2: Anacondra, Cobrahn, Kresh
+    EXPECT_EQ(s2->lfgDungeonId, 332u);
+    EXPECT_EQ(s2->lfgHeroicDungeonId, 334u);
+    EXPECT_EQ(s2->terminalBossEntry, W::NPC_VERDAN);
+    EXPECT_EQ(s2->encounterMask, 0x78u);              // bits 3-6: Pythas, Skum, Serpentis, Verdan
+    EXPECT_EQ(s1->encounterMask & s2->encounterMask, 0u);
+    EXPECT_EQ(whole->lfgDungeonId, 0u);
+    EXPECT_EQ(whole->lfgHeroicDungeonId, 0u);
+    EXPECT_EQ(whole->terminalBossEntry, W::NPC_MUTANUS);
+    EXPECT_EQ(whole->encounterMask, 0xFFu);           // the two sections and Mutanus's bit 7
+    EXPECT_EQ(whole->encounterMask, s1->encounterMask | s2->encounterMask | (1u << W::BIT_MUTANUS));
+
+    // Labels name the section; the shaft and Mutanus are the full clear's alone.
+    EXPECT_EQ(DungeonWingRegistry::WingOf(W::MAP_ID, W::NPC_KRESH)->token, "wc-s1");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(W::MAP_ID, W::NPC_FAERIE_DRAGON)->token, "wc-s2");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(W::MAP_ID, DcRoster::OBJ(W::OBJ_DROP))->token, "wc-s2");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(W::MAP_ID, DcRoster::OBJ(W::OBJ_SHAFT))->token, "wc");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(W::MAP_ID, W::NPC_MUTANUS)->token, "wc");
+    // The awakening's NPCs and the Fragment are no wing's boss.
+    for (uint32 entry : { W::NPC_DISCIPLE, W::NPC_NARALEX, W::NPC_FRAGMENT, DcRoster::OBJ(W::OBJ_ESCORT_RETIRED) })
+        EXPECT_EQ(DungeonWingRegistry::WingOf(W::MAP_ID, entry), nullptr) << entry;
+}
+
+// The queue-fill latches the LFG dungeon's section, normal or heroic.
+TEST(DcRunWingTest, WailingCavernsLfgDungeonPicksTheSection)
+{
+    for (uint32 lfg : { 1u, 333u, 332u, 334u })
+    {
+        DungeonWing const* wing = DungeonWingRegistry::WingForLfgDungeon(W::MAP_ID, lfg);
+        ASSERT_NE(wing, nullptr) << lfg;
+        EXPECT_EQ(wing->token, W::SectionOfLfgDungeon(lfg) == 1 ? "wc-s1" : "wc-s2") << lfg;
+    }
+    EXPECT_EQ(W::SectionOfLfgDungeon(0), 0u);
+    EXPECT_EQ(W::SectionOfLfgDungeon(14), 0u);   // Gnomeregan's
+    EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(W::MAP_ID, 0), nullptr);
+    EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(W::MAP_ID, 14), nullptr);
+}
+
+TEST(DcRunWingTest, WailingCavernsSectionOneRunsAnacondraKreshCobrahn)
+{
+    std::vector<uint32> const want = { W::NPC_ANACONDRA, W::NPC_KRESH, W::NPC_COBRAHN };
+    EXPECT_EQ(GnomerOrder(WcWing("wc-s1")), want);
+    // Section 1 never walks to the Disciple: no objective, no Mutanus.
+    for (DungeonBossInfo const& b : WcWing("wc-s1"))
+        EXPECT_EQ(b.kind, DungeonAnchorKind::Boss) << b.name;
+}
+
+TEST(DcRunWingTest, WailingCavernsSectionTwoRunsTheRarePythasSkumTheDropSerpentisVerdan)
+{
+    std::vector<uint32> const want = { W::NPC_FAERIE_DRAGON, W::NPC_PYTHAS, W::NPC_SKUM, DcRoster::OBJ(W::OBJ_DROP),
+                                       W::NPC_SERPENTIS, W::NPC_VERDAN };
+    EXPECT_EQ(GnomerOrder(WcWing("wc-s2")), want);
+    // Section 2 ends on Verdan: no shaft, no Mutanus.
+    for (DungeonBossInfo const& b : WcWing("wc-s2"))
+    {
+        EXPECT_NE(b.entry, DcRoster::OBJ(W::OBJ_SHAFT)) << b.name;
+        EXPECT_NE(b.entry, W::NPC_MUTANUS) << b.name;
+    }
+}
+
+// The full clear: section 1, section 2, the shaft, Mutanus. Heroic keeps the
+// normal entries and bits (1156-1163 copy them), so the order is the same.
+TEST(DcRunWingTest, WailingCavernsFullClearEndsOnMutanusAfterTheShaft)
+{
+    std::vector<uint32> const want = { W::NPC_ANACONDRA, W::NPC_KRESH, W::NPC_COBRAHN, W::NPC_FAERIE_DRAGON,
+                                       W::NPC_PYTHAS, W::NPC_SKUM, DcRoster::OBJ(W::OBJ_DROP), W::NPC_SERPENTIS,
+                                       W::NPC_VERDAN, DcRoster::OBJ(W::OBJ_SHAFT), W::NPC_MUTANUS };
+    EXPECT_EQ(GnomerOrder(WcWing("wc")), want);
+    EXPECT_EQ(GnomerOrder(WcWing("wc", DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_HEROIC))), want);
+    // Nothing the roster holds is left out of the whole dungeon.
+    EXPECT_EQ(WcWing("wc").size(), WcRoster().size());
+}
+
+TEST(DcRunWingTest, EachWailingCavernsSectionEndsOnItsOwnLastBoss)
+{
+    DungeonWing const& s1 = *DungeonWingRegistry::FindWing(Wc(), "wc-s1");
+    DungeonWing const& s2 = *DungeonWingRegistry::FindWing(Wc(), "wc-s2");
+    DungeonWing const& whole = *DungeonWingRegistry::FindWing(Wc(), "wc");
+    std::vector<DungeonBossInfo> const l1 = WcWing("wc-s1");
+    std::vector<DungeonBossInfo> const l2 = WcWing("wc-s2");
+    std::vector<DungeonBossInfo> const all = WcWing("wc");
+    EXPECT_TRUE(DcRunWing::TerminalDone(s1, l1, 1u << W::SLOT_COBRAHN, false));
+    EXPECT_FALSE(DcRunWing::TerminalDone(s1, l1, s1.encounterMask & ~(1u << W::SLOT_COBRAHN), false));
+    EXPECT_TRUE(DcRunWing::TerminalDone(s2, l2, 1u << W::SLOT_VERDAN, false));
+    EXPECT_FALSE(DcRunWing::TerminalDone(s2, l2, s2.encounterMask & ~(1u << W::SLOT_VERDAN), false));
+    EXPECT_TRUE(DcRunWing::TerminalDone(whole, all, 1u << W::BIT_MUTANUS, false));
+    EXPECT_FALSE(DcRunWing::TerminalDone(whole, all, 0x7Fu, false));   // every lord, no Mutanus yet
 }

@@ -7,6 +7,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/DcNeverTargetRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 
 // The Nexus's Crystalline Frayer is the row this registry exists for. It cannot
 // be killed while Ormorok lives (npc_crystalline_frayer::DamageTaken discards the
@@ -270,4 +271,19 @@ TEST(DcNeverTargetRegistryTest, DireMaulNeverGoesLookingForTheHalvesOrTheWaiting
     for (uint32 target : { D::NPC_KROMCRUSH, D::NPC_GORDOK, D::NPC_LETHTENDRIS, D::NPC_ILLYANNA, D::NPC_FERRA,
                            13036u /*Gordok Mastiff*/, 11441u /*Gordok Brute*/ })
         EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(D::MAP_ID, target)) << target;
+}
+
+// Wailing Caverns: the Fragment of Nightmare is the hard mode's, a human's choice
+// (s7 #12 A); bots never touch one. The bosses, the rare and the awakening's NPCs
+// are not never-targets (the friendly ones are dropped by the hostility gate).
+TEST(DcNeverTargetRegistryTest, WailingCavernsNeverTouchesAFragment)
+{
+    namespace W = DcWailingCaverns;
+    EXPECT_TRUE(DcNeverTargetRegistry::IsNeverTarget(W::MAP_ID, W::NPC_FRAGMENT));
+    EXPECT_TRUE(DcNeverTargetRegistry::IsNeverTarget(W::MAP_ID, W::NPC_FRAGMENT, W::ANACONDRA_SPAWN.x,
+                                                     W::ANACONDRA_SPAWN.y));
+    for (uint32 target : { W::NPC_ANACONDRA, W::NPC_KRESH, W::NPC_COBRAHN, W::NPC_PYTHAS, W::NPC_SKUM,
+                           W::NPC_SERPENTIS, W::NPC_VERDAN, W::NPC_MUTANUS, W::NPC_FAERIE_DRAGON })
+        EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(W::MAP_ID, target)) << target;
+    EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(0, W::NPC_FRAGMENT));
 }

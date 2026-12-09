@@ -153,6 +153,13 @@ EventBuilder& EventBuilder::SkipIfTargetMissing()
     return *this;
 }
 
+EventBuilder& EventBuilder::GossipByAction(uint32 action)
+{
+    if (!_ev.steps.empty() && _ev.steps.back().kind == EventStepKind::Gossip)
+        _ev.steps.back().gossipAction = action;
+    return *this;
+}
+
 EventBuilder& EventBuilder::WaitTargetStill()
 {
     if (!_ev.steps.empty())

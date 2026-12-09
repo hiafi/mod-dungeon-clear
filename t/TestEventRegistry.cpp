@@ -382,6 +382,13 @@ namespace
             // JEKLIK_BOWL_ACTIVATE) of the bowl's ground spot, then stays due
             // through its latch while she is next, idle and out of combat.
             {309, 6},
+            // Wailing Caverns (the rework) "Naralex's ritual (wait for Mutanus)":
+            // WailingCavernsRitualDue reads true only with Mutanus the run's next
+            // anchor, the awakening at Ritual (it follows the wake event's gossip,
+            // made at the Disciple) and the tank within 25yd of the ritual spot, so
+            // its WaitForSpawn never runs from afar. Repeatable: a ritual nobody
+            // stayed in, or a wipe, sends the awakening back to Waiting.
+            {43, 6},
         };
         for (Row const& r : kRows)
             if (r.mapId == mapId && r.eventId == eventId)

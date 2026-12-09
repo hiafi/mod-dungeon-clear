@@ -276,6 +276,16 @@ struct EventStep
     uint32 itemId{0};        // UseItem; UseGameObject: carried item (CarryItem)
 
     int32  gossipOption{-1}; // Gossip: option index to select (-1 = none)
+    // Gossip only: when nonzero, select the option whose ACTION is this value
+    // instead of the option at position `gossipOption` (see EventBuilder::
+    // GossipByAction). For a menu whose options come and go by state, where a
+    // position can name a different option: Wailing Caverns' Disciple, whose
+    // Waiting menu may show the hard mode's "Wake him all at once." or the
+    // stand-down to a human, and whose plain "Wake him." is absent while the
+    // hard mode is armed. An absent action selects nothing and the step stays
+    // Running (SelectGossip returns false; the executor retries it every tick):
+    // an armed hard mode holds the run at the Disciple, as intended.
+    uint32 gossipAction{0};
     uint32 count{1};         // KillCreature: alive-count that still blocks
     uint32 wantState{0};     // WaitForGameObjectState: target GOState value
     bool   wantAlive{true};  // WaitForSpawn: wait for alive (true) vs gone (false)
@@ -955,6 +965,11 @@ public:
     // the Shade ONLY when used as an item (a bare CastSpell is rejected).
     EventBuilder& UseItem(uint32 itemId);
     EventBuilder& Gossip(uint32 creatureEntry, int32 option, float searchRadius = 0.0f);
+    // Make the LAST-added Gossip step select the option whose action is `action`
+    // (GossipMenuItem::Action, e.g. GOSSIP_ACTION_INFO_DEF + 1) rather than the
+    // option at its position (see EventStep::gossipAction). Chain after the step:
+    //   .Gossip(npc, 0, 30).GossipByAction(GOSSIP_ACTION_INFO_DEF + 1)
+    EventBuilder& GossipByAction(uint32 action);
     EventBuilder& WaitForSpawn(uint32 creatureEntry, bool wantAlive = true,
                                uint32 timeoutMs = 0);
     EventBuilder& WaitForGOState(uint32 goEntry, uint32 wantState,

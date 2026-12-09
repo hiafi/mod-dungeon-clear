@@ -12,6 +12,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
 
@@ -1666,4 +1667,143 @@ TEST(RoomAggroRegistryTest, DireMaulNorthRooms)
                              DmUnit{ 780.9f, 483.8f, 36.0f, 0.0f, "Mastiff 248145" },
                              DmUnit{ 778.8f, 490.1f, 35.1f, 5.0f, "Mastiff 248147" } })
         EXPECT_TRUE(DmKept(*king, D::GORDOK_SPAWN, u)) << u.name;
+}
+
+// --- Wailing Caverns (43), the rework ----------------------------------------
+// Live spawns (acore_world.creature, 2026-12-09): position and wander distance.
+// The rows clear what each boss report names before the pull; every pull-out is
+// under the closest a room's unit ever comes to its boss, so all are dragged out.
+namespace
+{
+    namespace W = DcWailingCaverns;
+
+    struct WcUnit
+    {
+        float x, y, z, wander;
+        char const* name;
+    };
+
+    float WcDist(W::Point const& a, WcUnit const& u)
+    {
+        return std::sqrt((a.x - u.x) * (a.x - u.x) + (a.y - u.y) * (a.y - u.y) + (a.z - u.z) * (a.z - u.z));
+    }
+
+    bool WcKept(RoomAggroBoss const& r, W::Point const& boss, WcUnit const& u, float shift)
+    {
+        float const toBoss = WcDist(boss, u) + shift;
+        float const toRoom = RoomAggroRegistry::RoomDistance(r, boss.x, boss.y, boss.z, u.x, u.y, u.z) + shift;
+        return RoomAggroRegistry::InRoomBand(r, u.y) &&
+               RoomAggroRegistry::IsRoomTrashAt(r, 3637, toRoom, toBoss, r.pullOutRadius);
+    }
+
+    bool WcAlwaysKept(RoomAggroBoss const& r, W::Point const& boss, WcUnit const& u)
+    {
+        return WcKept(r, boss, u, -u.wander) && WcKept(r, boss, u, u.wander);
+    }
+
+    bool WcNeverKept(RoomAggroBoss const& r, W::Point const& boss, WcUnit const& u)
+    {
+        return !WcKept(r, boss, u, -u.wander) && !WcKept(r, boss, u, 0.0f);
+    }
+
+    // Every pull-out is under the bosses' 12yd detection and above zero (it forces
+    // the advanced pull); no whitelist, no band, no fixed center.
+    void WcRowIsSane(RoomAggroBoss const* r, float radius, float pullOut)
+    {
+        ASSERT_NE(r, nullptr);
+        EXPECT_FLOAT_EQ(r->radius, radius);
+        EXPECT_FLOAT_EQ(r->pullOutRadius, pullOut);
+        EXPECT_GT(r->pullOutRadius, 0.0f);
+        EXPECT_LT(r->pullOutRadius, 22.0f);   // Skum's (his Druids stand 22yd off); the rest under 12
+        EXPECT_FLOAT_EQ(r->skirtRadius, 0.0f);
+        EXPECT_FALSE(r->hasCampBox);
+        EXPECT_FALSE(r->hasYBand);
+        EXPECT_FALSE(r->hasRoomCenter);
+        EXPECT_TRUE(r->memberEntries.empty());
+    }
+}
+
+TEST(RoomAggroRegistryTest, WailingCavernsAnacondraClearsHerGuardians)
+{
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(W::MAP_ID, W::NPC_ANACONDRA);
+    WcRowIsSane(r, W::ANACONDRA_ROOM_RADIUS, W::ANACONDRA_ROOM_PULLOUT);
+    for (WcUnit const& u : { WcUnit{ 11.6f, 290.1f, -87.3f, 3.0f, "Guardian 27360 (8.0yd)" },
+                             WcUnit{ 24.2f, 282.8f, -87.9f, 3.0f, "Guardian 27359" },
+                             WcUnit{ 2.7f, 312.2f, -88.9f, 5.0f, "Guardian 27367" },
+                             WcUnit{ -10.1f, 307.8f, -88.5f, 5.0f, "Guardian 27364" },
+                             WcUnit{ 30.5f, 269.4f, -87.2f, 2.0f, "Guardian 27361" } })
+        EXPECT_TRUE(WcAlwaysKept(*r, W::ANACONDRA_SPAWN, u)) << u.name;
+}
+
+TEST(RoomAggroRegistryTest, WailingCavernsCobrahnDragsHisPythonsAndTheDruidOut)
+{
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(W::MAP_ID, W::NPC_COBRAHN);
+    WcRowIsSane(r, W::COBRAHN_ROOM_RADIUS, W::COBRAHN_ROOM_PULLOUT);
+    for (WcUnit const& u : { WcUnit{ -151.7f, 412.0f, -72.7f, 2.0f, "Python 27387 (2.4yd)" },
+                             WcUnit{ -149.0f, 415.9f, -72.7f, 2.0f, "Python 27381 (2.6yd)" },
+                             WcUnit{ -127.5f, 410.5f, -72.6f, 0.0f, "Druid 27376 (24.0yd)" } })
+        EXPECT_TRUE(WcAlwaysKept(*r, W::COBRAHN_SPAWN, u)) << u.name;
+    EXPECT_TRUE(WcNeverKept(*r, W::COBRAHN_SPAWN, { -123.7f, 412.6f, -72.7f, 2.0f, "Adder 27375 (27.5yd)" }));
+}
+
+TEST(RoomAggroRegistryTest, WailingCavernsRareClearsHisDruidsAndShambler)
+{
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(W::MAP_ID, W::NPC_FAERIE_DRAGON);
+    WcRowIsSane(r, W::FAERIE_DRAGON_ROOM_RADIUS, W::FAERIE_DRAGON_ROOM_PULLOUT);
+    for (WcUnit const& u : { WcUnit{ 0.5f, -58.1f, -66.8f, 0.0f, "Druid 85958 (2.2yd)" },
+                             WcUnit{ -6.1f, -60.8f, -67.2f, 5.0f, "Shambler 85954" },
+                             WcUnit{ 2.3f, -47.7f, -65.9f, 0.0f, "Druid 85959" } })
+        EXPECT_TRUE(WcAlwaysKept(*r, W::FAERIE_DRAGON_SPAWN, u)) << u.name;
+    for (WcUnit const& u : { WcUnit{ -32.1f, -44.1f, -65.0f, 5.0f, "Druid 85948 (34.3yd)" },
+                             WcUnit{ -37.4f, -48.2f, -65.3f, 5.0f, "Shambler 85953 (38.3yd)" } })
+        EXPECT_TRUE(WcNeverKept(*r, W::FAERIE_DRAGON_SPAWN, u)) << u.name;
+}
+
+TEST(RoomAggroRegistryTest, WailingCavernsPythasClearsHisRoom)
+{
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(W::MAP_ID, W::NPC_PYTHAS);
+    WcRowIsSane(r, W::PYTHAS_ROOM_RADIUS, W::PYTHAS_ROOM_PULLOUT);
+    for (WcUnit const& u : { WcUnit{ 30.9f, -242.4f, -78.9f, 0.0f, "Druid 87108 (6.1yd)" },
+                             WcUnit{ 22.7f, -238.8f, -78.3f, 5.0f, "Shambler 87105" },
+                             WcUnit{ 7.6f, -261.8f, -69.1f, 1.0f, "Lasher 87102 (the ledge)" },
+                             WcUnit{ -4.8f, -255.5f, -69.2f, 1.0f, "Lasher 87098 (the ledge)" },
+                             WcUnit{ 10.8f, -203.0f, -82.7f, 1.0f, "Lasher 87106" },
+                             WcUnit{ 4.9f, -207.1f, -81.0f, 1.0f, "Lasher 87103" },
+                             WcUnit{ 14.4f, -194.2f, -83.2f, 1.0f, "Lasher 87110" },
+                             WcUnit{ -11.5f, -261.0f, -68.0f, 0.0f, "Druid 86136 (the ledge)" },
+                             WcUnit{ 7.4f, -193.4f, -82.2f, 1.0f, "Lasher 87109" },
+                             WcUnit{ 2.6f, -195.0f, -81.4f, 0.0f, "Druid 87100 (57.4yd)" } })
+        EXPECT_TRUE(WcAlwaysKept(*r, W::PYTHAS_SPAWN, u)) << u.name;
+    EXPECT_TRUE(WcNeverKept(*r, W::PYTHAS_SPAWN, { 30.4f, -170.8f, -83.2f, 1.0f, "Lasher 87111 (70.7yd)" }));
+}
+
+TEST(RoomAggroRegistryTest, WailingCavernsSkumClearsTheTwoDruids)
+{
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(W::MAP_ID, W::NPC_SKUM);
+    WcRowIsSane(r, W::SKUM_ROOM_RADIUS, W::SKUM_ROOM_PULLOUT);
+    for (WcUnit const& u : { WcUnit{ -269.4f, -297.8f, -67.7f, 0.0f, "Druid 87128 (22.2yd)" },
+                             WcUnit{ -264.5f, -301.8f, -68.4f, 0.0f, "Druid 87129 (23.8yd)" } })
+        EXPECT_TRUE(WcAlwaysKept(*r, W::SKUM_SPAWN, u)) << u.name;
+}
+
+TEST(RoomAggroRegistryTest, WailingCavernsSerpentisClearsHisVenomwingAndDruid)
+{
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(W::MAP_ID, W::NPC_SERPENTIS);
+    WcRowIsSane(r, W::SERPENTIS_ROOM_RADIUS, W::SERPENTIS_ROOM_PULLOUT);
+    for (WcUnit const& u : { WcUnit{ -111.0f, -16.1f, -28.5f, 5.0f, "Venomwing 38147 (12.5yd)" },
+                             WcUnit{ -102.1f, -8.8f, -29.1f, 0.0f, "Druid 38146 (24.0yd)" } })
+        EXPECT_TRUE(WcAlwaysKept(*r, W::SERPENTIS_SPAWN, u)) << u.name;
+    EXPECT_TRUE(WcNeverKept(*r, W::SERPENTIS_SPAWN, { -145.7f, 2.4f, -28.6f, 5.0f, "Dreadfang 38121 (37.2yd)" }));
+}
+
+// Kresh (neutral, patrolling), Verdan and Mutanus have no row; the map's room gate
+// is the conditional event that holds each pull until its room is empty.
+TEST(RoomAggroRegistryTest, WailingCavernsKreshVerdanAndMutanusHaveNoRoom)
+{
+    for (uint32 entry : { W::NPC_KRESH, W::NPC_VERDAN, W::NPC_MUTANUS })
+        EXPECT_EQ(RoomAggroRegistry::Find(W::MAP_ID, entry), nullptr) << entry;
+    EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(W::MAP_ID));
+    DungeonEvent const* gate = DungeonEventRegistry::Find(W::MAP_ID, W::EVENT_ROOM_AGGRO);
+    ASSERT_NE(gate, nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
 }

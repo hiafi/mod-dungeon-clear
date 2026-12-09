@@ -1746,7 +1746,7 @@ TEST(DungeonEventRegistryTest, WailingCavernsSerpentisDropEventShape)
     DungeonEvent const* e = DungeonEventRegistry::Find(43, 1);
     ASSERT_NE(e, nullptr);
     EXPECT_EQ(e->activation, EventActivation::Anchored);
-    EXPECT_EQ(e->orderIndex, 5u);  // shared with Serpentis (bit 5)
+    EXPECT_EQ(e->orderIndex, 7u);  // doc-only: the drop's key, between Skum (6) and Serpentis (8)
     EXPECT_TRUE(e->persistent);
     EXPECT_TRUE(e->required);
 
@@ -1765,16 +1765,17 @@ TEST(DungeonEventRegistryTest, WailingCavernsSerpentisDropEventShape)
     EXPECT_FLOAT_EQ(e->steps[1].radius, 5.0f);
 }
 
-// Wailing Caverns return-fall (event 3): off Verdan's shelf down the narrow hole
-// to the lower caverns. Settle on the lip, then DropInHole — glide over the open
-// shaft mouth and MoveFall pure-vertical into the water. Persistent (the drop is
-// one-way; a rewind would walk back to the now-unreachable lip).
+// Wailing Caverns return-fall (event 3, the full clear): off Verdan's shelf down
+// the narrow shaft to the lower caverns. Settle on the lip, then DropInHole: glide
+// over the open shaft mouth and fall pure-vertical into the pool (the instance's
+// Slow Fall copy makes the fall harmless). Persistent (the drop is one-way; a
+// rewind would walk back to the now-unreachable lip).
 TEST(DungeonEventRegistryTest, WailingCavernsReturnFallEventShape)
 {
     DungeonEvent const* e = DungeonEventRegistry::Find(43, 3);
     ASSERT_NE(e, nullptr);
     EXPECT_EQ(e->activation, EventActivation::Anchored);
-    EXPECT_EQ(e->orderIndex, 7u);  // after Verdan (6), before the escort (also 7)
+    EXPECT_EQ(e->orderIndex, 10u);  // doc-only: after Verdan (9), before Mutanus (11)
     EXPECT_TRUE(e->persistent);
     EXPECT_TRUE(e->required);
 
@@ -2818,29 +2819,88 @@ TEST(DungeonEventConditional, DireMaulOnPathDoorEventShape)
     }
 }
 
-// Wailing Caverns FINALE: the Disciple of Naralex escort (event 2). Anchored +
-// Persistent (it spans 3 ambushes + the final-chamber waves + Mutanus — every
-// combat is a >1s gap that would rewind a non-persistent event). Step 0 is a
-// short MoveTo so the persistent stepIndex reaches 1 (the at-objective sticky);
-// step 1 is the escort proper, completing STRICTLY on Mutanus (3654, bit 7) —
-// never on "reached the end".
-TEST(DungeonEventRegistryTest, WailingCavernsDiscipleEscort)
+// Wailing Caverns FINALE, the rework: the stock Disciple escort (event 2) is
+// RETIRED (the rework's Disciple flies to the ritual spot by himself), and the
+// awakening is two CONDITIONAL + REPEATABLE events folded under Mutanus: the wake
+// (event 5) gossips the Waiting menu's ordinal 0, "Wake him." (the only option a
+// bot is shown), and the ritual (event 6) holds the party in the chamber until
+// Mutanus is up. Repeatable, never latched: a ritual nobody stayed in, or a wipe,
+// sends the awakening back to Waiting and the wake is due again.
+TEST(DungeonEventRegistryTest, WailingCavernsDiscipleEscortIsRetired)
 {
-    DungeonEvent const* e = DungeonEventRegistry::Find(43, 2);
+    EXPECT_EQ(DungeonEventRegistry::Find(43, 2), nullptr);
+    for (DungeonEvent const& ev : DungeonEventRegistry::AllEvents())
+    {
+        if (ev.mapId != 43)
+            continue;
+        for (EventStep const& s : ev.steps)
+            EXPECT_NE(s.kind, EventStepKind::EscortCreature) << ev.name;
+    }
+}
+
+TEST(DungeonEventConditional, WailingCavernsWakeGossipsTheDiscipleOptionZero)
+{
+    DungeonEvent const* e = DungeonEventRegistry::Find(43, 5);
     ASSERT_NE(e, nullptr);
-    EXPECT_EQ(e->activation, EventActivation::Anchored);
-    EXPECT_TRUE(e->persistent);
+    EXPECT_EQ(e->activation, EventActivation::Conditional);
+    EXPECT_TRUE(static_cast<bool>(e->condition));
+    EXPECT_TRUE(e->repeatable);
     EXPECT_TRUE(e->required);
-    ASSERT_EQ(e->steps.size(), 2u);
+    EXPECT_EQ(e->panelGatesBossEntry, 3654u);   // Mutanus: a pending summon, never a "not spawned" stall
+    EXPECT_FLOAT_EQ(e->summonHoldRadius, 35.0f);
 
-    EXPECT_EQ(e->steps[0].kind, EventStepKind::MoveTo);  // close to the Disciple
+    ASSERT_EQ(e->steps.size(), 1u);
+    EventStep const& g = e->steps[0];
+    EXPECT_EQ(g.kind, EventStepKind::Gossip);
+    EXPECT_EQ(g.creatureEntry, 3678u);   // the Disciple of Naralex
+    // "Wake him." by its ACTION (D9's kActionWake, GOSSIP_ACTION_INFO_DEF + 1), never
+    // by position: the menu can also hold the hard mode (+ 2) and the stand-down (+ 3).
+    EXPECT_EQ(g.gossipAction, 1001u);
+    EXPECT_NE(g.gossipAction, 1002u);
+    EXPECT_NE(g.gossipAction, 1003u);
+    EXPECT_EQ(g.gossipOption, 0);
+    EXPECT_FLOAT_EQ(g.radius, 30.0f);
+}
 
-    EventStep const& esc = e->steps[1];
-    EXPECT_EQ(esc.kind, EventStepKind::EscortCreature);
-    EXPECT_EQ(esc.creatureEntry, 3678u);   // Disciple of Naralex
-    EXPECT_EQ(esc.gossipOption, 0);        // "Let the event begin!"
-    EXPECT_EQ(esc.escortDoneEntry, 3654u); // Mutanus the Devourer
-    EXPECT_EQ(esc.escortDoneBit, 7);       // his DungeonEncounter bit
+TEST(EventBuilderTest, GossipByActionTagsOnlyTheLastGossipStep)
+{
+    DungeonEvent e = EventBuilder(1, 1, "g").Gossip(100, 0, 10.0f).GossipByAction(1001).Build();
+    ASSERT_EQ(e.steps.size(), 1u);
+    EXPECT_EQ(e.steps[0].gossipAction, 1001u);
+    DungeonEvent plain = EventBuilder(1, 2, "p").Gossip(100, 1).Build();
+    EXPECT_EQ(plain.steps[0].gossipAction, 0u);   // by position, as before
+    DungeonEvent other = EventBuilder(1, 3, "w").Wait(10).GossipByAction(1001).Build();
+    EXPECT_EQ(other.steps[0].gossipAction, 0u);   // not a Gossip step: ignored
+}
+
+TEST(DungeonEventConditional, WailingCavernsRitualWaitsForMutanus)
+{
+    DungeonEvent const* e = DungeonEventRegistry::Find(43, 6);
+    ASSERT_NE(e, nullptr);
+    EXPECT_EQ(e->activation, EventActivation::Conditional);
+    EXPECT_TRUE(static_cast<bool>(e->condition));
+    EXPECT_TRUE(e->repeatable);
+    EXPECT_EQ(e->panelGatesBossEntry, 3654u);
+    EXPECT_FLOAT_EQ(e->summonHoldRadius, 35.0f);
+
+    ASSERT_EQ(e->steps.size(), 1u);
+    EventStep const& w = e->steps[0];
+    EXPECT_EQ(w.kind, EventStepKind::WaitForSpawn);
+    EXPECT_EQ(w.creatureEntry, 3654u);
+    EXPECT_TRUE(w.wantAlive);
+    EXPECT_EQ(w.timeoutMs, 30000u);   // the 10 s ritual and margin; longer is a stuck scene
+}
+
+// Neither awakening event is due off its map, without a bot or with no run
+// context (the predicate reads the run's next anchor and the instance).
+TEST(DungeonEventConditional, WailingCavernsAwakeningIsNotDueWithoutARun)
+{
+    for (uint32 id : { 5u, 6u })
+    {
+        DungeonEvent const* e = DungeonEventRegistry::Find(43, id);
+        ASSERT_NE(e, nullptr);
+        EXPECT_FALSE(e->condition(nullptr, nullptr)) << id;
+    }
 }
 
 // ZulFarrak Zum'rah wake-up (map 209, id 3). He spawns FRIENDLY (faction 35) and
