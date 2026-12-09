@@ -282,7 +282,9 @@ struct EventStep
     // position can name a different option: Wailing Caverns' Disciple, whose
     // Waiting menu may show the hard mode's "Wake him all at once." or the
     // stand-down to a human, and whose plain "Wake him." is absent while the
-    // hard mode is armed. An absent action selects nothing (the step runs on).
+    // hard mode is armed. An absent action selects nothing and the step stays
+    // Running (SelectGossip returns false; the executor retries it every tick):
+    // an armed hard mode holds the run at the Disciple, as intended.
     uint32 gossipAction{0};
     uint32 count{1};         // KillCreature: alive-count that still blocks
     uint32 wantState{0};     // WaitForGameObjectState: target GOState value
