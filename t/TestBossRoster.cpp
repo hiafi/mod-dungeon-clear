@@ -14,6 +14,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
@@ -2379,4 +2380,127 @@ TEST(BossRosterRegistryTest, StockadePickerPassesAnAbsentBruegal)
         EXPECT_EQ(walk, (std::vector<uint32>{ S::NPC_TARGORR, S::NPC_DEXTREN, S::NPC_KAM, S::NPC_HAMHOCK, arrival,
                                               S::NPC_BAZIL }));
     }
+}
+
+// Razorfen Kraul, the rework (RazorfenKraulEvents). The derived roster as
+// BossSpawnIndex emits it: the six encounter bosses on their DBC bits 0-5 at the
+// spawns the index read. The patch re-anchors Roogug and Aggem on the trunk,
+// Agathelos at his stop and Charlga at her ramp foot, adds the two rares, the
+// ward door objective and the Tainted Blood, and reorders Jargba and Ramtusk.
+namespace
+{
+    std::vector<DungeonBossInfo> RfkRoster()
+    {
+        std::vector<DungeonBossInfo> base = {
+            Boss(6168, 0, "Roogug", 47),
+            Boss(4424, 1, "Aggem Thorncurse", 47),
+            Boss(4428, 2, "Death Speaker Jargba", 47),
+            Boss(4420, 3, "Overlord Ramtusk", 47),
+            Boss(4421, 4, "Charlga Razorflank", 47),
+            Boss(4422, 5, "Agathelos the Raging", 47),
+        };
+        return BossRosterRegistry::Apply(47, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
+    }
+}
+
+TEST(BossRosterRegistryTest, RazorfenKraulRosterKeepsTheBitsAndMovesTheAnchors)
+{
+    namespace K = DcRazorfenKraul;
+    std::vector<DungeonBossInfo> const out = RfkRoster();
+    ASSERT_EQ(out.size(), 10u);   // six bosses, two rares, the door, the mini boss
+    for (uint32 entry : { K::NPC_ROOGUG, K::NPC_AGGEM, K::NPC_JARGBA, K::NPC_RAMTUSK, K::NPC_CHARLGA,
+                          K::NPC_AGATHELOS, K::NPC_HALMGAR, K::NPC_BLIND_HUNTER, K::NPC_TAINTED_BLOOD })
+        EXPECT_EQ(std::count_if(out.begin(), out.end(), [entry](DungeonBossInfo const& b) { return b.entry == entry; }),
+                  1) << entry;
+
+    std::pair<uint32, uint32> const bits[] = { { K::NPC_ROOGUG, 0 }, { K::NPC_AGGEM, 1 }, { K::NPC_JARGBA, 2 },
+                                               { K::NPC_RAMTUSK, 3 }, { K::NPC_CHARLGA, 4 },
+                                               { K::NPC_AGATHELOS, 5 } };
+    for (auto const& [entry, bit] : bits)
+    {
+        DungeonBossInfo const* b = Find(out, entry);
+        ASSERT_NE(b, nullptr) << entry;
+        EXPECT_EQ(b->encounterIndex, bit) << entry;
+        EXPECT_EQ(b->kind, DungeonAnchorKind::Boss) << entry;
+        EXPECT_FALSE(b->skipByDesign) << entry;
+        EXPECT_FALSE(b->optionalByDesign) << entry;
+    }
+
+    // The anchors: the fight spots, not the spawns the index read.
+    struct Anchor
+    {
+        uint32 entry;
+        DcRazorfenKraul::Point at;
+    };
+    Anchor const anchors[] = { { K::NPC_ROOGUG, K::ROOGUG_SPOT }, { K::NPC_AGGEM, K::AGGEM_SPOT },
+                               { K::NPC_AGATHELOS, K::AGATHELOS_STOP }, { K::NPC_CHARLGA, K::CHARLGA_RAMP_FOOT },
+                               { K::NPC_HALMGAR, K::HALMGAR_SPOT }, { K::NPC_BLIND_HUNTER, K::BLIND_HUNTER_SPOT },
+                               { K::NPC_TAINTED_BLOOD, K::TAINTED_BLOOD_SPOT } };
+    for (Anchor const& a : anchors)
+    {
+        DungeonBossInfo const* b = Find(out, a.entry);
+        ASSERT_NE(b, nullptr) << a.entry;
+        EXPECT_NEAR(b->x, a.at.x, 0.01f) << a.entry;
+        EXPECT_NEAR(b->y, a.at.y, 0.01f) << a.entry;
+        EXPECT_NEAR(b->z, a.at.z, 0.01f) << a.entry;
+    }
+}
+
+// The rares: done on their slot's DONE or the saved roll reading absent (2), never
+// a stall; no DBC bit. The Tainted Blood: his slot 8, no bit.
+TEST(BossRosterRegistryTest, RazorfenKraulRaresAndTheMiniBossFinishOnTheInstance)
+{
+    namespace K = DcRazorfenKraul;
+    std::vector<DungeonBossInfo> const out = RfkRoster();
+    std::pair<uint32, std::pair<uint32, uint32>> const rares[] = {
+        { K::NPC_HALMGAR, { K::SLOT_HALMGAR, K::DATA_HALMGAR_ROLL } },
+        { K::NPC_BLIND_HUNTER, { K::SLOT_BLIND_HUNTER, K::DATA_HUNTER_ROLL } },
+    };
+    for (auto const& [entry, slotData] : rares)
+    {
+        DungeonBossInfo const* rare = Find(out, entry);
+        ASSERT_NE(rare, nullptr) << entry;
+        EXPECT_EQ(rare->kind, DungeonAnchorKind::Boss) << entry;
+        EXPECT_GE(rare->encounterIndex, 32u) << entry;
+        EXPECT_FALSE(rare->optionalByDesign) << entry;
+        EXPECT_EQ(rare->doneBossStateIndex, static_cast<int32>(slotData.first)) << entry;
+        EXPECT_EQ(rare->doneInstanceDataId, static_cast<int32>(slotData.second)) << entry;
+        EXPECT_EQ(rare->doneInstanceDataValue, K::RARE_ABSENT) << entry;
+        EXPECT_EQ(AnchorDoneByInstanceValues(*rare, /*DONE*/ 3, /*present*/ 1), DcAnchorDoneVia::BossState);
+        EXPECT_EQ(AnchorDoneByInstanceValues(*rare, /*NOT_STARTED*/ 0, K::RARE_ABSENT),
+                  DcAnchorDoneVia::InstanceData);
+        EXPECT_EQ(AnchorDoneByInstanceValues(*rare, /*IN_PROGRESS*/ 1, /*present*/ 1), DcAnchorDoneVia::None);
+        EXPECT_EQ(AnchorDoneByInstanceValues(*rare, /*NOT_STARTED*/ 0, /*unrolled*/ 0), DcAnchorDoneVia::None);
+    }
+
+    DungeonBossInfo const* tainted = Find(out, K::NPC_TAINTED_BLOOD);
+    ASSERT_NE(tainted, nullptr);
+    EXPECT_GE(tainted->encounterIndex, 32u);
+    EXPECT_EQ(tainted->doneBossStateIndex, static_cast<int32>(K::SLOT_TAINTED_BLOOD));
+    EXPECT_EQ(tainted->doneInstanceDataId, -1);
+    EXPECT_EQ(tainted->orderOverride, K::ORDER_TAINTED_BLOOD);
+}
+
+// The ward door: an objective at the hall's mouth on Agathelos's key, run by
+// event 2, finished early by his slot's DONE. No objective on 47 runs an escort,
+// a gossip or an item (Willix, the vial, the pools are never the bots').
+TEST(BossRosterRegistryTest, RazorfenKraulWardDoorIsAnObjectiveOnAgathelossKey)
+{
+    namespace K = DcRazorfenKraul;
+    std::vector<DungeonBossInfo> const out = RfkRoster();
+    DungeonBossInfo const* door = Find(out, BossRosterRegistry::ObjectiveEntry(K::OBJ_WARD_DOOR));
+    ASSERT_NE(door, nullptr);
+    EXPECT_EQ(door->kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(door->eventId, K::EVENT_WARD_DOOR);
+    EXPECT_EQ(door->orderOverride, K::ORDER_AGATHELOS);
+    EXPECT_EQ(door->doneBossStateIndex, static_cast<int32>(K::SLOT_AGATHELOS));
+    EXPECT_FLOAT_EQ(door->arriveRadius, K::WARD_ARRIVE_RADIUS);
+    EXPECT_NEAR(door->x, K::WARD_HOLD.x, 0.01f);
+    EXPECT_NEAR(door->y, K::WARD_HOLD.y, 0.01f);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*door, /*DONE*/ 3, 0), DcAnchorDoneVia::BossState);
+    std::size_t objectives = 0;
+    for (DungeonBossInfo const& b : out)
+        if (b.kind == DungeonAnchorKind::Objective)
+            ++objectives;
+    EXPECT_EQ(objectives, 1u);
 }

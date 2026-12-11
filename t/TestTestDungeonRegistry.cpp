@@ -15,6 +15,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
@@ -54,8 +55,8 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
     // WotLK rows 80. Classic dungeons have no stock heroic difficulty, so 0,
     // except a rework whose heroic is offered to the bots: the classic cap, 60.
     // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery, The Stockade,
-    // Dire Maul, Wailing Caverns
-    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34, 429, 43};
+    // Dire Maul, Wailing Caverns, Razorfen Kraul
+    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34, 429, 43, 47};
     std::set<std::uint32_t> const tbcMaps =
         {543, 542, 547, 546, 557, 558, 556, 560, 555, 545, 540, 269, 553, 554, 552, 585};
     std::set<std::uint32_t> const wotlkMaps =
@@ -862,4 +863,35 @@ TEST(DcTestDungeonRegistryTest, ScenarioSidecarShape)
     // A plain row adds nothing, so its sidecar object is byte-identical to
     // what it was before scenarios existed.
     EXPECT_EQ(ScenarioSidecarFields(ScenarioFixture()[0]), "");
+}
+
+// Razorfen Kraul: the bosses are level 27 (s7 #18 A; the row was 30), heroic 60.
+// Two rows on map 47 whose token is the run wing: the main route ("rfk", Finder
+// 16 / 335) and the lower caves ("rfk-lower", the Tainted Blood alone), both from
+// the zone-in (area trigger 244's target). A bare map id names no row.
+TEST(DcTestDungeonRegistryTest, RazorfenKraulRunsAtTwentySevenOnTheMainRouteAndTheLowerCaves)
+{
+    namespace K = DcRazorfenKraul;
+    for (char const* token : { "rfk", "rfk-lower" })
+    {
+        Row const* row = Find(token);
+        ASSERT_NE(row, nullptr) << token;
+        EXPECT_EQ(row->mapId, K::MAP_ID) << token;
+        EXPECT_EQ(row->recommendedLevel, K::RUN_LEVEL) << token;
+        EXPECT_EQ(row->heroicLevel, K::HEROIC_LEVEL) << token;
+        EXPECT_EQ(row->noProgressS, 0u) << token;
+        EXPECT_EQ(row->overallTimeoutS, 0u) << token;
+        EXPECT_FALSE(DcTestDungeonRegistry::IsScenario(*row)) << token;
+        EXPECT_NEAR(row->x, K::ZONE_IN.x, 0.01f) << token;
+        EXPECT_NEAR(row->y, K::ZONE_IN.y, 0.01f) << token;
+        EXPECT_NEAR(row->z, K::ZONE_IN.z, 0.01f) << token;
+        EXPECT_NEAR(row->o, K::ZONE_IN.o, 0.001f) << token;
+        ASSERT_NE(DungeonWingRegistry::Get(K::MAP_ID), nullptr);
+        DungeonWing const* wing = DungeonWingRegistry::FindWing(*DungeonWingRegistry::Get(K::MAP_ID), token);
+        ASSERT_NE(wing, nullptr) << token;
+        EXPECT_EQ(wing->token, token);
+    }
+    EXPECT_STREQ(Find("rfk")->wing, "");
+    EXPECT_STREQ(Find("rfk-lower")->wing, "the lower caves");
+    EXPECT_EQ(Find("47"), nullptr);   // two rows: a token is required
 }

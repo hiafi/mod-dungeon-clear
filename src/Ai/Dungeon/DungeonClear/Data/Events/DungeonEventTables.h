@@ -71,6 +71,7 @@ void RegisterBlackrockDepthsEvents(std::vector<DungeonEvent>& out);
 void RegisterBlackrockSpireEvents(std::vector<DungeonEvent>& out);
 void RegisterDeadminesEvents(std::vector<DungeonEvent>& out);
 void RegisterWailingCavernsEvents(std::vector<DungeonEvent>& out);
+void RegisterRazorfenKraulEvents(std::vector<DungeonEvent>& out);
 void RegisterStratholmeEvents(std::vector<DungeonEvent>& out);
 void RegisterUldamanEvents(std::vector<DungeonEvent>& out);
 void RegisterDireMaulEvents(std::vector<DungeonEvent>& out);
@@ -7117,6 +7118,7 @@ void RegisterBlackrockSpireRoster(std::vector<BossRosterPatch>& t);
 void RegisterBlackwingLairRoster(std::vector<BossRosterPatch>& t);
 void RegisterDeadminesRoster(std::vector<BossRosterPatch>& t);
 void RegisterWailingCavernsRoster(std::vector<BossRosterPatch>& t);
+void RegisterRazorfenKraulRoster(std::vector<BossRosterPatch>& t);
 void RegisterBlackfathomDeepsRoster(std::vector<BossRosterPatch>& t);
 void RegisterStratholmeRoster(std::vector<BossRosterPatch>& t);
 void RegisterDireMaulRoster(std::vector<BossRosterPatch>& t);
@@ -7230,6 +7232,10 @@ void RegisterUldamanWings(std::unordered_map<uint32, DungeonWingLayout>& store);
 // Wailing Caverns (43): the two Finder sections (wc-s1, wc-s2) and the full
 // clear (wc, the default), chosen per run. Lives in WailingCavernsEvents.cpp.
 void RegisterWailingCavernsWings(std::unordered_map<uint32, DungeonWingLayout>& store);
+// Razorfen Kraul (47): the main route (rfk, the default and the Finder's) and the
+// lower caves (rfk-lower, the Tainted Blood), chosen per run. Lives in
+// RazorfenKraulEvents.cpp.
+void RegisterRazorfenKraulWings(std::unordered_map<uint32, DungeonWingLayout>& store);
 
 // --- anchor routes (one appender per dungeon that hand-authors a route) ---
 // Waypoint anchors StridedPathfinder walks INSTEAD of asking the navmesh

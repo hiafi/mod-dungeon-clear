@@ -1075,3 +1075,8 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 # New files added: Data/Events/StockadeEvents.cpp, t/TestStockade.cpp
 #   (Stormwind Stockade, map 34 - the rework's clear order, the six room
 #    pre-clears, the wait in Hamhock's hall for Bazil, the heroic row.)
+
+# New files added: Data/Events/RazorfenKraulEvents.cpp, t/TestRazorfenKraul.cpp
+#   (Razorfen Kraul, map 47 - the rework's clear order, the main route and the
+#    lower caves as run wings, the ward door wait for Agathelos's walk, Charlga
+#    anchored at her ramp foot, the room pre-clears, the heroic rows.)
