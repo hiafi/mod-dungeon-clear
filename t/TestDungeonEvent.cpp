@@ -2175,7 +2175,7 @@ TEST(DungeonEventAnchored, UldamanStoneKeepers)
     EXPECT_EQ(e->steps[2].kind, EventStepKind::CastSpell);
     EXPECT_EQ(e->steps[2].spellId, 11568u);                  // Altar of The Keepers SEND_EVENT
 
-    EventStep const& hold = e->steps[4];
+    EventStep const& hold = e->steps[3];
     EXPECT_EQ(hold.kind, EventStepKind::MoveTo);
     EXPECT_EQ(hold.bossStateId, static_cast<int32>(U::SLOT_KEEPERS));
     EXPECT_EQ(hold.bossStateClearMask, DcBossStateBit(U::STATE_DONE));
@@ -2564,7 +2564,7 @@ TEST(DungeonEventScarletMonastery, LastStandOpensTheChapelDoorAndHoldsTheNave)
     //      down the center aisle and crosses the strip where the instance restarts
     //      a wiped stand; the hold keeps clear of Mograine on the altar steps.
     EventStep const& walk = e->steps[2];
-    EventStep const& hold = e->steps[4];
+    EventStep const& hold = e->steps[3];
     EXPECT_EQ(walk.kind, EventStepKind::MoveTo);
     EXPECT_EQ(hold.kind, EventStepKind::MoveTo);
     EXPECT_FLOAT_EQ(walk.x, hold.x);
