@@ -127,7 +127,7 @@ namespace DcRazorfenKraul
     constexpr std::uint32_t NPC_PLAGUE_PATCH_STALKER = 301897;
 
     // Spawns and spots (RazorfenKraulRework.h; [DB] exact unless marked).
-    constexpr Point ROOGUG_SPOT = { 2018.5f, 1508.9f, 78.4f };          // D1's move onto the trunk [navmesh]
+    constexpr Point ROOGUG_SPOT = { 2018.5f, 1508.9f, 78.62f };         // D1's move onto the trunk (D1's rev z)
     constexpr Point AGGEM_SPOT = { 2170.9f, 1543.5f, 71.3f };           // D3's move onto the trunk [navmesh]
     constexpr Point JARGBA_SPOT = { 2146.43f, 1411.24f, 73.9538f };     // guid 87400
     constexpr Point RAMTUSK_SPOT = { 2203.13f, 1640.05f, 85.9022f };    // guid 87386
@@ -156,8 +156,19 @@ namespace DcRazorfenKraul
     constexpr float WARD_SETTLE_RADIUS = WARD_ARRIVE_RADIUS + 1.0f;   // the leading MoveTo: a yard outside (RB-83)
     constexpr float WARD_CLEAR_RADIUS = 26.0f;   // 2D round the stop
     constexpr float WARD_CLEAR_ZBAND = 5.0f;     // the hall floor, z 62.5 to 67
-    // The walk: the door's SmartAI ticks every 5 s; the pen to the stop is 94 yd.
-    constexpr std::uint32_t WARD_WAIT_TIMEOUT_MS = 90000;
+    // F-1b (R-1-FW m-3): the hold itself is cleared first. The circle round the
+    // stop misses the bats at the mouth: the Kraul Bats 87459 (6.6 yd from the
+    // hold, wander 3) and 87464 (11.7, wander 3) and the Greater Kraul Bat 87462
+    // (23.1, wander 3), 30 to 50 yd from the stop; level 26, so each notices a
+    // level 27 party at 19 yd. 27 yd takes in 87462 at the far end of its wander;
+    // the Kraul Bat 87461 (29.0, wander 3) is past a held party's reach.
+    constexpr float WARD_HOLD_CLEAR_RADIUS = 27.0f;   // 2D round the hold, the same z band
+    // The walk: the door's SmartAI ticks every 5 s; the pen to the stop is 94 yd
+    // at his run speed (about 15 s). F-1b (R-1-FW m-2): a walk that never arrives
+    // is the instance's to end (F-1a: it places him at the stop and reports AtStop
+    // once the walk has run too long), so this wait outlasts the tick, the walk
+    // and that fallback with room to spare; only a fallback that never fires stalls.
+    constexpr std::uint32_t WARD_WAIT_TIMEOUT_MS = 150000;
 
     // The clear's order (keys on one scale; the wing filter runs after the sort).
     // The route in fight order (NAVMESH s8: 181, 178, 144, 118, 142, 352, 147,

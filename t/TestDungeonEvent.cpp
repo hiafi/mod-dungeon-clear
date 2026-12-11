@@ -2175,7 +2175,7 @@ TEST(DungeonEventAnchored, UldamanStoneKeepers)
     EXPECT_EQ(e->steps[2].kind, EventStepKind::CastSpell);
     EXPECT_EQ(e->steps[2].spellId, 11568u);                  // Altar of The Keepers SEND_EVENT
 
-    EventStep const& hold = e->steps[3];
+    EventStep const& hold = e->steps[4];
     EXPECT_EQ(hold.kind, EventStepKind::MoveTo);
     EXPECT_EQ(hold.bossStateId, static_cast<int32>(U::SLOT_KEEPERS));
     EXPECT_EQ(hold.bossStateClearMask, DcBossStateBit(U::STATE_DONE));
@@ -2564,7 +2564,7 @@ TEST(DungeonEventScarletMonastery, LastStandOpensTheChapelDoorAndHoldsTheNave)
     //      down the center aisle and crosses the strip where the instance restarts
     //      a wiped stand; the hold keeps clear of Mograine on the altar steps.
     EventStep const& walk = e->steps[2];
-    EventStep const& hold = e->steps[3];
+    EventStep const& hold = e->steps[4];
     EXPECT_EQ(walk.kind, EventStepKind::MoveTo);
     EXPECT_EQ(hold.kind, EventStepKind::MoveTo);
     EXPECT_FLOAT_EQ(walk.x, hold.x);
@@ -3249,7 +3249,7 @@ TEST(DungeonEventRegistryTest, RazorfenKraulWardDoorWaitShape)
     EXPECT_EQ(e->orderIndex, static_cast<uint32>(K::ORDER_AGATHELOS));
     EXPECT_FALSE(e->persistent);
     EXPECT_TRUE(e->required);
-    ASSERT_EQ(e->steps.size(), 4u);
+    ASSERT_EQ(e->steps.size(), 5u);
 
     EventStep const& settle = e->steps[0];
     EXPECT_EQ(settle.kind, EventStepKind::MoveTo);
@@ -3259,7 +3259,21 @@ TEST(DungeonEventRegistryTest, RazorfenKraulWardDoorWaitShape)
     EXPECT_GT(settle.radius, K::WARD_ARRIVE_RADIUS);   // arrival always finishes it (RB-83, DML D13)
     EXPECT_EQ(settle.instanceDataId, -1);
 
-    EventStep const& clear = e->steps[1];
+    std::vector<uint32> const filter = { K::NPC_WARD_KEEPER, K::NPC_WARD_GUARDIAN, K::NPC_DEATHS_HEAD_SEER,
+                                         K::NPC_KRAUL_BAT, K::NPC_GREATER_KRAUL_BAT };
+
+    // F-1b (R-1-FW m-3): the bats at the mouth, round the hold, before the hall.
+    EventStep const& mouth = e->steps[1];
+    EXPECT_EQ(mouth.kind, EventStepKind::ClearRadius);
+    EXPECT_FLOAT_EQ(mouth.x, K::WARD_HOLD.x);
+    EXPECT_FLOAT_EQ(mouth.y, K::WARD_HOLD.y);
+    EXPECT_FLOAT_EQ(mouth.radius, K::WARD_HOLD_CLEAR_RADIUS);
+    EXPECT_FLOAT_EQ(mouth.zBand, K::WARD_CLEAR_ZBAND);
+    EXPECT_TRUE(mouth.engage);
+    EXPECT_GT(mouth.timeoutMs, 0u);
+    EXPECT_EQ(mouth.entryFilter, filter);
+
+    EventStep const& clear = e->steps[2];
     EXPECT_EQ(clear.kind, EventStepKind::ClearRadius);
     EXPECT_FLOAT_EQ(clear.x, K::AGATHELOS_STOP.x);
     EXPECT_FLOAT_EQ(clear.y, K::AGATHELOS_STOP.y);
@@ -3267,18 +3281,16 @@ TEST(DungeonEventRegistryTest, RazorfenKraulWardDoorWaitShape)
     EXPECT_FLOAT_EQ(clear.zBand, K::WARD_CLEAR_ZBAND);
     EXPECT_TRUE(clear.engage);
     EXPECT_GT(clear.timeoutMs, 0u);
-    std::vector<uint32> const filter = { K::NPC_WARD_KEEPER, K::NPC_WARD_GUARDIAN, K::NPC_DEATHS_HEAD_SEER,
-                                         K::NPC_KRAUL_BAT, K::NPC_GREATER_KRAUL_BAT };
     EXPECT_EQ(clear.entryFilter, filter);
     EXPECT_EQ(std::count(clear.entryFilter.begin(), clear.entryFilter.end(), K::NPC_AGATHELOS), 0);
 
-    EventStep const& keepers = e->steps[2];
+    EventStep const& keepers = e->steps[3];
     EXPECT_EQ(keepers.kind, EventStepKind::KillCreature);
     EXPECT_EQ(keepers.creatureEntry, K::NPC_WARD_KEEPER);
     EXPECT_TRUE(keepers.engage);
     EXPECT_GT(keepers.timeoutMs, 0u);
 
-    EventStep const& hold = e->steps[3];
+    EventStep const& hold = e->steps[4];
     EXPECT_EQ(hold.kind, EventStepKind::MoveTo);
     EXPECT_FLOAT_EQ(hold.x, K::WARD_HOLD.x);
     EXPECT_FLOAT_EQ(hold.y, K::WARD_HOLD.y);

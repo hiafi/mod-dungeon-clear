@@ -86,16 +86,23 @@ void RegisterRazorfenKraulEvents(std::vector<DungeonEvent>& out)
     //      event started on its first drive, so the clear below may walk the tank
     //      13 to 26 yd into the hall, out of the anchor's 5 yd ring, without the
     //      advance action hauling it back each tick (RB-83, DML D14).
-    //   2. Clear the hall round his stop, entry-filtered to its stock trash so
+    //   2. Clear round the hold first (F-1b, R-1-FW m-3): the bats at the mouth,
+    //      30 to 50 yd from the stop, that the next circle misses and that would
+    //      otherwise find the held party. Same entry filter and floor band.
+    //   3. Clear the hall round his stop, entry-filtered to its stock trash so
     //      the sweep never reaches for Agathelos himself if he arrives mid-clear.
     //      Nearest first from the mouth: the Seer, the Guardians and the bats, then
     //      the keepers at the door, whose deaths open it.
-    //   3. A by-entry backstop for the keepers (the gate), an instant no-op once
+    //   4. A by-entry backstop for the keepers (the gate), an instant no-op once
     //      both are dead.
-    //   4. Hold at the hall's mouth, outside his 20 yd notice, until the walk
+    //   5. Hold at the hall's mouth, outside his 20 yd notice, until the walk
     //      reads AtStop; the boss anchor at the stop then pulls him. A pull during
     //      the walk is legal (D6: the walker stops; an evade homes him to the
     //      stop), so a party still near the door when he comes out just fights.
+    //      A walk that never arrives is ended by the instance (F-1a's fallback
+    //      places him at the stop and reports AtStop); the hold outlasts it
+    //      (WARD_WAIT_TIMEOUT_MS), and the placement lands him 26 yd from the
+    //      hold, outside his notice, so the anchor pulls him as after a walk.
     // Not persistent: a fight in the hall rewinds it to the clear, which is done
     // at once on an empty hall. The objective also finishes on his slot's DONE,
     // so a re-entered instance with him dead never waits; with him alive at his
@@ -103,6 +110,11 @@ void RegisterRazorfenKraulEvents(std::vector<DungeonEvent>& out)
     out.push_back(EventBuilder(K::MAP_ID, K::EVENT_WARD_DOOR, "The ward door (wait for Agathelos's walk)")
                       .Anchored(K::ORDER_AGATHELOS)
                       .MoveTo(K::WARD_HOLD.x, K::WARD_HOLD.y, K::WARD_HOLD.z, K::WARD_SETTLE_RADIUS)
+                      .ClearRadius(K::WARD_HOLD.x, K::WARD_HOLD.y, K::WARD_HOLD.z, K::WARD_HOLD_CLEAR_RADIUS,
+                                   K::WARD_CLEAR_ZBAND)
+                          .OnlyEntries({ K::NPC_WARD_KEEPER, K::NPC_WARD_GUARDIAN, K::NPC_DEATHS_HEAD_SEER,
+                                         K::NPC_KRAUL_BAT, K::NPC_GREATER_KRAUL_BAT })
+                          .Timeout(300000)
                       .ClearRadius(K::AGATHELOS_STOP.x, K::AGATHELOS_STOP.y, K::AGATHELOS_STOP.z,
                                    K::WARD_CLEAR_RADIUS, K::WARD_CLEAR_ZBAND)
                           .OnlyEntries({ K::NPC_WARD_KEEPER, K::NPC_WARD_GUARDIAN, K::NPC_DEATHS_HEAD_SEER,

@@ -139,9 +139,43 @@ TEST(DcRazorfenKraulTest, WardDoorWaitGeometry)
         EXPECT_LT(Dist3(k, K::WARD_DOOR), 50.0f);   // the door's 50 yd keeper check
     }
     EXPECT_GT(Dist2(K::AGATHELOS_PEN, K::AGATHELOS_STOP), K::WARD_CLEAR_RADIUS + 50.0f);
-    // The door's SmartAI ticks every 5 s and the walk is 94 yd: a 90 s hold covers
-    // a walking pace and the tick with room to spare.
-    EXPECT_GE(K::WARD_WAIT_TIMEOUT_MS, 60000u);
+    // The door's SmartAI ticks every 5 s and the walk is 94 yd; a walk that never
+    // arrives is ended by the instance's fallback (F-1a), which this hold outlasts
+    // (F-1b, R-1-FW m-2): over two minutes.
+    EXPECT_GE(K::WARD_WAIT_TIMEOUT_MS, 120000u);
+}
+
+// F-1b (R-1-FW m-3): the hold is a cleared spot. The bats at the mouth (live
+// 2026-12-10, level 26: a level 27 party is noticed at 19 yd) that the circle
+// round the stop misses are inside the circle round the hold at any point of
+// their wander, on its floor band.
+TEST(DcRazorfenKraulTest, WardHoldIsAClearedSpot)
+{
+    struct Bat
+    {
+        K::Point at;
+        float wander;
+        char const* name;
+    };
+    Bat const bats[] = {
+        { { 2078.21f, 1962.31f, 63.0147f }, 3.0f, "Kraul Bat 87459" },
+        { { 2092.03f, 1966.71f, 64.9646f }, 3.0f, "Kraul Bat 87464" },
+        { { 2081.03f, 1945.39f, 63.9449f }, 3.0f, "Greater Kraul Bat 87462" },
+    };
+    constexpr float kBatNotice = 19.0f;
+    for (Bat const& b : bats)
+    {
+        // Missed by the stop's circle (the R-1-FW finding)...
+        EXPECT_GT(Dist2(b.at, K::AGATHELOS_STOP), K::WARD_CLEAR_RADIUS) << b.name;
+        // ...could reach the held party...
+        EXPECT_LT(Dist2(b.at, K::WARD_HOLD) - b.wander - K::WARD_HOLD_RADIUS, kBatNotice) << b.name;
+        // ...and is inside the hold's circle wherever it wanders, on the band.
+        EXPECT_LT(Dist2(b.at, K::WARD_HOLD) + b.wander, K::WARD_HOLD_CLEAR_RADIUS) << b.name;
+        EXPECT_LT(std::fabs(b.at.z - K::WARD_HOLD.z), K::WARD_CLEAR_ZBAND) << b.name;
+    }
+    // The next bat south (87461, 29.0 yd, wander 3) cannot reach a held party.
+    K::Point const far = { 2081.88f, 1939.52f, 65.5034f };
+    EXPECT_GT(Dist2(far, K::WARD_HOLD) - 3.0f - K::WARD_HOLD_RADIUS, kBatNotice);
 }
 
 // Every row's pull-out sits under its radius, and the rows' radii hold what the
