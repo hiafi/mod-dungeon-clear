@@ -17,6 +17,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBossOrdering.h"
@@ -1871,4 +1872,135 @@ TEST(DcRunWingTest, EachWailingCavernsSectionEndsOnItsOwnLastBoss)
     EXPECT_FALSE(DcRunWing::TerminalDone(s2, l2, s2.encounterMask & ~(1u << W::SLOT_VERDAN), false));
     EXPECT_TRUE(DcRunWing::TerminalDone(whole, all, 1u << W::BIT_MUTANUS, false));
     EXPECT_FALSE(DcRunWing::TerminalDone(whole, all, 0x7Fu, false));   // every lord, no Mutanus yet
+}
+
+// ---- Razorfen Kraul (map 47): the main route and the lower caves -----------------
+
+namespace
+{
+    namespace RK = DcRazorfenKraul;
+
+    // What BossSpawnIndex yields for 47: the six encounter bosses on their DBC
+    // bits at their stock spawns (Roogug and Aggem before D1 and D3's moves,
+    // Agathelos in his pen, Charlga on her platform). The rares and the mini boss
+    // have no encounter row; the patch adds them.
+    std::vector<DungeonBossInfo> RfkSpawnIndex()
+    {
+        return {
+            Boss(RK::NPC_ROOGUG, RK::SLOT_ROOGUG, RK::ROOGUG_STOCK_SPAWN.x, RK::ROOGUG_STOCK_SPAWN.y,
+                 RK::ROOGUG_STOCK_SPAWN.z, RK::MAP_ID),
+            Boss(RK::NPC_AGGEM, RK::SLOT_AGGEM, RK::AGGEM_STOCK_SPAWN.x, RK::AGGEM_STOCK_SPAWN.y,
+                 RK::AGGEM_STOCK_SPAWN.z, RK::MAP_ID),
+            Boss(RK::NPC_JARGBA, RK::SLOT_JARGBA, RK::JARGBA_SPOT.x, RK::JARGBA_SPOT.y, RK::JARGBA_SPOT.z,
+                 RK::MAP_ID),
+            Boss(RK::NPC_RAMTUSK, RK::SLOT_RAMTUSK, RK::RAMTUSK_SPOT.x, RK::RAMTUSK_SPOT.y, RK::RAMTUSK_SPOT.z,
+                 RK::MAP_ID),
+            Boss(RK::NPC_CHARLGA, RK::SLOT_CHARLGA, RK::CHARLGA_SPOT.x, RK::CHARLGA_SPOT.y, RK::CHARLGA_SPOT.z,
+                 RK::MAP_ID),
+            Boss(RK::NPC_AGATHELOS, RK::SLOT_AGATHELOS, RK::AGATHELOS_PEN.x, RK::AGATHELOS_PEN.y,
+                 RK::AGATHELOS_PEN.z, RK::MAP_ID),
+        };
+    }
+
+    std::vector<DungeonBossInfo> RfkRoster(DcDiffKey key = DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL))
+    {
+        return BossRosterRegistry::Apply(RK::MAP_ID, key, RfkSpawnIndex());
+    }
+
+    DungeonWingLayout const& Rfk()
+    {
+        DungeonWingLayout const* layout = DungeonWingRegistry::Get(RK::MAP_ID);
+        EXPECT_NE(layout, nullptr);
+        return *layout;
+    }
+
+    std::vector<DungeonBossInfo> RfkWing(char const* token,
+                                         DcDiffKey key = DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL))
+    {
+        DungeonWing const* wing = DungeonWingRegistry::FindWing(Rfk(), token);
+        EXPECT_NE(wing, nullptr) << token;
+        return wing ? DcRunWing::FilterToWing(RfkRoster(key), *wing) : std::vector<DungeonBossInfo>{};
+    }
+}
+
+TEST(DcRunWingTest, RazorfenKraulIsAnExplicitLayoutWithTheMainRouteAsDefault)
+{
+    DungeonWingLayout const& layout = Rfk();
+    EXPECT_TRUE(layout.isolated);
+    EXPECT_EQ(layout.select, WingSelect::Explicit);
+    EXPECT_EQ(layout.defaultWing, "rfk");
+    ASSERT_EQ(layout.wings.size(), 2u);
+    EXPECT_EQ(layout.wings.back().token, "rfk");
+
+    DungeonWing const* main = DungeonWingRegistry::FindWing(layout, "rfk");
+    DungeonWing const* lower = DungeonWingRegistry::FindWing(layout, "rfk-lower");
+    ASSERT_NE(main, nullptr);
+    ASSERT_NE(lower, nullptr);
+    EXPECT_EQ(main->lfgDungeonId, RK::LFG_NORMAL);
+    EXPECT_EQ(main->lfgHeroicDungeonId, RK::LFG_HEROIC);
+    EXPECT_EQ(main->terminalBossEntry, RK::NPC_CHARLGA);
+    EXPECT_EQ(main->encounterMask, 0x3Fu);   // the six DBC bits
+    EXPECT_EQ(lower->lfgDungeonId, 0u);
+    EXPECT_EQ(lower->lfgHeroicDungeonId, 0u);
+    EXPECT_EQ(lower->terminalBossEntry, RK::NPC_TAINTED_BLOOD);
+    EXPECT_EQ(lower->encounterMask, 0u);
+
+    EXPECT_EQ(DungeonWingRegistry::WingOf(RK::MAP_ID, RK::NPC_TAINTED_BLOOD)->token, "rfk-lower");
+    for (uint32 entry : { RK::NPC_ROOGUG, RK::NPC_HALMGAR, DcRoster::OBJ(RK::OBJ_WARD_DOOR), RK::NPC_AGATHELOS,
+                          RK::NPC_BLIND_HUNTER, RK::NPC_CHARLGA })
+        EXPECT_EQ(DungeonWingRegistry::WingOf(RK::MAP_ID, entry)->token, "rfk") << entry;
+    // Willix, the keepers and the trash are no wing's boss.
+    for (uint32 entry : { RK::NPC_WILLIX, RK::NPC_WARD_KEEPER, RK::NPC_WARD_GUARDIAN })
+        EXPECT_EQ(DungeonWingRegistry::WingOf(RK::MAP_ID, entry), nullptr) << entry;
+}
+
+// The queue-fill latches the main route from Finder 16 or 335; nothing queues the
+// lower caves (a test row or `dc on rfk-lower` picks them).
+TEST(DcRunWingTest, RazorfenKraulLfgDungeonPicksTheMainRoute)
+{
+    for (uint32 lfg : { RK::LFG_NORMAL, RK::LFG_HEROIC })
+    {
+        DungeonWing const* wing = DungeonWingRegistry::WingForLfgDungeon(RK::MAP_ID, lfg);
+        ASSERT_NE(wing, nullptr) << lfg;
+        EXPECT_EQ(wing->token, "rfk") << lfg;
+    }
+    EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(RK::MAP_ID, 0), nullptr);
+    EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(RK::MAP_ID, 1), nullptr);   // Wailing Caverns'
+}
+
+// s3.12: Roogug, Jargba, Aggem, Ramtusk, Halmgar (when up), the ward door wait,
+// Agathelos, the Blind Hunter (when up), Charlga. Heroic keeps the normal entries
+// and bits, so the order is the same.
+TEST(DcRunWingTest, RazorfenKraulMainRouteRunsTheRouteAndEndsOnCharlga)
+{
+    std::vector<uint32> const want = { RK::NPC_ROOGUG, RK::NPC_JARGBA, RK::NPC_AGGEM, RK::NPC_RAMTUSK,
+                                       RK::NPC_HALMGAR, DcRoster::OBJ(RK::OBJ_WARD_DOOR), RK::NPC_AGATHELOS,
+                                       RK::NPC_BLIND_HUNTER, RK::NPC_CHARLGA };
+    EXPECT_EQ(GnomerOrder(RfkWing("rfk")), want);
+    EXPECT_EQ(GnomerOrder(RfkWing("rfk", DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_HEROIC))), want);
+    for (DungeonBossInfo const& b : RfkWing("rfk"))
+        EXPECT_NE(b.entry, RK::NPC_TAINTED_BLOOD) << b.name;
+    // Everything but the lower caves' mini boss is the main route's.
+    EXPECT_EQ(RfkWing("rfk").size() + 1u, RfkRoster().size());
+}
+
+TEST(DcRunWingTest, RazorfenKraulLowerCavesRunTheTaintedBloodAlone)
+{
+    std::vector<uint32> const want = { RK::NPC_TAINTED_BLOOD };
+    EXPECT_EQ(GnomerOrder(RfkWing("rfk-lower")), want);
+    EXPECT_EQ(GnomerOrder(RfkWing("rfk-lower", DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_HEROIC))), want);
+}
+
+// The main route ends on Charlga's bit 4; the lower caves on the Tainted Blood's
+// corpse (no bit).
+TEST(DcRunWingTest, EachRazorfenKraulWingEndsOnItsOwnLastBoss)
+{
+    DungeonWing const& main = *DungeonWingRegistry::FindWing(Rfk(), "rfk");
+    DungeonWing const& lower = *DungeonWingRegistry::FindWing(Rfk(), "rfk-lower");
+    std::vector<DungeonBossInfo> const lm = RfkWing("rfk");
+    std::vector<DungeonBossInfo> const ll = RfkWing("rfk-lower");
+    EXPECT_TRUE(DcRunWing::TerminalDone(main, lm, 1u << RK::SLOT_CHARLGA, false));
+    EXPECT_FALSE(DcRunWing::TerminalDone(main, lm, 0x3Fu & ~(1u << RK::SLOT_CHARLGA), false));
+    EXPECT_FALSE(DcRunWing::TerminalDone(lower, ll, 0x3Fu, false));
+    EXPECT_TRUE(DcRunWing::TerminalDone(lower, ll, 0u, true));
 }

@@ -10,6 +10,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
@@ -162,6 +163,37 @@ namespace
           false, 0.0f, 0.0f, DcWailingCaverns::SKUM_ROOM_PULLOUT },
         { DcWailingCaverns::MAP_ID, DcWailingCaverns::NPC_SERPENTIS, DcWailingCaverns::SERPENTIS_ROOM_RADIUS, {},
           false, 0.0f, 0.0f, DcWailingCaverns::SERPENTIS_ROOM_PULLOUT },
+
+        // Razorfen Kraul (47), the rework. Not script radii: no boss calls or answers
+        // assistance (NoAssist every tick; 20yd detection at level 27); the rows clear
+        // the units each boss report names before its pull (Roogug's trunk pack,
+        // Jargba's room, the pack before Aggem, the room below Ramtusk's dais,
+        // Halmgar's arena, the Blind Hunter's bat, Charlga's approach measured from
+        // her ramp foot, the Tainted Blood's approach). Agathelos has none: the ward
+        // door event clears his hall before his walk. The numbers and the units are
+        // DcRazorfenKraul::*_ROOM_* (RazorfenKraulData.h); each pull-out sits under
+        // the closest its room's units come to the boss, so all are dragged out.
+        { DcRazorfenKraul::MAP_ID, DcRazorfenKraul::NPC_ROOGUG, DcRazorfenKraul::ROOGUG_ROOM_RADIUS, {}, false, 0.0f,
+          0.0f, DcRazorfenKraul::ROOGUG_ROOM_PULLOUT },
+        { DcRazorfenKraul::MAP_ID, DcRazorfenKraul::NPC_JARGBA, DcRazorfenKraul::JARGBA_ROOM_RADIUS, {}, false, 0.0f,
+          0.0f, DcRazorfenKraul::JARGBA_ROOM_PULLOUT },
+        { DcRazorfenKraul::MAP_ID, DcRazorfenKraul::NPC_AGGEM, DcRazorfenKraul::AGGEM_ROOM_RADIUS, {}, false, 0.0f,
+          0.0f, DcRazorfenKraul::AGGEM_ROOM_PULLOUT },
+        { DcRazorfenKraul::MAP_ID, DcRazorfenKraul::NPC_RAMTUSK, DcRazorfenKraul::RAMTUSK_ROOM_RADIUS, {}, false,
+          0.0f, 0.0f, DcRazorfenKraul::RAMTUSK_ROOM_PULLOUT },
+        { DcRazorfenKraul::MAP_ID, DcRazorfenKraul::NPC_HALMGAR, DcRazorfenKraul::HALMGAR_ROOM_RADIUS, {}, false,
+          0.0f, 0.0f, DcRazorfenKraul::HALMGAR_ROOM_PULLOUT },
+        { DcRazorfenKraul::MAP_ID, DcRazorfenKraul::NPC_BLIND_HUNTER, DcRazorfenKraul::BLIND_HUNTER_ROOM_RADIUS, {},
+          false, 0.0f, 0.0f, DcRazorfenKraul::BLIND_HUNTER_ROOM_PULLOUT },
+        { DcRazorfenKraul::MAP_ID, DcRazorfenKraul::NPC_CHARLGA, DcRazorfenKraul::CHARLGA_ROOM_RADIUS, {},
+          /*hasYBand*/ true, DcRazorfenKraul::CHARLGA_ROOM_MIN_Y, DcRazorfenKraul::CHARLGA_ROOM_MAX_Y,
+          /*pullOutRadius*/ 0.0f, /*skirtRadius*/ 0.0f,
+          /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
+          /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
+          /*hasRoomCenter*/ true, DcRazorfenKraul::CHARLGA_RAMP_FOOT.x, DcRazorfenKraul::CHARLGA_RAMP_FOOT.y,
+          DcRazorfenKraul::CHARLGA_RAMP_FOOT.z },
+        { DcRazorfenKraul::MAP_ID, DcRazorfenKraul::NPC_TAINTED_BLOOD, DcRazorfenKraul::TAINTED_BLOOD_ROOM_RADIUS, {},
+          false, 0.0f, 0.0f, DcRazorfenKraul::TAINTED_BLOOD_ROOM_PULLOUT },
 
         // Zul'Farrak (209), the rework. Not script radii: no boss calls or
         // answers assistance; the rows clear Theka's escorts, Zum'rah's bowl

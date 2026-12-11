@@ -17,6 +17,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
@@ -102,7 +103,19 @@ namespace DcTestDungeonRegistry
             { "gnomer-s2",       "Gnomeregan: The Workshop",       90,  DcGnomeregan::DEPOT_X,
               DcGnomeregan::DEPOT_Y, DcGnomeregan::DEPOT_Z, DcGnomeregan::DEPOT_O, 28, "The Workshop",
               /*heroicLevel*/ 60 },
-            { "rfk",             "Razorfen Kraul",                 47,  1943.00f,  1544.63f,   82.00f, 1.380f, 30, "" },
+            // Razorfen Kraul, the rework (RazorfenKraulEvents): level 27 against the
+            // level 26-27 bosses (HANDOFF s7 #18 A; the row was 30), heroic 60. Two run
+            // wings on one connected map, each its own row whose token IS the run wing,
+            // both from the zone-in (area trigger 244's target, Finder 16's start): the
+            // main route, `rfk` (the Finder's, ending on Charlga), and the lower caves,
+            // `rfk-lower` (the Tainted Blood only). No no-progress override: every leg
+            // is boss to boss through trash, and the ward door's wait is a 90 s hold.
+            { "rfk",             "Razorfen Kraul",                 47,  DcRazorfenKraul::ZONE_IN.x,
+              DcRazorfenKraul::ZONE_IN.y, DcRazorfenKraul::ZONE_IN.z, DcRazorfenKraul::ZONE_IN.o,
+              DcRazorfenKraul::RUN_LEVEL, "", /*heroicLevel*/ DcRazorfenKraul::HEROIC_LEVEL },
+            { "rfk-lower",       "Razorfen Kraul: the lower caves", 47, DcRazorfenKraul::ZONE_IN.x,
+              DcRazorfenKraul::ZONE_IN.y, DcRazorfenKraul::ZONE_IN.z, DcRazorfenKraul::ZONE_IN.o,
+              DcRazorfenKraul::RUN_LEVEL, "the lower caves", /*heroicLevel*/ DcRazorfenKraul::HEROIC_LEVEL },
             // Scarlet Monastery is four Finder sections on one map (see
             // ScarletMonasteryEvents); each row enters at its section's start
             // (the areatrigger / lfg_dungeon_template spot) and its token IS the

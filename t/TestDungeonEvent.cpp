@@ -14,6 +14,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/FightInPlaceRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/ObjectiveHookRegistry.h"
@@ -3230,4 +3231,108 @@ TEST(DcLyceumCloseUpTest, TheRoomIsTheLyceumBoxAndBothAnchorsAreInIt)
     EXPECT_FALSE(InRoom(B::TOMB_HOLD_X, B::TOMB_HOLD_Y, B::TOMB_HOLD_Z));
     // The fight rule is tighter than the walking one.
     EXPECT_LT(DcLyceumCloseUp::LEASH, B::LYCEUM_PACK_LEASH);
+}
+
+// Razorfen Kraul, the ward door wait (event 2, on Agathelos's key): settle on the
+// hold spot (a leading MoveTo, so the event counts as started and the clear may
+// leave the anchor's ring: RB-83), clear the hall round his stop
+// (entry-filtered to its stock trash, never him), make sure both
+// keepers are dead (their deaths open the door), then hold at the hall's mouth
+// until the walk reads AtStop. Not persistent: a fight in the hall rewinds it to
+// the clear, which passes at once on an empty hall.
+TEST(DungeonEventRegistryTest, RazorfenKraulWardDoorWaitShape)
+{
+    namespace K = DcRazorfenKraul;
+    DungeonEvent const* e = DungeonEventRegistry::Find(K::MAP_ID, K::EVENT_WARD_DOOR);
+    ASSERT_NE(e, nullptr);
+    EXPECT_EQ(e->activation, EventActivation::Anchored);
+    EXPECT_EQ(e->orderIndex, static_cast<uint32>(K::ORDER_AGATHELOS));
+    EXPECT_FALSE(e->persistent);
+    EXPECT_TRUE(e->required);
+    ASSERT_EQ(e->steps.size(), 5u);
+
+    EventStep const& settle = e->steps[0];
+    EXPECT_EQ(settle.kind, EventStepKind::MoveTo);
+    EXPECT_FLOAT_EQ(settle.x, K::WARD_HOLD.x);
+    EXPECT_FLOAT_EQ(settle.y, K::WARD_HOLD.y);
+    EXPECT_FLOAT_EQ(settle.radius, K::WARD_SETTLE_RADIUS);
+    EXPECT_GT(settle.radius, K::WARD_ARRIVE_RADIUS);   // arrival always finishes it (RB-83, DML D13)
+    EXPECT_EQ(settle.instanceDataId, -1);
+
+    std::vector<uint32> const filter = { K::NPC_WARD_KEEPER, K::NPC_WARD_GUARDIAN, K::NPC_DEATHS_HEAD_SEER,
+                                         K::NPC_KRAUL_BAT, K::NPC_GREATER_KRAUL_BAT };
+
+    // F-1b (R-1-FW m-3): the bats at the mouth, round the hold, before the hall.
+    EventStep const& mouth = e->steps[1];
+    EXPECT_EQ(mouth.kind, EventStepKind::ClearRadius);
+    EXPECT_FLOAT_EQ(mouth.x, K::WARD_HOLD.x);
+    EXPECT_FLOAT_EQ(mouth.y, K::WARD_HOLD.y);
+    EXPECT_FLOAT_EQ(mouth.radius, K::WARD_HOLD_CLEAR_RADIUS);
+    EXPECT_FLOAT_EQ(mouth.zBand, K::WARD_CLEAR_ZBAND);
+    EXPECT_TRUE(mouth.engage);
+    EXPECT_GT(mouth.timeoutMs, 0u);
+    EXPECT_EQ(mouth.entryFilter, filter);
+
+    EventStep const& clear = e->steps[2];
+    EXPECT_EQ(clear.kind, EventStepKind::ClearRadius);
+    EXPECT_FLOAT_EQ(clear.x, K::AGATHELOS_STOP.x);
+    EXPECT_FLOAT_EQ(clear.y, K::AGATHELOS_STOP.y);
+    EXPECT_FLOAT_EQ(clear.radius, K::WARD_CLEAR_RADIUS);
+    EXPECT_FLOAT_EQ(clear.zBand, K::WARD_CLEAR_ZBAND);
+    EXPECT_TRUE(clear.engage);
+    EXPECT_GT(clear.timeoutMs, 0u);
+    EXPECT_EQ(clear.entryFilter, filter);
+    EXPECT_EQ(std::count(clear.entryFilter.begin(), clear.entryFilter.end(), K::NPC_AGATHELOS), 0);
+
+    EventStep const& keepers = e->steps[3];
+    EXPECT_EQ(keepers.kind, EventStepKind::KillCreature);
+    EXPECT_EQ(keepers.creatureEntry, K::NPC_WARD_KEEPER);
+    EXPECT_TRUE(keepers.engage);
+    EXPECT_GT(keepers.timeoutMs, 0u);
+
+    EventStep const& hold = e->steps[4];
+    EXPECT_EQ(hold.kind, EventStepKind::MoveTo);
+    EXPECT_FLOAT_EQ(hold.x, K::WARD_HOLD.x);
+    EXPECT_FLOAT_EQ(hold.y, K::WARD_HOLD.y);
+    EXPECT_FLOAT_EQ(hold.radius, K::WARD_HOLD_RADIUS);
+    EXPECT_EQ(hold.instanceDataId, static_cast<int32>(K::DATA_AGATHELOS_WALK));
+    EXPECT_EQ(hold.instanceDataMin, K::WALK_AT_STOP);
+    EXPECT_EQ(hold.timeoutMs, K::WARD_WAIT_TIMEOUT_MS);
+}
+
+// What the bots never do on map 47: start Willix's defense (an escort or a gossip),
+// use the hard mode vial or drink a tainted pool (an item, a spell or a GO use),
+// click the ward door (the keepers' deaths open it). Only the room gate and the
+// ward door wait exist.
+TEST(DungeonEventRegistryTest, RazorfenKraulBotsNeverTalkUseOrEscort)
+{
+    namespace K = DcRazorfenKraul;
+    std::size_t events = 0;
+    for (DungeonEvent const& ev : DungeonEventRegistry::AllEvents())
+    {
+        if (ev.mapId != K::MAP_ID)
+            continue;
+        ++events;
+        for (EventStep const& s : ev.steps)
+        {
+            EXPECT_NE(s.kind, EventStepKind::Gossip) << ev.name;
+            EXPECT_NE(s.kind, EventStepKind::EscortCreature) << ev.name;
+            EXPECT_NE(s.kind, EventStepKind::UseItem) << ev.name;
+            EXPECT_NE(s.kind, EventStepKind::UseItemOnGO) << ev.name;
+            EXPECT_NE(s.kind, EventStepKind::UseGameObject) << ev.name;
+            EXPECT_NE(s.kind, EventStepKind::CastSpell) << ev.name;
+            EXPECT_NE(s.kind, EventStepKind::Custom) << ev.name;
+            EXPECT_NE(s.creatureEntry, K::NPC_WILLIX) << ev.name;
+        }
+    }
+    EXPECT_EQ(events, 2u);
+    EXPECT_NE(DungeonEventRegistry::Find(K::MAP_ID, K::EVENT_ROOM_AGGRO), nullptr);
+}
+
+// The ward door opens by script (the keepers' deaths, SmartAI 21099); the clear
+// never clicks it and never treats it as a wall when it plans the walk in.
+TEST(DungeonEventRegistryTest, RazorfenKraulWardDoorIsScriptOnlyAndNavigationIgnored)
+{
+    EXPECT_TRUE(DcEventDoorRegistry::IsScriptOnly(DcRazorfenKraul::GO_WARD_DOOR));
+    EXPECT_TRUE(DcEventDoorRegistry::IsNavigationIgnored(DcRazorfenKraul::GO_WARD_DOOR));
 }

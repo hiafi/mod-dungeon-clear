@@ -483,6 +483,17 @@ namespace DcEventDoorRegistry
             // Navigation-ignored too (below).
             case 180497:  // Zul'Gurub: Forcefield (Arlokk's room)
                 return true;
+            // Razorfen Kraul (47), the rework: the ward door (21099, guid 35698, at
+            // (2060.4, 2015.7)), the pen behind which Agathelos waits. Lock 85 with
+            // no lock types, so BotCanOpenDoorLikePlayer reads it as clickable, but
+            // only its stock SmartAI may open it (s7 #14 A): it opens once no Ward
+            // Keeper lives within 50yd and, in the same tick, sends Agathelos the
+            // SetData(1, 0) that starts his walk. A bot click with a keeper alive
+            // would open the pen without the walk. The ward door event clears the
+            // keepers and waits for the walk (RazorfenKraulEvents). Navigation-
+            // ignored too (below).
+            case 21099:   // Razorfen Kraul: the ward door (Agathelos's pen)
+                return true;
             default:
                 return false;
         }
@@ -555,6 +566,15 @@ namespace DcEventDoorRegistry
             //     (section 7 #17 A), so a shut state is never the run's to solve.
             case 90858:   // Gnomeregan: Workshop Door (the instance's)
             case 142207:  // Gnomeregan: The Final Chamber (held open)
+                return true;
+            // Razorfen Kraul (47), the rework: the ward door (21099; IsScriptOnly
+            // above). The route never crosses it: the pen behind it holds only
+            // Agathelos, whose anchor is his stop in the hall, and the ward door
+            // event holds the party at the hall's mouth, 51yd from the door, while
+            // his walk comes out through it. A shut door here is never a reason to
+            // park or auto-pause. The cluster is the door alone: it is the map's
+            // only door-type object.
+            case 21099:   // Razorfen Kraul: the ward door (Agathelos's pen)
                 return true;
             // Uldaman (70), the rework: the five instance doors (IsScriptOnly
             // above), ignored as one cluster so ignoring one never flags the next.

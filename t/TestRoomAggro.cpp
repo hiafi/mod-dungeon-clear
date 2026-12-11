@@ -12,6 +12,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
@@ -1804,6 +1805,192 @@ TEST(RoomAggroRegistryTest, WailingCavernsKreshVerdanAndMutanusHaveNoRoom)
         EXPECT_EQ(RoomAggroRegistry::Find(W::MAP_ID, entry), nullptr) << entry;
     EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(W::MAP_ID));
     DungeonEvent const* gate = DungeonEventRegistry::Find(W::MAP_ID, W::EVENT_ROOM_AGGRO);
+    ASSERT_NE(gate, nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
+}
+
+// --- Razorfen Kraul (47), the rework -----------------------------------------
+// Live spawns (acore_world.creature, 2026-12-10): position and wander distance.
+// Roogug and Aggem's rows are seen from their moved spots (D1, D3); the units the
+// boss revs hide are left out. Every pull-out sits under the closest a row's unit
+// comes to its boss, so all are dragged out; Charlga's row is measured from her
+// ramp foot (a fixed center) with no pull-out.
+namespace
+{
+    namespace RK = DcRazorfenKraul;
+
+    struct RfkUnit
+    {
+        float x, y, z, wander;
+        char const* name;
+    };
+
+    float RfkDist(RK::Point const& a, RfkUnit const& u)
+    {
+        return std::sqrt((a.x - u.x) * (a.x - u.x) + (a.y - u.y) * (a.y - u.y) + (a.z - u.z) * (a.z - u.z));
+    }
+
+    bool RfkKept(RoomAggroBoss const& r, RK::Point const& boss, RfkUnit const& u, float shift)
+    {
+        float const toBoss = RfkDist(boss, u) + shift;
+        float const toRoom = RoomAggroRegistry::RoomDistance(r, boss.x, boss.y, boss.z, u.x, u.y, u.z) + shift;
+        return RoomAggroRegistry::InRoomBand(r, u.y) &&
+               RoomAggroRegistry::IsRoomTrashAt(r, 4442, toRoom, toBoss, r.pullOutRadius);
+    }
+
+    bool RfkAlwaysKept(RoomAggroBoss const& r, RK::Point const& boss, RfkUnit const& u)
+    {
+        return RfkKept(r, boss, u, -u.wander) && RfkKept(r, boss, u, u.wander);
+    }
+
+    bool RfkNeverKept(RoomAggroBoss const& r, RK::Point const& boss, RfkUnit const& u)
+    {
+        return !RfkKept(r, boss, u, -u.wander) && !RfkKept(r, boss, u, 0.0f);
+    }
+
+    // Every row: no whitelist, no band, no camp box, no skirt.
+    RoomAggroBoss const* RfkRow(uint32 entry, float radius, float pullOut)
+    {
+        RoomAggroBoss const* r = RoomAggroRegistry::Find(RK::MAP_ID, entry);
+        EXPECT_NE(r, nullptr) << entry;
+        if (!r)
+            return nullptr;
+        EXPECT_FLOAT_EQ(r->radius, radius) << entry;
+        EXPECT_FLOAT_EQ(r->pullOutRadius, pullOut) << entry;
+        EXPECT_LT(r->pullOutRadius, r->radius) << entry;
+        EXPECT_FLOAT_EQ(r->skirtRadius, 0.0f) << entry;
+        EXPECT_FALSE(r->hasCampBox) << entry;
+        EXPECT_EQ(r->hasYBand, entry == RK::NPC_CHARLGA) << entry;
+        EXPECT_TRUE(r->memberEntries.empty()) << entry;
+        return r;
+    }
+}
+
+TEST(RoomAggroRegistryTest, RazorfenKraulRoogugClearsTheTrunkPack)
+{
+    RoomAggroBoss const* r = RfkRow(RK::NPC_ROOGUG, RK::ROOGUG_ROOM_RADIUS, RK::ROOGUG_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FALSE(r->hasRoomCenter);
+    for (RfkUnit const& u : { RfkUnit{ 2004.8f, 1530.5f, 81.0f, 0.0f, "Warrior 87291 (25.8yd)" },
+                              RfkUnit{ 2033.6f, 1530.4f, 80.7f, 0.0f, "Quilguard 87284" },
+                              RfkUnit{ 2015.5f, 1537.2f, 80.9f, 3.0f, "Handler 87288" },
+                              RfkUnit{ 2029.9f, 1538.7f, 81.1f, 0.0f, "Quilguard 87285 (32.0yd)" } })
+        EXPECT_TRUE(RfkAlwaysKept(*r, RK::ROOGUG_SPOT, u)) << u.name;
+    for (RfkUnit const& u : { RfkUnit{ 2036.8f, 1475.8f, 67.6f, 0.0f, "Defender 87359 (39.3yd)" },
+                              RfkUnit{ 2016.1f, 1550.6f, 81.2f, 0.0f, "Warrior 87290 (41.9yd)" } })
+        EXPECT_TRUE(RfkNeverKept(*r, RK::ROOGUG_SPOT, u)) << u.name;
+}
+
+TEST(RoomAggroRegistryTest, RazorfenKraulJargbaClearsHisLedgeAndTheDefendersBelow)
+{
+    RoomAggroBoss const* r = RfkRow(RK::NPC_JARGBA, RK::JARGBA_ROOM_RADIUS, RK::JARGBA_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    for (RfkUnit const& u : { RfkUnit{ 2140.5f, 1413.8f, 73.9f, 0.0f, "Acolyte 87401 (6.5yd)" },
+                              RfkUnit{ 2154.7f, 1414.6f, 74.2f, 0.0f, "Groundshaker 87405" },
+                              RfkUnit{ 2143.6f, 1430.9f, 75.9f, 0.0f, "Totemic 87399" },
+                              RfkUnit{ 2155.1f, 1429.7f, 74.3f, 0.0f, "Groundshaker 87403" },
+                              RfkUnit{ 2124.2f, 1434.8f, 64.4f, 0.0f, "Defender 87397" },
+                              RfkUnit{ 2119.6f, 1430.0f, 64.2f, 0.0f, "Defender 87398" },
+                              RfkUnit{ 2121.0f, 1435.0f, 64.3f, 0.0f, "Rotting Agam'ar 84369" },
+                              RfkUnit{ 2143.3f, 1450.4f, 78.0f, 0.0f, "Groundshaker 87402" },
+                              RfkUnit{ 2116.9f, 1439.5f, 64.0f, 0.0f, "Defender 87396 (42.1yd)" } })
+        EXPECT_TRUE(RfkAlwaysKept(*r, RK::JARGBA_SPOT, u)) << u.name;
+    EXPECT_TRUE(RfkNeverKept(*r, RK::JARGBA_SPOT, { 2163.2f, 1460.3f, 73.9f, 0.0f, "Dustweaver 87404 (51.9yd)" }));
+}
+
+TEST(RoomAggroRegistryTest, RazorfenKraulAggemClearsThePackBeforeHim)
+{
+    RoomAggroBoss const* r = RfkRow(RK::NPC_AGGEM, RK::AGGEM_ROOM_RADIUS, RK::AGGEM_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    for (RfkUnit const& u : { RfkUnit{ 2152.1f, 1525.3f, 72.9f, 2.0f, "Defender 87355 (26.2yd)" },
+                              RfkUnit{ 2181.5f, 1569.1f, 74.9f, 0.0f, "Champion 87411" },
+                              RfkUnit{ 2174.5f, 1571.7f, 75.0f, 0.0f, "Champion 87412 (28.7yd)" } })
+        EXPECT_TRUE(RfkAlwaysKept(*r, RK::AGGEM_SPOT, u)) << u.name;
+    for (RfkUnit const& u : { RfkUnit{ 2157.6f, 1508.8f, 67.5f, 0.0f, "Defender 87368 (37.4yd)" },
+                              RfkUnit{ 2160.1f, 1507.1f, 67.1f, 0.0f, "Defender 87367 (38.2yd)" } })
+        EXPECT_TRUE(RfkNeverKept(*r, RK::AGGEM_SPOT, u)) << u.name;
+}
+
+TEST(RoomAggroRegistryTest, RazorfenKraulRamtuskClearsTheFloorBelowHisDais)
+{
+    RoomAggroBoss const* r = RfkRow(RK::NPC_RAMTUSK, RK::RAMTUSK_ROOM_RADIUS, RK::RAMTUSK_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    for (RfkUnit const& u : { RfkUnit{ 2177.5f, 1638.8f, 81.1f, 0.0f, "Totemic 87382 (26.1yd)" },
+                              RfkUnit{ 2182.2f, 1623.4f, 81.4f, 0.0f, "Earthbreaker 87385" },
+                              RfkUnit{ 2207.6f, 1611.8f, 81.6f, 2.0f, "Sage 87381" },
+                              RfkUnit{ 2189.8f, 1608.4f, 80.4f, 0.0f, "Earthbreaker 87384" },
+                              RfkUnit{ 2213.5f, 1602.7f, 81.3f, 2.0f, "Sage 87389" },
+                              RfkUnit{ 2161.2f, 1628.1f, 81.7f, 0.0f, "Champion 87356" },
+                              RfkUnit{ 2159.3f, 1636.0f, 81.9f, 0.0f, "Champion 87383 (44.2yd)" } })
+        EXPECT_TRUE(RfkAlwaysKept(*r, RK::RAMTUSK_SPOT, u)) << u.name;
+    EXPECT_TRUE(RfkNeverKept(*r, RK::RAMTUSK_SPOT, { 2183.1f, 1596.4f, 79.9f, 2.0f, "Totemic 87378 (48.4yd)" }));
+    // The Spearhides (5yd) are his band: inside the pull-out, they come with him.
+    EXPECT_FALSE(RfkKept(*r, RK::RAMTUSK_SPOT, { 2198.4f, 1642.1f, 86.1f, 0.0f, "Spearhide 87388" }, 0.0f));
+}
+
+TEST(RoomAggroRegistryTest, RazorfenKraulRaresClearTheirArenas)
+{
+    RoomAggroBoss const* h = RfkRow(RK::NPC_HALMGAR, RK::HALMGAR_ROOM_RADIUS, RK::HALMGAR_ROOM_PULLOUT);
+    ASSERT_NE(h, nullptr);
+    for (RfkUnit const& u : { RfkUnit{ 2122.6f, 1707.9f, 80.5f, 0.0f, "Earthbreaker 87331 (13.3yd)" },
+                              RfkUnit{ 2133.7f, 1699.0f, 80.8f, 0.0f, "Stalker 87421" },
+                              RfkUnit{ 2129.7f, 1707.6f, 80.1f, 1.0f, "Sage 87414 (16.6yd)" } })
+        EXPECT_TRUE(RfkAlwaysKept(*h, RK::HALMGAR_SPOT, u)) << u.name;
+    EXPECT_FALSE(RfkKept(*h, RK::HALMGAR_SPOT, { 2117.2f, 1693.7f, 80.6f, 0.0f, "Earthbreaker 87327" }, 0.0f));
+    EXPECT_TRUE(RfkNeverKept(*h, RK::HALMGAR_SPOT, { 2125.6f, 1658.2f, 82.4f, 0.0f, "Champion 87350 (37.8yd)" }));
+
+    RoomAggroBoss const* b = RfkRow(RK::NPC_BLIND_HUNTER, RK::BLIND_HUNTER_ROOM_RADIUS,
+                                    RK::BLIND_HUNTER_ROOM_PULLOUT);
+    ASSERT_NE(b, nullptr);
+    EXPECT_TRUE(RfkAlwaysKept(*b, RK::BLIND_HUNTER_SPOT, { 2188.9f, 1974.8f, 55.8f, 3.0f, "Bat 87470 (12.4yd)" }));
+    EXPECT_TRUE(RfkNeverKept(*b, RK::BLIND_HUNTER_SPOT, { 2161.9f, 1961.0f, 58.6f, 3.0f, "Bat 87473 (42.5yd)" }));
+}
+
+// Charlga: measured from the ramp foot. Both approach Stalkers in; the lower
+// cave's priest under the platform out (the Y band: wandered toward the foot he
+// comes to 39.3yd of it through the floor); no pull-out.
+TEST(RoomAggroRegistryTest, RazorfenKraulCharlgaClearsTheRampApproachFromTheFoot)
+{
+    RoomAggroBoss const* r = RfkRow(RK::NPC_CHARLGA, RK::CHARLGA_ROOM_RADIUS, 0.0f);
+    ASSERT_NE(r, nullptr);
+    EXPECT_TRUE(r->hasRoomCenter);
+    EXPECT_NEAR(r->roomCenterX, RK::CHARLGA_RAMP_FOOT.x, 0.01f);
+    EXPECT_NEAR(r->roomCenterY, RK::CHARLGA_RAMP_FOOT.y, 0.01f);
+    EXPECT_NEAR(r->roomCenterZ, RK::CHARLGA_RAMP_FOOT.z, 0.01f);
+    EXPECT_FLOAT_EQ(r->minY, RK::CHARLGA_ROOM_MIN_Y);
+    EXPECT_FLOAT_EQ(r->maxY, RK::CHARLGA_ROOM_MAX_Y);
+    EXPECT_FALSE(RoomAggroRegistry::InRoomBand(*r, 1862.4f + 2.0f));   // the priest at his near edge
+    for (RfkUnit const& u : { RfkUnit{ 2161.9f, 1920.4f, 66.6f, 0.0f, "Stalker 87489 (32.9yd)" },
+                              RfkUnit{ 2160.9f, 1929.8f, 65.8f, 0.0f, "Stalker 87488 (40.0yd)" } })
+        EXPECT_TRUE(RfkKept(*r, RK::CHARLGA_SPOT, u, 0.0f)) << u.name;
+    EXPECT_TRUE(RfkNeverKept(*r, RK::CHARLGA_SPOT, { 2190.8f, 1862.4f, 58.5f, 2.0f, "Priest 87457 (41.2yd)" }));
+    EXPECT_TRUE(RfkNeverKept(*r, RK::CHARLGA_SPOT, { 2156.9f, 1934.3f, 65.8f, 0.0f, "Champion 87465 (45.9yd)" }));
+}
+
+// The Tainted Blood: the approach's Agam'ar in, the upper tier 16yd up out. The
+// Raging Agam'ar 87320 (31.3yd, wander 3) is in at his spawn only: wandered to
+// his far edge he is outside the row (a straggler the gate can miss).
+TEST(RoomAggroRegistryTest, RazorfenKraulTaintedBloodClearsTheApproach)
+{
+    RoomAggroBoss const* r = RfkRow(RK::NPC_TAINTED_BLOOD, RK::TAINTED_BLOOD_ROOM_RADIUS,
+                                    RK::TAINTED_BLOOD_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    for (RfkUnit const& u : { RfkUnit{ 2034.6f, 1761.8f, 60.3f, 3.0f, "Raging Agam'ar 87427 (21.5yd)" },
+                              RfkUnit{ 2046.6f, 1765.3f, 59.5f, 3.0f, "Agam'ar 87423 (26.1yd)" } })
+        EXPECT_TRUE(RfkAlwaysKept(*r, RK::TAINTED_BLOOD_SPOT, u)) << u.name;
+    EXPECT_TRUE(RfkKept(*r, RK::TAINTED_BLOOD_SPOT, { 2044.2f, 1709.9f, 59.7f, 3.0f, "Raging Agam'ar 87320" }, 0.0f));
+    for (RfkUnit const& u : { RfkUnit{ 2065.2f, 1734.0f, 76.6f, 0.0f, "Earthbreaker 87330 (32.2yd, up)" },
+                              RfkUnit{ 2066.0f, 1742.9f, 76.7f, 0.0f, "Stalker 87329 (32.3yd, up)" } })
+        EXPECT_TRUE(RfkNeverKept(*r, RK::TAINTED_BLOOD_SPOT, u)) << u.name;
+}
+
+// Agathelos has no row (the ward door event clears his hall); the map's room
+// gate is the conditional event.
+TEST(RoomAggroRegistryTest, RazorfenKraulAgathelosHasNoRoomAndTheMapHasTheGate)
+{
+    EXPECT_EQ(RoomAggroRegistry::Find(RK::MAP_ID, RK::NPC_AGATHELOS), nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(RK::MAP_ID));
+    DungeonEvent const* gate = DungeonEventRegistry::Find(RK::MAP_ID, RK::EVENT_ROOM_AGGRO);
     ASSERT_NE(gate, nullptr);
     EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
 }
