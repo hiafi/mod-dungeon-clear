@@ -57,6 +57,25 @@ TEST(DcRazorfenKraulTest, SlotsAndMaskMirrorTheRework)
     EXPECT_EQ(K::DATA_WILLIX_DEFENSE, 130u);
 }
 
+// D8H's contract: the hard mode is a human's (the vial refuses bots); its units are
+// fought through the boss module's descriptor, never driven by a step here.
+TEST(DcRazorfenKraulTest, HardModeUnitsMirrorTheRework)
+{
+    EXPECT_EQ(K::ITEM_TRIGGER_VIAL, 70920u);
+    EXPECT_EQ(K::NPC_RISEN_DEATHS_HEAD, 301894u);
+    EXPECT_EQ(K::NPC_PLAGUED_ABOMINATION, 301895u);
+    EXPECT_EQ(K::NPC_PLAGUE_PATCH_STALKER, 301897u);
+    EXPECT_EQ(K::SLOT_OUR_NEW_ALLIES, 9u);
+    std::uint32_t const bosses[] = { K::NPC_ROOGUG, K::NPC_AGGEM, K::NPC_JARGBA, K::NPC_RAMTUSK, K::NPC_CHARLGA,
+                                     K::NPC_AGATHELOS, K::NPC_HALMGAR, K::NPC_BLIND_HUNTER, K::NPC_TAINTED_BLOOD };
+    for (std::uint32_t boss : bosses)
+    {
+        EXPECT_NE(boss, K::NPC_RISEN_DEATHS_HEAD);
+        EXPECT_NE(boss, K::NPC_PLAGUED_ABOMINATION);
+        EXPECT_NE(boss, K::NPC_PLAGUE_PATCH_STALKER);
+    }
+}
+
 TEST(DcRazorfenKraulTest, FinderAndLevels)
 {
     EXPECT_EQ(K::MAP_ID, 47u);

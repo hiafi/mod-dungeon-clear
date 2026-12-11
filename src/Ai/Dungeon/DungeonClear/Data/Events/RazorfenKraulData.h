@@ -112,6 +112,20 @@ namespace DcRazorfenKraul
     constexpr std::uint32_t WALK_AT_STOP = 2;
     constexpr std::uint32_t DATA_WILLIX_DEFENSE = 130;   // Q's defense state: DC never starts it
 
+    // Our New Allies (D8H, Charlga's heroic hard mode, slot 9; D8H's DC contract).
+    // Bots never arm it: the trigger vial refuses a bot user and DC has no item step
+    // on this map (a bot that loots the vial keeps it unused). Without a human's
+    // vial Charlga runs her plain heroic. On a pull a human armed, the bots fight
+    // the Risen Death's Heads (kill order through the boss module's ForUnit ranks
+    // 4/3/2) and the Plagued Abominations (the tank picks them up) through
+    // mod-boss-mechanics' descriptor, and never drink a tainted pool (D8's
+    // human-only Soak, tag 833). No step here drives them; the ids are named for
+    // the logs and the pin. The plague patch stalker is never a target.
+    constexpr std::uint32_t ITEM_TRIGGER_VIAL = 70920;      // never used by DC
+    constexpr std::uint32_t NPC_RISEN_DEATHS_HEAD = 301894;
+    constexpr std::uint32_t NPC_PLAGUED_ABOMINATION = 301895;
+    constexpr std::uint32_t NPC_PLAGUE_PATCH_STALKER = 301897;
+
     // Spawns and spots (RazorfenKraulRework.h; [DB] exact unless marked).
     constexpr Point ROOGUG_SPOT = { 2018.5f, 1508.9f, 78.4f };          // D1's move onto the trunk [navmesh]
     constexpr Point AGGEM_SPOT = { 2170.9f, 1543.5f, 71.3f };           // D3's move onto the trunk [navmesh]
