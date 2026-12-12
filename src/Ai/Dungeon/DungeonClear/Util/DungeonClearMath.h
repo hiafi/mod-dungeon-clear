@@ -1938,6 +1938,17 @@ namespace DungeonClearMath
         return activeEngageEntry != 0 && targetEntry == activeEngageEntry;
     }
 
+    // EngageDirect's attack-in-place gate: inside the attack range AND in line of
+    // sight. Out of sight counts as out of range, so the tank keeps closing.
+    // BFD CLEAR1 (2026-12-12), tr-20261212-215743-3: Baron Aquanis's 15 yd reach
+    // made the range 17.5 yd; the tank stopped at 17.19 yd behind a small island,
+    // attacked with no LOS, Playerbots dropped the invalid target, and the
+    // engage/drop pair looped 7,263 times.
+    inline bool CanAttackInPlace(float distance, float attackRange, bool inLos)
+    {
+        return distance <= attackRange && inLos;
+    }
+
     // Advance's per-point MoveTo fallback: does this refused move count toward
     // DC_STUCK_LIMIT? Not when the movement arbiter only deferred it — an
     // equal-or-higher priority move still holds, which is a wait, not a shut way.

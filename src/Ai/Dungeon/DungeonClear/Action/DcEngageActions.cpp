@@ -358,7 +358,11 @@ bool DungeonClearEngageActionBase::EngageDirect(Unit* target)
     if (distance <= DC_PULL_START_RANGE)
         DcTankForm::EnsureBearForm(botAI);
 
-    if (distance > attackRange)
+    // In range but out of sight is not in range (BFD CLEAR1 (2026-12-12)): the
+    // attack below would be dropped as an invalid target every tick, and the core
+    // never swings without LOS. Keep closing instead. LOS is only asked in range.
+    bool const inLos = distance <= attackRange && bot->IsWithinLOSInMap(target);
+    if (!DungeonClearMath::CanAttackInPlace(distance, attackRange, inLos))
     {
         // Room-aggro skirt: if a flagged boss's aggro sphere sits between us and
         // the target, detour AROUND it first instead of bee-lining through it and

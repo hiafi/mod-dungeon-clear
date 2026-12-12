@@ -3736,6 +3736,18 @@ TEST(DungeonClearStallTest, TheObjectivesOwnFightResolvesTheStallOnlyOnceThePull
     EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(7246, wardKeeper, false, /*pullLanded*/ false));
 }
 
+// BFD CLEAR1 (2026-12-12), tr-20261212-215743-3: the tank stopped 17.19 yd from
+// Baron Aquanis (attack range 17.5 from his 15 yd reach) behind a small island
+// and attacked with no LOS; Playerbots dropped him every tick. Out of sight is
+// out of range, so EngageDirect keeps closing.
+TEST(DungeonClearEngageTest, AttackInPlaceNeedsRangeAndLineOfSight)
+{
+    EXPECT_FALSE(DungeonClearMath::CanAttackInPlace(17.19f, 17.5f, /*inLos*/ false));
+    EXPECT_TRUE(DungeonClearMath::CanAttackInPlace(17.19f, 17.5f, /*inLos*/ true));
+    EXPECT_FALSE(DungeonClearMath::CanAttackInPlace(18.0f, 17.5f, /*inLos*/ true));
+    EXPECT_TRUE(DungeonClearMath::CanAttackInPlace(17.5f, 17.5f, /*inLos*/ true));   // the edge is in range
+}
+
 TEST(DungeonClearStallTest, AnArbiterDeferralIsNotStuck)
 {
     // A refused move counts toward DC_STUCK_LIMIT...
