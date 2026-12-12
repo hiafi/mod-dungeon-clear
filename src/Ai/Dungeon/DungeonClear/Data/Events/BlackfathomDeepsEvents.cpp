@@ -67,8 +67,8 @@
 //                         point of his patrol loop inside his arena (HANDOFF s7
 //                         #15 A, R-1 Q9 A); the bots fight him on the floor
 //                         (BM-B2: floor dwellers). The way out is event 8, or his
-//                         death current (D7) for a bot that swims past the dive
-//                         spot in its 60 s.
+//                         death current (D7, beside the dive's foot and off the
+//                         dive line) for a bot that swims through it in its 60 s.
 //   8. Aku'mai            the Fires of Aku'mai (event 5) first: clear the hall,
 //                         light each fire once, kill its wave, wait for the portal.
 //
@@ -429,10 +429,11 @@ void RegisterBlackfathomDeepsEvents(std::vector<DungeonEvent>& out)
     // --- 5. Climb out of the Forgotten Pool (conditional, event 8) -----------
     // Fires whenever the tank is in the pool and the run is not diving to or
     // waiting for Old Serra'kis (ForgottenPoolExitDue): a fall off the walkway on
-    // the way to Kelris, and the way out after his death (his current throws a
-    // bot that swims past the dive spot onto the walkway for 60 s; this is the
-    // ramp for everyone else). The condition going false (up the ramp, or thrown
-    // out) is the only "done", so a second fall re-arms it. Steps own movement
+    // the way to Kelris, and the way out after his death (his current, beside
+    // the dive's foot and clear of the landing, throws a bot that swims through
+    // it onto the walkway for 60 s; this is the ramp for everyone else). The
+    // condition going false (up the ramp, or thrown out) is the only "done", so
+    // a second fall re-arms it. Steps own movement
     // (the hook issues its own spline). PanelAfterBoss, never PanelBeforeBoss: a
     // Repeatable event never latches, so a BeforeBoss gate would hold the pull at
     // Kelris forever ([[dc-panelbeforeboss-repeatable-permanent-hold]]).
