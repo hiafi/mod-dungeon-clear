@@ -5,6 +5,7 @@
 
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -367,6 +368,42 @@ TEST(DungeonEventBlackfathom, TheJumpChainIsRetiredAndTheRocksAreLeftByOneJump)
     EXPECT_FLOAT_EQ(ev->steps[0].x, -314.77f);
     EXPECT_FLOAT_EQ(ev->steps[0].y, 68.71f);
     EXPECT_FLOAT_EQ(ev->steps[0].z, -53.57f);
+    // Only the three rocks launch (R-1 Q8 A): the launch boxes are BM's islands.
+    EXPECT_EQ(ev->steps[0].jumpFrom.size(), 3u);
+}
+
+// R-1-FW MN-4, user ruling R-1 Q8 A: a bot on a rock jumps to the trunk; a bot
+// already off the rocks (on the trunk inside the 55 yd ring, or in the water)
+// walks there, never a flat jump through rock.
+TEST(DungeonEventBlackfathom, OnlyBotsOnTheRocksJumpTheRestWalkToTheTrunk)
+{
+    namespace B = DcBlackfathomDeeps;
+    DungeonEvent const* ev = Ev(B::EVENT_ROCKS);
+    ASSERT_NE(ev, nullptr);
+    ASSERT_EQ(ev->steps.size(), 1u);
+    EventStep const& jump = ev->steps[0];
+    // The rock tops (-53.13): the old chain's stones and the user's hop captures.
+    float const rocks[][3] = {{-354.35f, 35.09f, -53.13f}, {-341.8f, 36.7f, -52.6f},   {-337.73f, 42.63f, -53.13f},
+                              {-335.21f, 49.03f, -53.13f}, {-329.72f, 49.54f, -53.13f}, {-323.25f, 49.45f, -53.13f},
+                              {-315.25f, 61.75f, -53.13f}};
+    for (auto const& p : rocks)
+        EXPECT_TRUE(DcPartyWideChain::JumpLaunchesFrom(jump, p[0], p[1], p[2])) << p[0] << "," << p[1];
+    // Off the rocks: the landing itself, the trunk round the pool inside the
+    // arrive ring (the 52 yd jump the old rule flew), Baron's spot over the
+    // water, a swimmer between the rocks, a bot under a rock in the water.
+    float const off[][3] = {{B::ROCKS_LANDING.x, B::ROCKS_LANDING.y, B::ROCKS_LANDING.z},
+                            {-314.77f, 75.0f, -53.6f},    {-290.0f, 60.0f, -53.5f},
+                            {-360.0f, 60.0f, -53.5f},     {B::BARON_SPOT.x, B::BARON_SPOT.y, B::BARON_SPOT.z},
+                            {-330.0f, 45.5f, -59.0f},     {-341.8f, 36.7f, -60.0f}};
+    for (auto const& p : off)
+        EXPECT_FALSE(DcPartyWideChain::JumpLaunchesFrom(jump, p[0], p[1], p[2])) << p[0] << "," << p[1];
+    // A Jump with no launch box keeps the old rule: every bot jumps.
+    EventStep plain;
+    plain.kind = EventStepKind::Jump;
+    EXPECT_TRUE(DcPartyWideChain::JumpLaunchesFrom(plain, -314.77f, 75.0f, -53.6f));
+    // The landing is outside every box, so a bot there is never launched back.
+    for (DcJumpLaunchBox const& b : jump.jumpFrom)
+        EXPECT_FALSE(b.Contains(B::ROCKS_LANDING.x, B::ROCKS_LANDING.y, B::ROCKS_LANDING.z));
 }
 
 TEST(DungeonEventBlackfathom, TheRocksArriveRingTakesInEveryRockAndBaron)
@@ -446,7 +483,9 @@ TEST(DungeonEventBlackfathom, TheDiveBreathesThenJumpsInAndSwimsTheFloorProbeInt
     for (size_t i = 0; i < swim.path.size(); ++i)
     {
         EXPECT_LT(swim.path[i].z, -31.77f - 1.0f) << "under the surface, point " << i;
-        EXPECT_GT(swim.path[i].z, -46.82f) << "over the deepest probed floor, point " << i;
+        // Over the floor: the probed floors to probe 4, then the floor under his
+        // patrol point 4 (-49.4 [navmesh]) on the last stretch.
+        EXPECT_GT(swim.path[i].z, B::SERRAKIS_PATROL_4_FLOOR_Z) << "over the floor, point " << i;
         if (i > 0)
             EXPECT_LE((swim.path[i] - swim.path[i - 1]).length(), 12.01f) << i;
     }
@@ -457,6 +496,48 @@ TEST(DungeonEventBlackfathom, TheDiveBreathesThenJumpsInAndSwimsTheFloorProbeInt
     EXPECT_LT(std::sqrt(dx * dx + dy * dy), B::SERRAKIS_ARENA_RADIUS);
     EXPECT_FLOAT_EQ(end.x, B::SERRAKIS_ARRIVAL.x);
     EXPECT_FLOAT_EQ(end.z, B::SERRAKIS_ARRIVAL.z);
+}
+
+// R-1-FW MN-3, user ruling R-1 Q9 A: the arrival sits ON his patrol loop. Every
+// reworked boss detects at 12 yd (not 20): the probe's far end alone, 18.2 yd
+// off the loop, would never see him pass.
+TEST(DungeonEventBlackfathom, TheArrivalSitsOnHisPatrolLoopInsideHisDetection)
+{
+    namespace B = DcBlackfathomDeeps;
+    EXPECT_FLOAT_EQ(B::SERRAKIS_DETECTION, 12.0f) << "_common.py BOSS_DETECTION_RANGE";
+    // His DB patrol, path 274020 [DB]; the arrival is under point 4, on the
+    // floor (+1.5), so he swims through the party on every lap.
+    float const loop[][3] = {{-746.744f, -169.427f, -50.6239f}, {-774.67f, -188.332f, -43.1585f},
+                             {-791.471f, -170.21f, -38.9471f},  {-762.794f, -157.082f, -46.5348f}};
+    auto dist3 = [](B::Point const& a, float const* p)
+    {
+        return std::sqrt((a.x - p[0]) * (a.x - p[0]) + (a.y - p[1]) * (a.y - p[1]) + (a.z - p[2]) * (a.z - p[2]));
+    };
+    float nearest = 1e9f;
+    for (auto const& p : loop)
+        nearest = std::min(nearest, dist3(B::SERRAKIS_ARRIVAL, p));
+    EXPECT_LT(nearest, 3.0f) << "on the loop: point 4 is right over it";
+    EXPECT_LT(nearest + B::DIVE_ARRIVE_RADIUS, B::SERRAKIS_DETECTION) << "a bot anywhere in the arrive ring";
+    EXPECT_FLOAT_EQ(B::SERRAKIS_ARRIVAL.x, loop[3][0]);
+    EXPECT_FLOAT_EQ(B::SERRAKIS_ARRIVAL.y, loop[3][1]);
+    EXPECT_NEAR(B::SERRAKIS_ARRIVAL.z, B::SERRAKIS_PATROL_4_FLOOR_Z + 1.5f, 0.01f) << "BM-B2 ArrivalSpot";
+    EXPECT_LT(B::SERRAKIS_ARRIVAL.z, loop[3][2]) << "under his pass, on the floor";
+    // The old anchor (the probe's far end) was outside his detection: the bug.
+    B::Point const oldEnd = {B::DIVE_FLOOR_4.x, B::DIVE_FLOOR_4.y, B::DIVE_FLOOR_4.z + 1.5f};
+    float oldNearest = 1e9f;
+    for (auto const& p : loop)
+        oldNearest = std::min(oldNearest, dist3(oldEnd, p));
+    EXPECT_GT(oldNearest, B::SERRAKIS_DETECTION);
+    // The dive's last leg reaches it from probe 4: the swim's last two points.
+    DungeonEvent const* ev = Ev(B::EVENT_DIVE);
+    ASSERT_NE(ev, nullptr);
+    ASSERT_EQ(ev->steps.size(), 4u);
+    std::vector<G3D::Vector3> const& path = ev->steps[3].path;
+    bool sawProbe4 = false;
+    for (G3D::Vector3 const& q : path)
+        if (std::fabs(q.x - B::DIVE_FLOOR_4.x) < 0.01f && std::fabs(q.y - B::DIVE_FLOOR_4.y) < 0.01f)
+            sawProbe4 = true;
+    EXPECT_TRUE(sawProbe4) << "probe 4 stays on the leg";
 }
 
 TEST(DungeonEventBlackfathom, FiresClearTheHallNeverReclickAndWaitForThePortal)
@@ -494,6 +575,7 @@ TEST(DungeonEventBlackfathom, FiresClearTheHallNeverReclickAndWaitForThePortal)
     }
     EXPECT_EQ(ev->steps[10].kind, EventStepKind::WaitForGameObjectState);
     EXPECT_EQ(ev->steps[10].goEntry, 21117u);
+    EXPECT_GE(ev->steps[10].radius, 70.0f) << "the west wave spots stand about 63 yd from the portal";
     EXPECT_EQ(ev->steps[10].wantState, 0u) << "GO_STATE_ACTIVE";
     EXPECT_TRUE(DcEventDoorRegistry::IsScriptOnly(21117));
 }
@@ -601,7 +683,7 @@ TEST(DungeonEventBlackfathom, RosterRunsTheRouteOrderWithEveryBossOnItsOwnBit)
     ASSERT_NE(find(4831), nullptr);
     EXPECT_FLOAT_EQ(find(4831)->y, B::SAREVESS_SPOT.y) << "moved by the S0 rev";
     ASSERT_NE(find(4830), nullptr);
-    EXPECT_FLOAT_EQ(find(4830)->z, B::SERRAKIS_ARRIVAL.z) << "on the floor of his arena, at the dive's end";
+    EXPECT_FLOAT_EQ(find(4830)->z, B::SERRAKIS_ARRIVAL.z) << "on the floor under his loop, at the dive's end";
     ASSERT_NE(find(12876), nullptr);
     EXPECT_FLOAT_EQ(find(12876)->x, B::BARON_SPOT.x);
     // The derived five keep their spots (Kelris on his dais).
@@ -655,17 +737,55 @@ TEST(DungeonEventBlackfathom, PoolExitStandsDownOnlyForTheDiveAndHisFight)
 {
     namespace B = DcBlackfathomDeeps;
     uint32 const dive = DcRoster::OBJ(B::OBJ_DIVE);
-    // Diving, or waiting for him on the floor: the water is where the run wants it.
-    EXPECT_TRUE(B::PoolExitHeld(dive, dive, false));
-    EXPECT_TRUE(B::PoolExitHeld(B::NPC_SERRAKIS, dive, false));
+    // Diving (the jump in or later), or waiting for him on the floor: the water
+    // is where the run wants it.
+    EXPECT_TRUE(B::PoolExitHeld(dive, dive, false, /*diveBegun*/ true));
+    EXPECT_TRUE(B::PoolExitHeld(B::NPC_SERRAKIS, dive, false, false));
+    EXPECT_TRUE(B::PoolExitHeld(B::NPC_SERRAKIS, dive, false, true));
     // He is dead: climb out whatever the next anchor says.
-    EXPECT_FALSE(B::PoolExitHeld(B::NPC_SERRAKIS, dive, true));
-    EXPECT_FALSE(B::PoolExitHeld(DcRoster::OBJ(B::OBJ_FIRES), dive, true));
+    EXPECT_FALSE(B::PoolExitHeld(B::NPC_SERRAKIS, dive, true, true));
+    EXPECT_FALSE(B::PoolExitHeld(DcRoster::OBJ(B::OBJ_FIRES), dive, true, false));
     // A fall off the walkway on the way to Kelris (or before the run picked a
     // target): climb out.
-    EXPECT_FALSE(B::PoolExitHeld(B::NPC_KELRIS, dive, false));
-    EXPECT_FALSE(B::PoolExitHeld(B::NPC_LORGUS, dive, false));
-    EXPECT_FALSE(B::PoolExitHeld(0u, dive, false));
+    EXPECT_FALSE(B::PoolExitHeld(B::NPC_KELRIS, dive, false, false));
+    EXPECT_FALSE(B::PoolExitHeld(B::NPC_LORGUS, dive, false, false));
+    EXPECT_FALSE(B::PoolExitHeld(0u, dive, false, false));
+}
+
+// R-1-FW MJ-2: the dive objective is "next" from the moment Kelris dies, while
+// the tank still walks the walkway to the take-off. A fall into the pool then
+// (or a run re-enabled with the party in the water) must climb out: boss-nav
+// cannot reach the walkway from the water. The hold starts at the jump in.
+TEST(DungeonEventBlackfathom, PoolExitClimbsOutOfAFallBeforeTheDiveJump)
+{
+    namespace B = DcBlackfathomDeeps;
+    uint32 const dive = DcRoster::OBJ(B::OBJ_DIVE);
+    uint32 const inst = 7;
+    // The step the hold starts on is the dive's jump in.
+    DungeonEvent const* ev = Ev(B::EVENT_DIVE);
+    ASSERT_NE(ev, nullptr);
+    ASSERT_GT(ev->steps.size(), B::DIVE_JUMP_STEP);
+    EXPECT_EQ(ev->steps[B::DIVE_JUMP_STEP].kind, EventStepKind::Jump);
+    for (uint32 i = 0; i < B::DIVE_JUMP_STEP; ++i)
+        EXPECT_NE(ev->steps[i].kind, EventStepKind::Jump) << i;
+    // Not begun: no event, another event (the pool exit itself, the fires), the
+    // breathing and the walk to the take-off, or a progress left by another
+    // instance.
+    EXPECT_FALSE(B::DiveBegun(0, 0, inst, inst));
+    EXPECT_FALSE(B::DiveBegun(DcBlackfathomDeeps::EVENT_POOL_EXIT, 3, inst, inst));
+    EXPECT_FALSE(B::DiveBegun(B::EVENT_FIRES, 5, inst, inst));
+    EXPECT_FALSE(B::DiveBegun(B::EVENT_DIVE, 0, inst, inst));
+    EXPECT_FALSE(B::DiveBegun(B::EVENT_DIVE, 1, inst, inst));
+    EXPECT_FALSE(B::DiveBegun(B::EVENT_DIVE, 3, inst + 1, inst));
+    // Begun: the jump, the floor swim, and a finished dive still waiting for him.
+    EXPECT_TRUE(B::DiveBegun(B::EVENT_DIVE, 2, inst, inst));
+    EXPECT_TRUE(B::DiveBegun(B::EVENT_DIVE, 3, inst, inst));
+    EXPECT_TRUE(B::DiveBegun(B::EVENT_DIVE, 4, inst, inst));
+    // The fall on the walk to the take-off: the dive is next, not begun -> out.
+    EXPECT_FALSE(B::PoolExitHeld(dive, dive, false, B::DiveBegun(B::EVENT_DIVE, 1, inst, inst)));
+    EXPECT_FALSE(B::PoolExitHeld(dive, dive, false, B::DiveBegun(0, 0, inst, inst)));
+    // In the water after the jump: held.
+    EXPECT_TRUE(B::PoolExitHeld(dive, dive, false, B::DiveBegun(B::EVENT_DIVE, 2, inst, inst)));
 }
 
 TEST(DungeonEventBlackfathom, BuilderStampsPartyWideAndLastMovementOntoSteps)

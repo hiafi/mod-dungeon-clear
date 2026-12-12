@@ -120,14 +120,30 @@ namespace DcBlackfathomDeeps
     // The jump chain is retired: the party swims to Baron's pool and fights him
     // from the water and the three rocks Spat Back throws it onto. The rocks are
     // navmesh islands with no link (BM-B1's hop links work only inside his fight),
-    // so after the kill each bot jumps from where it stands to the first pool's
-    // south-west corner on the trunk, the old chain's last landing [GPS
-    // 2026-10-21], and the route swims on to Ghamoo-ra.
+    // so after the kill each bot ON A ROCK jumps to the first pool's south-west
+    // corner on the trunk, the old chain's last landing [GPS 2026-10-21]; a bot
+    // already off the rocks (on the trunk, or in the water) walks there instead
+    // (R-1-FW MN-4, user ruling R-1 Q8 A: no jumps through rock), and the route
+    // swims on to Ghamoo-ra.
     constexpr Point ROCKS_LANDING = { -314.77f, 68.71f, -53.57f };
     constexpr float ROCKS_LANDING_RADIUS = 2.5f;
     // The objective's arrive ring round the landing (3D): the far end of the ridge,
     // the farthest place a fight can leave the tank, is 52 yd off.
     constexpr float ROCKS_ARRIVE_RADIUS = 55.0f;
+    // The three rocks, where a bot jumps from (the event's launch boxes): BM's
+    // hop-link islands (mod-boss-mechanics src/MechanicLinks.h
+    // BlackfathomDeepsRocks, navmesh components 44, 45, 51), mirrored by value:
+    // each rock's x/y box and the z band of its top (-53.13), above the water
+    // (-58.1) and under the hall. Change both together.
+    struct RockBox
+    {
+        float minX, maxX, minY, maxY, minZ, maxZ;
+    };
+    constexpr float ROCK_TOP_MIN_Z = -56.0f;
+    constexpr float ROCK_TOP_MAX_Z = -50.0f;
+    constexpr RockBox ROCK_RIDGE = { -355.3f, -331.3f, 31.7f, 44.3f, ROCK_TOP_MIN_Z, ROCK_TOP_MAX_Z };
+    constexpr RockBox ROCK_SMALL = { -345.3f, -328.7f, 47.3f, 61.7f, ROCK_TOP_MIN_Z, ROCK_TOP_MAX_Z };
+    constexpr RockBox ROCK_BIG = { -324.2f, -298.3f, 33.3f, 63.3f, ROCK_TOP_MIN_Z, ROCK_TOP_MAX_Z };
 
     // --- 2. The Sarevess passage (events 1 and 2; S0..S4, capture live) -------
     constexpr Point SAREVESS_S0 = { -378.0f, 292.0f, -56.0f };   // lake surface
@@ -139,9 +155,10 @@ namespace DcBlackfathomDeeps
     // --- 3. The dive to Old Serra'kis (event 10; HANDOFF s7 #15 A, BM-B2, D7) --
     // From the walkway over the Fathom Stone [navmesh: z -29.6, 5 yd wide] into
     // the water beside it, then along the user's floor probe [GPS 2026-12-11]: the
-    // dive landing, two floor points and the far end inside his arena. Each swim
-    // point is BM-B2's Depth::ArrivalSpot: the probe's floor + 1.5 yd. The floor is
-    // swim-only (the user swam at every point), the surface -31.77 [GPS].
+    // dive landing, two floor points and the far end inside his arena, then on to
+    // his patrol loop (SERRAKIS_ARRIVAL). Each swim point is BM-B2's
+    // Depth::ArrivalSpot: the floor + 1.5 yd. The floor is swim-only (the user swam
+    // at every point), the surface -31.77 [GPS].
     constexpr Point DIVE_TAKEOFF = { -782.0f, -63.6f, -29.6f };
     constexpr Point DIVE_ENTRY = { -783.96f, -70.52f, -33.0f };      // just under the surface
     constexpr float DIVE_FLOOR_LIFT = 1.5f;                          // Depth::kArrivalLiftYd
@@ -149,9 +166,19 @@ namespace DcBlackfathomDeeps
     constexpr Point DIVE_FLOOR_2 = { -803.39f, -110.30f, -37.83f };  // 6.1 yd deep
     constexpr Point DIVE_FLOOR_3 = { -799.00f, -140.62f, -38.64f };  // 6.9 yd deep
     constexpr Point DIVE_FLOOR_4 = { -780.88f, -159.45f, -46.82f };  // 15.1 yd deep, 16.9 yd off the centroid
-    // The leg's end and his anchor: floor 4 + the lift. He patrols 2.9 to 6.8 yd off
-    // the floor, the loop's nearest point 18.6 yd from here (detection 20).
-    constexpr Point SERRAKIS_ARRIVAL = { DIVE_FLOOR_4.x, DIVE_FLOOR_4.y, DIVE_FLOOR_4.z + DIVE_FLOOR_LIFT };
+    // The leg's end and his anchor: ON his patrol loop (user ruling R-1 Q9 A;
+    // R-1-FW MN-3), at its point 4 (waypoint path 274020 point 4, -762.794,
+    // -157.082, -46.535 [DB]) over the floor there (-49.4 [navmesh], the point
+    // 2.9 yd above it) + the lift. Every reworked boss detects at 12 yd
+    // (_common.py BOSS_DETECTION_RANGE), not 20: the probe's far end, 18.2 yd off
+    // the loop, would never see him pass; on the loop he swims through the party
+    // (1.4 yd over it) on every lap. He patrols only out of combat (D7, F-1e).
+    // The leg reaches it by one straight swim from floor 4, 18.2 yd east.
+    constexpr Point SERRAKIS_PATROL_4 = { -762.794f, -157.082f, -46.5348f };
+    constexpr float SERRAKIS_PATROL_4_FLOOR_Z = -49.4f;
+    constexpr float SERRAKIS_DETECTION = 12.0f;
+    constexpr Point SERRAKIS_ARRIVAL = { SERRAKIS_PATROL_4.x, SERRAKIS_PATROL_4.y,
+                                         SERRAKIS_PATROL_4_FLOOR_Z + DIVE_FLOOR_LIFT };
     // The swim between two probe points is a straight line, split so no two spline
     // points are more than 12 yd apart (the chain lint's bound is 15).
     constexpr float DIVE_POINT_SPACING = 12.0f;
@@ -172,6 +199,10 @@ namespace DcBlackfathomDeeps
     constexpr float FIRES_SEARCH = 100.0f;
     constexpr float FIRES_WAVE_SEARCH = 90.0f;
     constexpr float FIRES_ARRIVE_RADIUS = 8.0f;
+    // The portal wait's GO search, from wherever the last wave died: the west
+    // wave spots stand about 63 yd from the portal (data 5 DONE also finishes
+    // the objective, so this is for the log's clarity, R-1-FW N-4).
+    constexpr float FIRES_PORTAL_SEARCH = 70.0f;
     // The leading MoveTo's ring, a yard outside the arrive ring (RB-83): it marks
     // the event started, so the hall clear may walk the tank 40 yd off the anchor
     // without the at-objective trigger dropping it.
@@ -203,14 +234,33 @@ namespace DcBlackfathomDeeps
     constexpr std::uint32_t OBJ_FIRES = 3;
     constexpr std::uint32_t OBJ_DIVE = 4;
 
-    // The pool exit (event 8) stands down while the run is diving to Old Serra'kis
-    // or waiting for him on the floor: the run's next anchor is the dive objective
-    // or him, and his slot is not DONE. Otherwise a tank in the pool climbs out
-    // (a fall off the walkway on the way to Kelris, or the way out after his death
-    // when his current missed).
-    constexpr bool PoolExitHeld(std::uint32_t nextEntry, std::uint32_t diveObjectiveEntry, bool serrakisDone)
+    // The dive's steps (event 10): 0 breathing, 1 the walk to the take-off, 2 the
+    // jump in, 3 the floor swim. The dive has BEGUN once the leader's event
+    // progress is on event 10, in this instance, at the jump or later.
+    constexpr std::uint32_t DIVE_JUMP_STEP = 2;
+    constexpr bool DiveBegun(std::uint32_t progressEventId, std::uint32_t progressStepIndex,
+                             std::uint32_t progressInstanceId, std::uint32_t instanceId)
     {
-        return !serrakisDone && (nextEntry == diveObjectiveEntry || nextEntry == NPC_SERRAKIS);
+        return progressEventId == EVENT_DIVE && progressInstanceId == instanceId &&
+               progressStepIndex >= DIVE_JUMP_STEP;
+    }
+
+    // The pool exit (event 8) stands down while the run is diving to Old Serra'kis
+    // or waiting for him on the floor: his slot is not DONE, and the run's next
+    // anchor is him, or the dive objective with the dive begun (DiveBegun).
+    // Otherwise a tank in the pool climbs out: a fall off the walkway on the way
+    // to Kelris or on the walk to the take-off (before the jump: boss-nav cannot
+    // reach the walkway from the water, R-1-FW MJ-2), a run re-enabled with the
+    // party in the water before the dive, or the way out after his death when
+    // his current missed.
+    constexpr bool PoolExitHeld(std::uint32_t nextEntry, std::uint32_t diveObjectiveEntry, bool serrakisDone,
+                                bool diveBegun)
+    {
+        if (serrakisDone)
+            return false;
+        if (nextEntry == NPC_SERRAKIS)
+            return true;
+        return nextEntry == diveObjectiveEntry && diveBegun;
     }
 }
 

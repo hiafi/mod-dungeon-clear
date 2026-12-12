@@ -208,6 +208,13 @@ EventBuilder& EventBuilder::JumpSpeedZ(float speedZ)
     return *this;
 }
 
+EventBuilder& EventBuilder::JumpFrom(DcJumpLaunchBox const& box)
+{
+    if (!_ev.steps.empty() && _ev.steps.back().kind == EventStepKind::Jump)
+        _ev.steps.back().jumpFrom.push_back(box);
+    return *this;
+}
+
 EventBuilder& EventBuilder::RawPath(std::vector<G3D::Vector3> pts, float arriveRadius)
 {
     EventStep& s = Add(EventStepKind::RawPath);

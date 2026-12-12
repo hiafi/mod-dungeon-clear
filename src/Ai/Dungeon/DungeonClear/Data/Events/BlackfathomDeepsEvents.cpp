@@ -32,6 +32,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcRawPathDrive.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
+#include "Ai/Dungeon/DungeonClear/Util/DungeonEventExecutor.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonPathFollower.h"
 #include "Ai/Dungeon/DungeonClear/Util/LongRangePathfinder.h"
 
@@ -51,21 +52,23 @@
 //                         yd from his spot. Hops between the rocks in the fight are
 //                         BM-B1's (solves pick a spot on another rock); DC has no
 //                         hop step.
-//      Off the rocks      event 9: after the kill every bot jumps from where it
-//                         stands to the first pool's south-west corner (the old
-//                         chain's last landing, on the trunk). The rocks are mesh
-//                         islands with no link, so nothing else leaves them.
+//      Off the rocks      event 9: after the kill every bot on a rock jumps to
+//                         the first pool's south-west corner (the old chain's
+//                         last landing, on the trunk); a bot already off the
+//                         rocks walks there (no jump through rock). The rocks are
+//                         mesh islands with no link, so nothing else leaves them.
 //   2. Ghamoo-ra          his island, plain boss-nav.
 //   3. Lady Sarevess      the passage in (event 1), her moved spot on the island.
 //   4. Gelihast           the passage back (event 2) first.
 //   5. Lorgus Jett        one spawn (guid 26173); his neighbors are hidden by S0.
 //   6. Twilight Lord Kelris  on his dais in the hall over the Forgotten Pool.
 //   7. Old Serra'kis      event 10: from the walkway over the Fathom Stone into
-//                         the water and along the user's floor probe to the far
-//                         end inside his arena (HANDOFF s7 #15 A); the bots fight
-//                         him on the floor (BM-B2: floor dwellers). The way out
-//                         is event 8, or his death current (D7) for a bot that
-//                         swims past the dive spot in its 60 s.
+//                         the water, along the user's floor probe and on to a
+//                         point of his patrol loop inside his arena (HANDOFF s7
+//                         #15 A, R-1 Q9 A); the bots fight him on the floor
+//                         (BM-B2: floor dwellers). The way out is event 8, or his
+//                         death current (D7) for a bot that swims past the dive
+//                         spot in its 60 s.
 //   8. Aku'mai            the Fires of Aku'mai (event 5) first: clear the hall,
 //                         light each fire once, kill its wave, wait for the portal.
 //
@@ -165,8 +168,9 @@ namespace
     }
 
     // Due while the tank is in the pool, unless the run is diving to Old Serra'kis
-    // or waiting for him on the floor (B::PoolExitHeld): then the water is where
-    // the run wants it.
+    // (the dive event past its jump in) or waiting for him on the floor
+    // (B::PoolExitHeld): then the water is where the run wants it. A fall on the
+    // walk to the take-off, before the jump, climbs out (R-1-FW MJ-2).
     bool ForgottenPoolExitDue(Player* bot, AiObjectContext* context)
     {
         if (!bot || bot->GetMapId() != B::MAP_ID || !bot->IsAlive() || !InForgottenPool(bot))
@@ -176,7 +180,9 @@ namespace
         std::optional<DungeonBossInfo> const next =
             context->GetValue<std::optional<DungeonBossInfo>>(DcKey::NextDungeonBoss)->Get();
         uint32 const nextEntry = next.has_value() ? next->entry : 0u;
-        return !B::PoolExitHeld(nextEntry, DcRoster::OBJ(B::OBJ_DIVE), SerrakisDone(bot));
+        DungeonEventProgress const& prog = context->GetValue<DungeonEventProgress&>(DcKey::EventProgress)->Get();
+        bool const diveBegun = B::DiveBegun(prog.eventId, prog.stepIndex, prog.instanceId, bot->GetInstanceId());
+        return !B::PoolExitHeld(nextEntry, DcRoster::OBJ(B::OBJ_DIVE), SerrakisDone(bot), diveBegun);
     }
 
     // Detour's corridor from the floor under the bot to the ramp foot. The start
@@ -313,18 +319,25 @@ void RegisterBlackfathomDeepsEvents(std::vector<DungeonEvent>& out)
     // --- 1. Off Baron's rocks (OBJ(0), key 2, before Ghamoo-ra) ---------------
     // After his death the party stands on the ridge, the small island, the big
     // island or in the water between them (Spat Back throws anyone in the water
-    // onto the nearest dry rock). The rocks are navmesh islands with no link, so
-    // boss-nav cannot leave one. PARTY-WIDE: every bot jumps from where it stands
-    // to the south-west corner on the trunk (a bot already there is done at
-    // once); the straggler net lifts a bot whose jump fell short. The objective
+    // onto the nearest dry rock), or already on the trunk. The rocks are navmesh
+    // islands with no link, so boss-nav cannot leave one. PARTY-WIDE: every bot
+    // on a rock (the launch boxes: BM's hop-link islands) jumps to the south-west
+    // corner on the trunk, its pets with it; every other bot walks there (R-1 Q8
+    // A: the ring takes in the trunk, and a jump from there would fly through
+    // rock); a bot already there is done at once. A jump that falls short in the
+    // water walks on; the straggler net lifts a bot still short. The objective
     // arrives anywhere within 55 yd of the corner, which takes in every rock.
     // PERSISTENT: one way (a combat gap must not rewind it).
+    auto launch = [](B::RockBox const& b) { return DcJumpLaunchBox{b.minX, b.maxX, b.minY, b.maxY, b.minZ, b.maxZ}; };
     out.push_back(
         EventBuilder(B::MAP_ID, B::EVENT_ROCKS, "Leave Baron Aquanis's rocks")
             .Anchored(B::ORDER_GHAMOORA)
             .Persistent()
             .PartyWide()
             .Jump(B::ROCKS_LANDING.x, B::ROCKS_LANDING.y, B::ROCKS_LANDING.z, B::ROCKS_LANDING_RADIUS)
+            .JumpFrom(launch(B::ROCK_RIDGE))
+            .JumpFrom(launch(B::ROCK_SMALL))
+            .JumpFrom(launch(B::ROCK_BIG))
             .Build());
 
     // --- 2. The Sarevess passage, both ways (OBJ(1) key 3, OBJ(2) key 4) ------
@@ -360,12 +373,13 @@ void RegisterBlackfathomDeepsEvents(std::vector<DungeonEvent>& out)
     // warlock's spell, else an elixir; D7 also breathes everyone in the pool
     // while he lives), then PARTY-WIDE: each bot settles on the take-off, jumps
     // into the water beside the walkway (released one bot after another from
-    // the jump) and swims the user's floor probe, 1.5 yd over the floor, to the
-    // far end inside his arena (BM-B2's ArrivalSpot). Between two probe points
-    // the swim is a straight line (split every 12 yd for the spline). Once there the fight is
-    // the boss rung's and BM's: he patrols 2.9 to 6.8 yd over the floor within
-    // 19 yd of the arrival (detection 20). The pool exit (event 8) stands down
-    // until his slot is DONE (B::PoolExitHeld). PERSISTENT: one way.
+    // the jump) and swims the user's floor probe, 1.5 yd over the floor, then on
+    // to point 4 of his patrol loop inside his arena (BM-B2's ArrivalSpot there;
+    // R-1 Q9 A). Between two points the swim is a straight line (split every
+    // 12 yd for the spline). Once there the fight is the boss rung's and BM's: he
+    // patrols 2.9 to 6.8 yd over the floor through the arrival, so his 12 yd
+    // detection pulls on his next lap. The pool exit (event 8) stands down from
+    // the jump in until his slot is DONE (B::PoolExitHeld). PERSISTENT: one way.
     out.push_back(
         EventBuilder(B::MAP_ID, B::EVENT_DIVE, "Dive to Old Serra'kis")
             .Anchored(B::ORDER_SERRAKIS)
@@ -375,7 +389,8 @@ void RegisterBlackfathomDeepsEvents(std::vector<DungeonEvent>& out)
             .MoveTo(B::DIVE_TAKEOFF.x, B::DIVE_TAKEOFF.y, B::DIVE_TAKEOFF.z, B::DIVE_TAKEOFF_RADIUS)
             .Jump(B::DIVE_ENTRY.x, B::DIVE_ENTRY.y, B::DIVE_ENTRY.z, B::DIVE_ENTRY_RADIUS)
             .RawPath(Subdivided({Lifted(B::DIVE_FLOOR_1), Lifted(B::DIVE_FLOOR_2), Lifted(B::DIVE_FLOOR_3),
-                                 V(B::SERRAKIS_ARRIVAL)}, B::DIVE_POINT_SPACING), B::DIVE_ARRIVE_RADIUS).Swim()
+                                 Lifted(B::DIVE_FLOOR_4), V(B::SERRAKIS_ARRIVAL)}, B::DIVE_POINT_SPACING),
+                     B::DIVE_ARRIVE_RADIUS).Swim()
             .Build());
 
     // --- 4. Light the Fires of Aku'mai (OBJ(3), key 8, before Aku'mai) --------
@@ -408,7 +423,7 @@ void RegisterBlackfathomDeepsEvents(std::vector<DungeonEvent>& out)
             .KillCreatureEngage(B::NPC_WAVE_CRUSTACEAN, 1, B::FIRES_WAVE_SEARCH)
             .UseGO(B::GO_FIRE_4, B::FIRES_SEARCH).SkipIfInstanceData(B::DATA_FIRE_4, B::STATE_DONE)
             .KillCreatureEngage(B::NPC_WAVE_SERVANT, 1, B::FIRES_WAVE_SEARCH)
-            .WaitForGOState(B::GO_PORTAL, GO_STATE_ACTIVE, /*timeout*/ 60000, /*search*/ 60.0f)
+            .WaitForGOState(B::GO_PORTAL, GO_STATE_ACTIVE, /*timeout*/ 60000, B::FIRES_PORTAL_SEARCH)
             .Build());
 
     // --- 5. Climb out of the Forgotten Pool (conditional, event 8) -----------
@@ -442,8 +457,8 @@ void RegisterBlackfathomDeepsHooks(ObjectiveHookRegistry::HookTable& out)
 // moved, the new and the re-anchored bosses are re-added with their own bits at
 // their spots, whatever the database the spawn index read: Baron (no stock spawn
 // or encounter row; S0 adds 1170, bit 4), Lady Sarevess (moved by the S0 rev)
-// and Old Serra'kis (anchored at the dive's end on the floor of his arena, not
-// at his patrol's first point). The other five keep their derived spawns and
+// and Old Serra'kis (anchored at the dive's end on the floor under his patrol's
+// point 4, not at its first point). The other five keep their derived spawns and
 // take their keys in place. Five travel objectives share the key of the boss
 // each precedes (an objective sorts first); each is also finished by that
 // boss's slot (the fires by the portal's data), so a re-entered instance never

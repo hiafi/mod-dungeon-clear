@@ -118,6 +118,19 @@ namespace DcPartyWideChain
     // The time-spacing fallback of the release rule.
     constexpr uint32 DC_CHAIN_SPACING_MS = 8000;
 
+    // PURE: does the Jump `step` launch a bot standing at (x,y,z)? With no launch
+    // box (EventStep::jumpFrom) always, the old rule; otherwise only inside one.
+    // A bot it does not launch walks to the landing (DriveJump).
+    inline bool JumpLaunchesFrom(EventStep const& step, float x, float y, float z)
+    {
+        if (step.jumpFrom.empty())
+            return true;
+        for (DcJumpLaunchBox const& b : step.jumpFrom)
+            if (b.Contains(x, y, z))
+                return true;
+        return false;
+    }
+
     // PURE: is the event's fall volume ARMED on `stepIndex`? Only from the
     // chain's first off-mesh hop (a Jump, or a land RawPath) onward. The steps
     // before it are the approach, and an approach may legitimately run through

@@ -202,12 +202,36 @@ namespace
             if (st.wedges >= DC_CHAIN_MAX_WEDGES)
                 return DcPartyWideChain::StepOutcome::Stalled;
         }
+        // Outside every launch box (EventStep::jumpFrom): on mesh that reaches the
+        // landing, so walk there instead of jumping through whatever lies between
+        // (a short jump that ended in the water walks on from there too).
+        if (!DcPartyWideChain::JumpLaunchesFrom(step, bot->GetPositionX(), bot->GetPositionY(),
+                                                bot->GetPositionZ()))
+        {
+            DcMovement::ClearMovementWait(bot);
+            bot->GetMotionMaster()->MovePoint(0, step.x, step.y, step.z, FORCED_MOVEMENT_NONE,
+                                              0.0f, 0.0f, /*generatePath*/ true, false);
+            return DcPartyWideChain::StepOutcome::Running;
+        }
         float const speed = bot->GetSpeed(MOVE_RUN);
         float const speedZ = step.jumpSpeedZ > 0.0f ? step.jumpSpeedZ : speed;
         MotionMaster* mm = bot->GetMotionMaster();
         mm->Clear();
         DcMovement::ClearMovementWait(bot);
         mm->MoveJump(step.x, step.y, step.z, speed, speedZ, 1);
+        // With launch boxes, the bot's pets and guardians in a box jump with it
+        // (a pet left on a rock cannot path off it). Totems stay.
+        if (!step.jumpFrom.empty())
+            for (Unit* u : bot->m_Controlled)
+            {
+                if (!u || !u->IsInWorld() || !u->IsAlive() || u->IsTotem() ||
+                    !DcPartyWideChain::JumpLaunchesFrom(step, u->GetPositionX(), u->GetPositionY(),
+                                                        u->GetPositionZ()))
+                    continue;
+                float const petSpeed = u->GetSpeed(MOVE_RUN);
+                u->GetMotionMaster()->MoveJump(step.x, step.y, step.z, petSpeed,
+                                               step.jumpSpeedZ > 0.0f ? step.jumpSpeedZ : petSpeed);
+            }
         st.jumpIssuedMs = now;
         LOG_DEBUG("playerbots.dungeonclear",
                   "[DC:{}] chain '{}': jump -> ({:.1f},{:.1f},{:.1f}) speedZ {:.1f}",
