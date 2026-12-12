@@ -173,9 +173,36 @@ TEST(DcRazorfenKraulTest, WardHoldIsAClearedSpot)
         EXPECT_LT(Dist2(b.at, K::WARD_HOLD) + b.wander, K::WARD_HOLD_CLEAR_RADIUS) << b.name;
         EXPECT_LT(std::fabs(b.at.z - K::WARD_HOLD.z), K::WARD_CLEAR_ZBAND) << b.name;
     }
-    // The next bat south (87461, 29.0 yd, wander 3) cannot reach a held party.
+    // The next bat south (87461, 27.7 yd, wander 3) cannot reach a held party.
     K::Point const far = { 2081.88f, 1939.52f, 65.5034f };
     EXPECT_GT(Dist2(far, K::WARD_HOLD) - 3.0f - K::WARD_HOLD_RADIUS, kBatNotice);
+}
+
+// CLEAR1 (2026-12-12): the hold sits on open floor clear of the mound at the
+// mouth (x 2077-2085, y 1968-1972, meshed top z 66.2-67.0, ringed by holes)
+// whose north face wedged the tank 5-6 yd short of the old spot (2080.5, 1968.5).
+// The mesh itself is a navmesh-tool check (B0 dump at 0.5 yd: poly z 65.49,
+// z 64.96-65.91 within 3 yd, nearest hole or wall 5.9 yd); this pins the spot the
+// probe measured and its distance from the mound.
+TEST(DcRazorfenKraulTest, WardHoldIsClearOfTheMound)
+{
+    EXPECT_NEAR(K::WARD_HOLD.x, 2090.0f, 0.01f);
+    EXPECT_NEAR(K::WARD_HOLD.y, 1966.0f, 0.01f);
+    EXPECT_NEAR(K::WARD_HOLD.z, 65.5f, 0.1f);
+    // The mound's east edge, plus the hold radius, stays short of the hold.
+    constexpr float kMoundMaxX = 2085.5f;
+    constexpr float kMoundMinY = 1968.0f;
+    constexpr float kMoundMaxY = 1975.5f;   // its north face, where the tank wedged
+    float const dx = K::WARD_HOLD.x - kMoundMaxX;
+    EXPECT_GT(dx, K::WARD_HOLD_RADIUS);
+    // The walk back from the stop passes east of the mound: the stop -> hold line
+    // is past the mound's east edge where it crosses the mound's rows.
+    for (float y : { kMoundMinY, 1972.0f, kMoundMaxY })
+    {
+        float const t = (K::AGATHELOS_STOP.y - y) / (K::AGATHELOS_STOP.y - K::WARD_HOLD.y);
+        float const x = K::AGATHELOS_STOP.x + (K::WARD_HOLD.x - K::AGATHELOS_STOP.x) * t;
+        EXPECT_GT(x, kMoundMaxX + 0.5f) << "y " << y;
+    }
 }
 
 // Every row's pull-out sits under its radius, and the rows' radii hold what the

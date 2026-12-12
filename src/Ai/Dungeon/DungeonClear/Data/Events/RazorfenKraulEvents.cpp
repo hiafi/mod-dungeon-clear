@@ -101,7 +101,7 @@ void RegisterRazorfenKraulEvents(std::vector<DungeonEvent>& out)
     //      stop), so a party still near the door when he comes out just fights.
     //      A walk that never arrives is ended by the instance (F-1a's fallback
     //      places him at the stop and reports AtStop); the hold outlasts it
-    //      (WARD_WAIT_TIMEOUT_MS), and the placement lands him 26 yd from the
+    //      (WARD_WAIT_TIMEOUT_MS), and the placement lands him 30 yd from the
     //      hold, outside his notice, so the anchor pulls him as after a walk.
     // Not persistent: a fight in the hall rewinds it to the clear, which is done
     // at once on an empty hall. The objective also finishes on his slot's DONE,
