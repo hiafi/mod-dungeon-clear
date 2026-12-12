@@ -80,7 +80,9 @@ void RegisterBlackfathomDeepsEvents(std::vector<DungeonEvent>& out);
 // (t/TestBlackfathomDeeps). The reasoning is in BlackfathomDeepsEvents.cpp.
 namespace DcBlackfathomDeeps
 {
-    constexpr uint32 EVENT_POOL_EXIT = 8;  // 3, 4, 7 were the removed Serra'kis legs
+    // 3, 4, 7 were the 2026-10 Serra'kis legs, 6 the retired jump chain; the
+    // rest of the map's ids and its data live in BlackfathomDeepsData.h.
+    constexpr uint32 EVENT_POOL_EXIT = 8;
     // Hook ids are one flat space across every dungeon; 63 is the next free one.
     constexpr uint32 HOOK_POOL_EXIT = 63;
     // Bound on one climb out (the Custom step's timeout): the longest floor

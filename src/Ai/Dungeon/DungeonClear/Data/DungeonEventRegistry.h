@@ -254,6 +254,22 @@ struct DcFallVolume
     }
 };
 
+// A launch region of a PartyWide Jump (EventBuilder::JumpFrom): an axis-aligned
+// box. A bot standing in any of the step's boxes jumps; a bot outside every box
+// walks to the landing instead (MovePoint with a path), so a bot that already
+// stands on mesh that reaches the landing never jumps through rock. Pure.
+struct DcJumpLaunchBox
+{
+    float minX{0.0f}, maxX{0.0f};
+    float minY{0.0f}, maxY{0.0f};
+    float minZ{0.0f}, maxZ{0.0f};
+
+    bool Contains(float x, float y, float z) const
+    {
+        return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
+    }
+};
+
 // One typed primitive. Fields are a shared bag — only those relevant to `kind`
 // are read (see DungeonEventExecutor::RunStep). Authoring goes through the
 // fluent EventBuilder below, not by populating this directly.
@@ -409,6 +425,12 @@ struct EventStep
     // at run speed is ~1.3yd). Lower it per hop where a capture shows a low roof
     // over the landing (the Blackfathom stones have 2.9-4.2yd of headroom).
     float  jumpSpeedZ{0.0f};
+    // The launch regions (EventBuilder::JumpFrom; PartyWide chains only): empty =>
+    // every bot jumps from where it stands (the old rule). Otherwise only a bot in
+    // one of the boxes jumps, its pets and guardians in the same box with it; a bot
+    // outside every box walks to the landing (Blackfathom Deeps: off Baron's rocks,
+    // a bot already on the trunk walks, R-1-FW MN-4).
+    std::vector<DcJumpLaunchBox> jumpFrom;
 
     // --- UseGameObject only -----------------------------------------------
     // SKIP the click (report Done without Use()) when the map's InstanceScript
@@ -874,6 +896,10 @@ public:
     // EventStep::jumpSpeedZ). Chain it right after the hop it tunes:
     //   .Jump(x, y, z, 1.5f).JumpSpeedZ(5.0f)
     EventBuilder& JumpSpeedZ(float speedZ);
+    // Add a launch region to the LAST-added Jump of a PartyWide chain (see
+    // EventStep::jumpFrom); call once per box. A bot in no box walks instead:
+    //   .Jump(x, y, z, 2.5f).JumpFrom(rock1...).JumpFrom(rock2...)
+    EventBuilder& JumpFrom(DcJumpLaunchBox const& box);
     // Drive an authored polyline verbatim (see EventStepKind::RawPath): a raw
     // spline through `pts` from wherever the bot stands, Done within
     // `arriveRadius` (3D) of the last point. Chain .Swim() for a submerged leg.

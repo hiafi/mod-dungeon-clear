@@ -47,6 +47,9 @@ struct DcChainState
     DcProgressWatchdog watch;
     uint32 wedges{0};
     uint32 jumpIssuedMs{0};
+    // A Jump step's walk (a bot outside every launch box): its own clock and stop count (WalkTick).
+    uint32 walkIssuedMs{0};
+    uint32 walkStops{0};
 
     // Fall handling + the leader's straggler clock.
     uint32 falls{0};
@@ -59,6 +62,8 @@ struct DcChainState
         watch.Reset();
         wedges = 0;
         jumpIssuedMs = 0;
+        walkIssuedMs = 0;
+        walkStops = 0;
     }
 
     void Reset()
@@ -117,6 +122,42 @@ namespace DcPartyWideChain
     constexpr uint32 DC_CHAIN_STRAGGLER_MS = 20000;
     // The time-spacing fallback of the release rule.
     constexpr uint32 DC_CHAIN_SPACING_MS = 8000;
+
+    // PURE: does the Jump `step` launch a bot standing at (x,y,z)? With no launch
+    // box (EventStep::jumpFrom) always, the old rule; otherwise only inside one.
+    // A bot it does not launch walks to the landing (DriveJump).
+    inline bool JumpLaunchesFrom(EventStep const& step, float x, float y, float z)
+    {
+        if (step.jumpFrom.empty())
+            return true;
+        for (DcJumpLaunchBox const& b : step.jumpFrom)
+            if (b.Contains(x, y, z))
+                return true;
+        return false;
+    }
+
+    enum class WalkVerdict : uint8
+    {
+        Walking,   // a walk was issued less than `settleMs` ago: let it run
+        Issue,     // (re-)issue the walk now
+        Stalled,   // the walk stopped short `maxStops` times: give the step up
+    };
+
+    // PURE (RF-1 RF-n4): one tick of a Jump step's walk, for a bot that stands
+    // outside every launch box and is not moving. A walk is no jump: the jump
+    // stamp is cleared, so its stops never count as "jump ended short" wedges
+    // (a short jump that ended in the water counted once already). The walk
+    // keeps its own clock and stop count instead (reset by BeginStep).
+    inline WalkVerdict WalkTick(DcChainState& st, uint32 nowMs, uint32 settleMs, uint32 maxStops)
+    {
+        st.jumpIssuedMs = 0;
+        if (st.walkIssuedMs && nowMs - st.walkIssuedMs < settleMs)
+            return WalkVerdict::Walking;
+        if (st.walkIssuedMs && ++st.walkStops >= maxStops)
+            return WalkVerdict::Stalled;
+        st.walkIssuedMs = nowMs;
+        return WalkVerdict::Issue;
+    }
 
     // PURE: is the event's fall volume ARMED on `stepIndex`? Only from the
     // chain's first off-mesh hop (a Jump, or a land RawPath) onward. The steps
