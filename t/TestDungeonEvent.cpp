@@ -3238,8 +3238,9 @@ TEST(DcLyceumCloseUpTest, TheRoomIsTheLyceumBoxAndBothAnchorsAreInIt)
 // leave the anchor's ring: RB-83), clear the hall round his stop
 // (entry-filtered to its stock trash, never him), make sure both
 // keepers are dead (their deaths open the door), then hold at the hall's mouth
-// until the walk reads AtStop. Not persistent: a fight in the hall rewinds it to
-// the clear, which passes at once on an empty hall.
+// until the walk reads AtStop. Persistent (CLEAR1 bug 2): the leading MoveTo's
+// "started" exemption is the persistent latch's, and the clears reach past the
+// anchor's ring, so without it each step out of the ring rewound the event.
 TEST(DungeonEventRegistryTest, RazorfenKraulWardDoorWaitShape)
 {
     namespace K = DcRazorfenKraul;
@@ -3247,9 +3248,12 @@ TEST(DungeonEventRegistryTest, RazorfenKraulWardDoorWaitShape)
     ASSERT_NE(e, nullptr);
     EXPECT_EQ(e->activation, EventActivation::Anchored);
     EXPECT_EQ(e->orderIndex, static_cast<uint32>(K::ORDER_AGATHELOS));
-    EXPECT_FALSE(e->persistent);
+    EXPECT_TRUE(e->persistent);
     EXPECT_TRUE(e->required);
     ASSERT_EQ(e->steps.size(), 5u);
+    // Why it must be: the stop clear's center lies past the anchor's arrive ring.
+    EXPECT_GT(std::hypot(K::AGATHELOS_STOP.x - K::WARD_HOLD.x, K::AGATHELOS_STOP.y - K::WARD_HOLD.y),
+              K::WARD_ARRIVE_RADIUS);
 
     EventStep const& settle = e->steps[0];
     EXPECT_EQ(settle.kind, EventStepKind::MoveTo);

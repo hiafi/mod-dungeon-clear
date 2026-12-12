@@ -84,8 +84,10 @@ void RegisterRazorfenKraulEvents(std::vector<DungeonEvent>& out)
     // the hall's center and reports Walking, then AtStop (saved, forward only).
     //   1. Settle on the hold spot (the anchor). A plain leading MoveTo marks the
     //      event started on its first drive, so the clear below may walk the tank
-    //      13 to 26 yd into the hall, out of the anchor's 5 yd ring, without the
-    //      advance action hauling it back each tick (RB-83, DML D14).
+    //      into the hall (the stop clear's center is 30 yd from the hold, the
+    //      keepers 50 to 54), out of the anchor's 5 yd ring, without the advance
+    //      action hauling it back each tick (RB-83, DML D14). That exemption is
+    //      the persistent latch's, so the event is Persistent (below).
     //   2. Clear round the hold first (F-1b, R-1-FW m-3): the bats at the mouth,
     //      30 to 50 yd from the stop, that the next circle misses and that would
     //      otherwise find the held party. Same entry filter and floor band.
@@ -103,12 +105,20 @@ void RegisterRazorfenKraulEvents(std::vector<DungeonEvent>& out)
     //      places him at the stop and reports AtStop); the hold outlasts it
     //      (WARD_WAIT_TIMEOUT_MS), and the placement lands him 30 yd from the
     //      hold, outside his notice, so the anchor pulls him as after a walk.
-    // Not persistent: a fight in the hall rewinds it to the clear, which is done
-    // at once on an empty hall. The objective also finishes on his slot's DONE,
-    // so a re-entered instance with him dead never waits; with him alive at his
-    // stop (a reload past Penned places him there) every step passes at once.
+    // Persistent (CLEAR1 (2026-12-12), bug 2): the leading MoveTo's "started"
+    // exemption lives in the persistent latch (IsPersistentAnchoredEventActive),
+    // so without it every step that walks the tank out of the 5 yd ring (the
+    // engages, the judge hop to the stop, the keeper walk) dropped the
+    // at-objective trigger, Advance hauled the tank back and Drive rewound the
+    // event to step 0 (PITFALLS CP-29). Once started, a fight in the hall no
+    // longer rewinds it: the clears are stateless gates already passed, and the
+    // hold waits while the combat engine fights anything that arrives. The
+    // objective also finishes on his slot's DONE, so a re-entered instance with
+    // him dead never waits; with him alive at his stop (a reload past Penned
+    // places him there) every step passes at once.
     out.push_back(EventBuilder(K::MAP_ID, K::EVENT_WARD_DOOR, "The ward door (wait for Agathelos's walk)")
                       .Anchored(K::ORDER_AGATHELOS)
+                      .Persistent()
                       .MoveTo(K::WARD_HOLD.x, K::WARD_HOLD.y, K::WARD_HOLD.z, K::WARD_SETTLE_RADIUS)
                       .ClearRadius(K::WARD_HOLD.x, K::WARD_HOLD.y, K::WARD_HOLD.z, K::WARD_HOLD_CLEAR_RADIUS,
                                    K::WARD_CLEAR_ZBAND)
