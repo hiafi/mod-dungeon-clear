@@ -15,6 +15,7 @@
 #include "Log.h"
 #include "PlayerbotAIConfig.h"
 
+#include "Ai/Dungeon/DungeonClear/Data/Events/BlackfathomDeepsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
@@ -84,7 +85,13 @@ namespace DcTestDungeonRegistry
             // pull after pull.
             { "stockade",        "The Stockade",                   34,    54.23f,     0.28f,  -18.34f, 6.260f, 24,
               "", /*heroicLevel*/ 60 },
-            { "bfd",             "Blackfathom Deeps",              48,  -151.89f,   106.96f,  -39.87f, 4.530f, 24, "" },
+            // Blackfathom Deeps, the rework (BlackfathomDeepsEvents): level 24 against the
+            // level 23-24 bosses, heroic 60 (HANDOFF s3.12). One Finder entry, entering where
+            // the Finder does (area trigger 257's target). No no-progress override: every leg
+            // is boss to boss through trash or an authored swim.
+            { "bfd",             "Blackfathom Deeps",              48,  DcBlackfathomDeeps::ZONE_IN.x,
+              DcBlackfathomDeeps::ZONE_IN.y, DcBlackfathomDeeps::ZONE_IN.z, DcBlackfathomDeeps::ZONE_IN.o,
+              DcBlackfathomDeeps::RUN_LEVEL, "", /*heroicLevel*/ DcBlackfathomDeeps::HEROIC_LEVEL },
             // Gnomeregan: level 28 against the rework's level-28 bosses (heroic 60, at the
             // classic cap). Two Finder sections on one connected map (see
             // GnomereganEvents), each its own row whose token IS the run wing, plus

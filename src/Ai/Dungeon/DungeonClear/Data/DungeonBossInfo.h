@@ -136,11 +136,11 @@ struct DungeonBossInfo
     // there is more than one — x/y/z above hold the first. BossSpawnIndex dedups
     // the derived roster by entry (one anchor per boss), and for most bosses that
     // is the whole story. A boss placed as a POOL (one spawn of several rolled
-    // per instance — Blackfathom Deeps' Lorgus Jett under mod-individual-
-    // progression: pool 601052, max 1 of three guids 120yd apart) is the case it
-    // is not: the anchor may point at an empty spawn point while the live boss
-    // stands at another. DungeonBossesValue resolves the live one per instance
-    // (ResolveLiveSpawn). Empty for the ordinary single-spawn boss.
+    // per instance, such as Blackfathom Deeps' Lorgus Jett under the retired mod-
+    // individual-progression: pool 601052, max 1 of three guids 120yd apart) is
+    // the case it is not: the anchor may point at an empty spawn point while the
+    // live boss stands at another. DungeonBossesValue resolves the live one per
+    // instance (ResolveLiveSpawn). Empty for the ordinary single-spawn boss.
     std::vector<DcSpawnPoint> spawns;
 };
 
