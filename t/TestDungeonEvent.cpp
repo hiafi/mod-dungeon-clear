@@ -3291,6 +3291,7 @@ TEST(DungeonEventRegistryTest, RazorfenKraulWardDoorWaitShape)
     EventStep const& keepers = e->steps[3];
     EXPECT_EQ(keepers.kind, EventStepKind::KillCreature);
     EXPECT_EQ(keepers.creatureEntry, K::NPC_WARD_KEEPER);
+    EXPECT_FLOAT_EQ(keepers.radius, K::WARD_KEEPER_SEARCH);   // CLEAR1 bug 3: reaches them from the hold
     EXPECT_TRUE(keepers.engage);
     EXPECT_GT(keepers.timeoutMs, 0u);
 

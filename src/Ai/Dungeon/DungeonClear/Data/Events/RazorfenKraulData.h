@@ -172,6 +172,12 @@ namespace DcRazorfenKraul
     // the Kraul Bat 87461 (27.7, wander 3) is past a held party's reach (distances
     // from the CLEAR1 hold).
     constexpr float WARD_HOLD_CLEAR_RADIUS = 27.0f;   // 2D round the hold, the same z band
+    // The keeper backstop's search, from the bot (FindNearestCreature). CLEAR1
+    // (2026-12-12): 40 -> 60. From the hold the keepers 87482 / 87481 stand
+    // 50.2 / 53.5 yd off, so at 40 the gate found none and passed over two live
+    // keepers whenever the step ran from the hold (a rewind or a re-entry). Only
+    // the two Ward Keepers spawn on map 47, so the wider scan cannot pick a wrong one.
+    constexpr float WARD_KEEPER_SEARCH = 60.0f;
     // The walk: the door's SmartAI ticks every 5 s; the pen to the stop is 94 yd
     // at his run speed (about 15 s). F-1b (R-1-FW m-2): a walk that never arrives
     // is the instance's to end (F-1a: it places him at the stop and reports AtStop

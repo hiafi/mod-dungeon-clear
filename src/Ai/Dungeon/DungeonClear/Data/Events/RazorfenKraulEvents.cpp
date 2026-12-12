@@ -130,8 +130,7 @@ void RegisterRazorfenKraulEvents(std::vector<DungeonEvent>& out)
                           .OnlyEntries({ K::NPC_WARD_KEEPER, K::NPC_WARD_GUARDIAN, K::NPC_DEATHS_HEAD_SEER,
                                          K::NPC_KRAUL_BAT, K::NPC_GREATER_KRAUL_BAT })
                           .Timeout(300000)
-                      .KillCreatureEngage(K::NPC_WARD_KEEPER, /*count (doc; "any alive")*/ 2,
-                                          /*searchRadius*/ 40.0f)
+                      .KillCreatureEngage(K::NPC_WARD_KEEPER, /*count (doc; "any alive")*/ 2, K::WARD_KEEPER_SEARCH)
                           .Timeout(120000)
                       .MoveToHoldUntilInstanceData(K::WARD_HOLD.x, K::WARD_HOLD.y, K::WARD_HOLD.z,
                                                    K::WARD_HOLD_RADIUS, K::DATA_AGATHELOS_WALK, K::WALK_AT_STOP)

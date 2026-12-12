@@ -205,6 +205,23 @@ TEST(DcRazorfenKraulTest, WardHoldIsClearOfTheMound)
     }
 }
 
+// CLEAR1 (2026-12-12), bug 3: the keeper backstop searches from the bot, and the
+// step can run with the tank at the hold (a rewind or a re-entry). Both Ward
+// Keeper spawns (live DB, entry 4625, the only two on map 47) sit inside the
+// search from the hold, with room for the tank's 4 yd hold ring.
+TEST(DcRazorfenKraulTest, WardKeeperSearchReachesBothKeepersFromTheHold)
+{
+    K::Point const keepers[] = {
+        { 2063.81f, 2008.77f, 64.2132f },   // guid 87482
+        { 2069.23f, 2015.30f, 64.0441f },   // guid 87481
+    };
+    for (K::Point const& k : keepers)
+    {
+        EXPECT_LT(Dist2(k, K::WARD_HOLD), K::WARD_KEEPER_SEARCH);
+        EXPECT_LT(Dist3(k, K::WARD_HOLD) + K::WARD_HOLD_RADIUS, K::WARD_KEEPER_SEARCH);
+    }
+}
+
 // Every row's pull-out sits under its radius, and the rows' radii hold what the
 // boss reports name (spawn distances, live 2026-12-10).
 TEST(DcRazorfenKraulTest, RoomRowsFitTheirUnits)
