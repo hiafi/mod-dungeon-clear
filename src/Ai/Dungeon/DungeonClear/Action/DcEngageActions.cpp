@@ -1374,13 +1374,20 @@ bool DungeonClearClearStalledAction::Execute(Event /*event*/)
 
     // The stall stays until this pull is done (top of this action), unless the
     // pick is the objective's own fight: the active event step's creature or a
-    // roster boss. That pull resolves the stall now, so the reason does not stand
-    // through the encounter (CLEAR-2 DIAG 3.3).
+    // roster boss. That pull resolves the stall once it has landed, so the reason
+    // does not stand through the encounter (CLEAR-2 DIAG 3.3). CLEAR1
+    // (2026-12-12): landed means the target is in combat with the bot or the
+    // engage reached its attack branch (the bot's victim). A far pick that only
+    // issued a walk keeps the stall, so this action keeps walking to it instead
+    // of Advance hauling the tank back into the snag.
+    bool const engaged = EngageDirect(target);
+    bool const pullLanded = target->IsInCombatWith(bot) || bot->GetVictim() == target;
     uint32 engageEntry = 0;   // stays 0 when there is no active engage step
     float engageSearch = 0.0f;
     DungeonEventExecutor::ActiveEngageStep(context, engageEntry, engageSearch, /*anyStep*/ true);
     if (DungeonClearMath::StallPullResolvesStall(target->GetEntry(), engageEntry,
-                                                 DcTargeting::IsDungeonBossEntry(context, target->GetEntry())))
+                                                 DcTargeting::IsDungeonBossEntry(context, target->GetEntry()),
+                                                 pullLanded))
     {
         LOG_INFO("playerbots.dungeonclear",
                  "[DC:{}] clear stalled: the pull {} ({}) is the objective's own fight -> stall cleared",
@@ -1389,7 +1396,7 @@ bool DungeonClearClearStalledAction::Execute(Event /*event*/)
         context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().stuckCount = 0;
         ClearStall(context);
     }
-    return EngageDirect(target);
+    return engaged;
 }
 
 namespace

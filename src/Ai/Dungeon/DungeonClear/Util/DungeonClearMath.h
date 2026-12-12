@@ -1922,8 +1922,17 @@ namespace DungeonClearMath
     // through the whole encounter (tr-20261127-114119-5: the fallback pulled
     // Velratha, the reason stood through her and Gahz'rilla, and the 120s stall
     // watchdog ended the run mid-fight). Trash keeps StallPullIsDone above.
-    inline bool StallPullResolvesStall(uint32 targetEntry, uint32 activeEngageEntry, bool targetIsRosterBoss)
+    // CLEAR1 (2026-12-12): only once the pull has landed (the target is in combat
+    // with the bot, or the engage reached its attack branch). A far pick only
+    // issues a walk; clearing the stall then handed the tick back to Advance,
+    // which walked the tank back into the snag every ~40 s for 600 s (RFK's ward
+    // keeper 87481, 42.9 yd off, tr-20261212-211606-1). Until it lands the stall
+    // holds, so the stalled action keeps walking to the target.
+    inline bool StallPullResolvesStall(uint32 targetEntry, uint32 activeEngageEntry, bool targetIsRosterBoss,
+                                       bool pullLanded)
     {
+        if (!pullLanded)
+            return false;
         if (targetIsRosterBoss)
             return true;
         return activeEngageEntry != 0 && targetEntry == activeEngageEntry;

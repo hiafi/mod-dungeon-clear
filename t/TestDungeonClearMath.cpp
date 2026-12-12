@@ -3708,15 +3708,32 @@ TEST(DungeonClearStallTest, TheObjectivesOwnFightResolvesTheStall)
     uint32 const velratha = 7795;
     uint32 const trash = 7246;
     // The active engage step's creature.
-    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(velratha, velratha, false));
+    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(velratha, velratha, false, /*pullLanded*/ true));
     // A roster boss, with or without an active engage step.
-    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(7267, velratha, true));
-    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(7267, 0, true));
+    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(7267, velratha, true, /*pullLanded*/ true));
+    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(7267, 0, true, /*pullLanded*/ true));
     // Ordinary trash keeps the stall until its pull is done.
-    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(trash, velratha, false));
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(trash, velratha, false, /*pullLanded*/ true));
     // No active engage step: an entry of 0 never matches.
-    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(trash, 0, false));
-    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(0, 0, false));
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(trash, 0, false, /*pullLanded*/ true));
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(0, 0, false, /*pullLanded*/ true));
+}
+
+// CLEAR1 (2026-12-12), tr-20261212-211606-1: the fallback picked RFK's Ward Keeper
+// 87481 (entry 4625, the ward door event's engage creature) 42.9 yd off. The
+// engage only issued a walk, the stall was cleared on that tick, and Advance
+// walked the tank back into the snag every ~40 s until the 600 s watchdog. The
+// objective's own fight resolves the stall only once the pull has landed.
+TEST(DungeonClearStallTest, TheObjectivesOwnFightResolvesTheStallOnlyOnceThePullLands)
+{
+    uint32 const wardKeeper = 4625;
+    // Walking to it: the stall holds, so the stalled action keeps walking.
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(wardKeeper, wardKeeper, false, /*pullLanded*/ false));
+    EXPECT_TRUE(DungeonClearMath::StallPullResolvesStall(wardKeeper, wardKeeper, false, /*pullLanded*/ true));
+    // A roster boss picked far off holds the stall the same way.
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(7267, 0, true, /*pullLanded*/ false));
+    // Trash never resolves it, landed or not (StallPullIsDone does, after the kill).
+    EXPECT_FALSE(DungeonClearMath::StallPullResolvesStall(7246, wardKeeper, false, /*pullLanded*/ false));
 }
 
 TEST(DungeonClearStallTest, AnArbiterDeferralIsNotStuck)
