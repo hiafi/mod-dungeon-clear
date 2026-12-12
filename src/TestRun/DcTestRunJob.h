@@ -563,14 +563,13 @@ private:
     uint32 _bestDistEntry = 0;
     float _bestDist = -1.f;
 
-    // Last tick's combat picture. Progress is a CHANGE in these, never a value:
+    // Last tick's combat picture. Progress is a CHANGE in it, never a value:
     // "in combat" held true is the signature of the phantom-combat ghost-flag
     // deadlock, so treating combat itself as progress would make that bug
     // undetectable by construction. A real fight moves the victim's health
-    // every sample; a wedged one moves nothing.
-    bool _lastInCombat = false;
-    ObjectGuid _lastVictim;
-    uint32 _lastVictimHpPct = 0;
+    // every sample; a wedged one moves nothing. Empty-victim samples are
+    // ignored (DcTestRun::CombatPicture, BFD CLEAR1).
+    DcTestRun::CombatPicture _combatPicture;
 
     uint32 _pausedForMs = 0;
     uint32 _stalledForMs = 0;
