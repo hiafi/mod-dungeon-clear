@@ -38,6 +38,9 @@ namespace
     // Wedges per step before the step is given up (the swim stall / the fall
     // handler for a chain with a fall volume).
     constexpr uint32 DC_CHAIN_MAX_WEDGES = 2;
+    // A Jump step's walk (a bot outside every launch box) that stops short this
+    // many times (each after DC_CHAIN_JUMP_RETRY_MS) gives the step up.
+    constexpr uint32 DC_CHAIN_MAX_WALK_STOPS = 3;
 
     DcRawPathDrive::Params PathParams(EventStep const& step)
     {
@@ -208,6 +211,20 @@ namespace
         if (!DcPartyWideChain::JumpLaunchesFrom(step, bot->GetPositionX(), bot->GetPositionY(),
                                                 bot->GetPositionZ()))
         {
+            switch (DcPartyWideChain::WalkTick(st, now, DC_CHAIN_JUMP_RETRY_MS, DC_CHAIN_MAX_WALK_STOPS))
+            {
+                case DcPartyWideChain::WalkVerdict::Walking:
+                    return DcPartyWideChain::StepOutcome::Running;
+                case DcPartyWideChain::WalkVerdict::Stalled:
+                    LOG_INFO("playerbots.dungeonclear",
+                             "[DC:{}] chain '{}': walk to ({:.1f},{:.1f},{:.1f}) stopped {:.1f}yd short "
+                             "{} times -> giving up",
+                             bot->GetName(), ev.name, step.x, step.y, step.z,
+                             bot->GetExactDist(step.x, step.y, step.z), st.walkStops);
+                    return DcPartyWideChain::StepOutcome::Stalled;
+                case DcPartyWideChain::WalkVerdict::Issue:
+                    break;
+            }
             DcMovement::ClearMovementWait(bot);
             bot->GetMotionMaster()->MovePoint(0, step.x, step.y, step.z, FORCED_MOVEMENT_NONE,
                                               0.0f, 0.0f, /*generatePath*/ true, false);

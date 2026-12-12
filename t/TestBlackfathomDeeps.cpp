@@ -406,6 +406,34 @@ TEST(DungeonEventBlackfathom, OnlyBotsOnTheRocksJumpTheRestWalkToTheTrunk)
         EXPECT_FALSE(b.Contains(B::ROCKS_LANDING.x, B::ROCKS_LANDING.y, B::ROCKS_LANDING.z));
 }
 
+// RF-1 RF-n4: a bot that walks to the trunk (outside every launch box) after a
+// short jump never counts its walk's stops as short jumps, and a walk that keeps
+// stopping short gives the step up on its own count.
+TEST(DungeonEventBlackfathom, TheTrunkWalkKeepsItsOwnStopCount)
+{
+    using DcPartyWideChain::WalkTick;
+    using DcPartyWideChain::WalkVerdict;
+    DcChainState st;
+    st.BeginStep(1000);
+    st.jumpIssuedMs = 1000;   // a jump that ended short, in the water
+    st.wedges = 1;            // DriveJump counted it once
+    EXPECT_EQ(WalkTick(st, 6000, 4000, 3), WalkVerdict::Issue);
+    EXPECT_EQ(st.jumpIssuedMs, 0u);   // the walk is no jump: later stops are not short jumps
+    EXPECT_EQ(st.walkIssuedMs, 6000u);
+    EXPECT_EQ(st.walkStops, 0u);
+    EXPECT_EQ(WalkTick(st, 9999, 4000, 3), WalkVerdict::Walking);   // settling
+    EXPECT_EQ(WalkTick(st, 10000, 4000, 3), WalkVerdict::Issue);    // stop 1
+    EXPECT_EQ(WalkTick(st, 14000, 4000, 3), WalkVerdict::Issue);    // stop 2
+    EXPECT_EQ(WalkTick(st, 18000, 4000, 3), WalkVerdict::Stalled);  // stop 3
+    EXPECT_EQ(st.walkStops, 3u);
+    EXPECT_EQ(st.wedges, 1u);   // the jump wedge count never moved
+    st.BeginStep(20000);
+    EXPECT_EQ(st.walkIssuedMs, 0u);
+    EXPECT_EQ(st.walkStops, 0u);
+    // A bot that never jumped walks at once.
+    EXPECT_EQ(WalkTick(st, 20000, 4000, 3), WalkVerdict::Issue);
+}
+
 TEST(DungeonEventBlackfathom, TheRocksArriveRingTakesInEveryRockAndBaron)
 {
     namespace B = DcBlackfathomDeeps;
