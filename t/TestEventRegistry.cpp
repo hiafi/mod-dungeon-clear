@@ -72,9 +72,14 @@ namespace
     //     KillCreatureEngage kill-gates, one continuous fight at a fixed spot, no
     //     WaitForSpawn to false-complete across a gap — a restart-from-0 re-evaluates
     //     correctly (StratholmeEvents.cpp:29-35).
+    //   - Razorfen Kraul (47) event 2 "The ward door": a fight in the hall rewinds
+    //     it to the clear, which is done at once on an empty hall; the keeper gate
+    //     is a no-op once both are dead, and the final hold reads Agathelos's saved,
+    //     forward-only walk state, so a restart from 0 re-passes every step
+    //     (RazorfenKraulEvents.cpp, "Not persistent").
     bool IsNonPersistentWhitelisted(uint32 mapId, uint32 eventId)
     {
-        return mapId == 329 && eventId == 5;
+        return (mapId == 329 && eventId == 5) || (mapId == 47 && eventId == 2);
     }
 
     // An "arrival" step forces the tank to a specific spot before it can report
