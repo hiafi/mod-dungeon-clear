@@ -10,6 +10,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
@@ -194,6 +195,21 @@ namespace
           DcRazorfenKraul::CHARLGA_RAMP_FOOT.z },
         { DcRazorfenKraul::MAP_ID, DcRazorfenKraul::NPC_TAINTED_BLOOD, DcRazorfenKraul::TAINTED_BLOOD_ROOM_RADIUS, {},
           false, 0.0f, 0.0f, DcRazorfenKraul::TAINTED_BLOOD_ROOM_PULLOUT },
+
+        // Razorfen Downs (129), the rework. Not script radii: no boss calls or answers
+        // assistance (NoAssist every tick). Mordresh's row is Ambassador Malcin alone
+        // (moved to the mound's foot by S0, both difficulties; the flock is Mordresh's own
+        // summons and his stock skeletons are hidden); Glutton's is his hall's floor
+        // by entry (D4), so the ledge above is never chased. Tuten'kash, Ragglesnout
+        // and Amnennar have none. The numbers and the units are
+        // DcRazorfenDowns::*_ROOM_* (RazorfenDownsData.h); each pull-out sits under
+        // the closest its room's units come to the boss, so all are dragged out.
+        { DcRazorfenDowns::MAP_ID, DcRazorfenDowns::NPC_MORDRESH, DcRazorfenDowns::MORDRESH_ROOM_RADIUS,
+          { DcRazorfenDowns::NPC_MALCIN }, false, 0.0f, 0.0f, DcRazorfenDowns::MORDRESH_ROOM_PULLOUT },
+        { DcRazorfenDowns::MAP_ID, DcRazorfenDowns::NPC_GLUTTON, DcRazorfenDowns::GLUTTON_ROOM_RADIUS,
+          { DcRazorfenDowns::NPC_SKELETAL_FROSTWEAVER, DcRazorfenDowns::NPC_SPLINTERBONE_WARRIOR,
+            DcRazorfenDowns::NPC_THORN_EATER_GHOUL, DcRazorfenDowns::NPC_FROZEN_SOUL },
+          false, 0.0f, 0.0f, DcRazorfenDowns::GLUTTON_ROOM_PULLOUT },
 
         // Zul'Farrak (209), the rework. Not script radii: no boss calls or
         // answers assistance; the rows clear Theka's escorts, Zum'rah's bowl

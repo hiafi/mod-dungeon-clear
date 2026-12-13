@@ -104,6 +104,16 @@ struct DungeonBossInfo
     int32 doneInstanceDataId{-1};
     uint32 doneInstanceDataValue{0};
 
+    // A second GetData pair with the same contract, for an anchor that two values
+    // can each finish: the anchor is also finished while
+    // GetData(doneInstanceDataAltId) == doneInstanceDataAltValue. Razorfen Downs'
+    // Ragglesnout is the case: a rare with no slot and no encounter row, finished
+    // by the saved roll reading absent (the main pair) or by his saved kill flag
+    // (this pair), so a corpse that despawns never makes him a target again.
+    // Read live, never latched. -1 => not used.
+    int32 doneInstanceDataAltId{-1};
+    uint32 doneInstanceDataAltValue{0};
+
     // Clear-ORDER override. When >= 0 the clear orders this anchor by this value
     // INSTEAD of encounterIndex, while completion still keys on encounterIndex
     // (the real DBC kill-bit, untouched). Lets a roster patch reorder a real
@@ -180,14 +190,17 @@ enum class DcAnchorDoneVia : uint8
 // reads the two live values off the InstanceScript (DcAnchorDoneByInstance in
 // Util/DcAnchorDone.h) so the rule itself is testable without one. `bossState` is
 // the raw EncounterState of slot doneBossStateIndex (DONE == 3); `instanceData`
-// is GetData(doneInstanceDataId). Either configured signal reading done is enough.
+// is GetData(doneInstanceDataId), `altData` GetData(doneInstanceDataAltId). Any
+// configured signal reading done is enough.
 inline DcAnchorDoneVia AnchorDoneByInstanceValues(DungeonBossInfo const& b, uint32 bossState,
-                                                  uint32 instanceData)
+                                                  uint32 instanceData, uint32 altData = 0)
 {
     constexpr uint32 ENCOUNTER_DONE = 3;
     if (b.doneBossStateIndex >= 0 && bossState == ENCOUNTER_DONE)
         return DcAnchorDoneVia::BossState;
     if (b.doneInstanceDataId >= 0 && instanceData == b.doneInstanceDataValue)
+        return DcAnchorDoneVia::InstanceData;
+    if (b.doneInstanceDataAltId >= 0 && altData == b.doneInstanceDataAltValue)
         return DcAnchorDoneVia::InstanceData;
     return DcAnchorDoneVia::None;
 }

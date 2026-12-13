@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <optional>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
@@ -2503,4 +2505,142 @@ TEST(BossRosterRegistryTest, RazorfenKraulWardDoorIsAnObjectiveOnAgathelossKey)
         if (b.kind == DungeonAnchorKind::Objective)
             ++objectives;
     EXPECT_EQ(objectives, 1u);
+}
+
+// Razorfen Downs, the rework (RazorfenDownsEvents). The derived roster as
+// BossSpawnIndex emits it: Mordresh, Glutton and Amnennar on their DBC bits 1-3
+// at their spawns (Tuten'kash and Plaguemaw have no spawn; Ragglesnout has no
+// encounter row). The patch adds the Idol and the gong objectives, Tuten'kash at
+// the web fight spot, Mordresh at his mound's foot and the rare, and orders the
+// whole run on the route's key.
+namespace
+{
+    std::vector<DungeonBossInfo> RfdRoster()
+    {
+        std::vector<DungeonBossInfo> base = {
+            Boss(7357, 1, "Mordresh Fire Eye", 129),
+            Boss(8567, 2, "Glutton", 129),
+            Boss(7358, 3, "Amnennar the Coldbringer", 129),
+        };
+        return BossRosterRegistry::Apply(129, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
+    }
+}
+
+TEST(BossRosterRegistryTest, RazorfenDownsRosterRunsTheRoute)
+{
+    namespace D = DcRazorfenDowns;
+    std::vector<DungeonBossInfo> const out = RfdRoster();
+    ASSERT_EQ(out.size(), 7u);   // the Idol, the gong, five bosses
+    // The route: the Idol, the gong, Tuten'kash, Mordresh, Glutton, Ragglesnout, Amnennar.
+    uint32 const route[] = { BossRosterRegistry::ObjectiveEntry(D::OBJ_IDOL),
+                             BossRosterRegistry::ObjectiveEntry(D::OBJ_GONG), D::NPC_TUTENKASH, D::NPC_MORDRESH,
+                             D::NPC_GLUTTON, D::NPC_RAGGLESNOUT, D::NPC_AMNENNAR };
+    for (size_t i = 0; i < std::size(route); ++i)
+        EXPECT_EQ(out[i].entry, route[i]) << "position " << i;
+    // Plaguemaw is never an anchor: he is the ritual's last summon.
+    EXPECT_EQ(Find(out, D::NPC_PLAGUEMAW), nullptr);
+
+    std::pair<uint32, uint32> const bits[] = { { D::NPC_TUTENKASH, D::SLOT_TUTENKASH },
+                                               { D::NPC_MORDRESH, D::SLOT_MORDRESH },
+                                               { D::NPC_GLUTTON, D::SLOT_GLUTTON },
+                                               { D::NPC_AMNENNAR, D::SLOT_AMNENNAR } };
+    for (auto const& [entry, bit] : bits)
+    {
+        DungeonBossInfo const* b = Find(out, entry);
+        ASSERT_NE(b, nullptr) << entry;
+        EXPECT_EQ(b->encounterIndex, bit) << entry;
+        EXPECT_EQ(b->kind, DungeonAnchorKind::Boss) << entry;
+        EXPECT_FALSE(b->skipByDesign) << entry;
+        EXPECT_FALSE(b->optionalByDesign) << entry;
+    }
+
+    DungeonBossInfo const* tutenkash = Find(out, D::NPC_TUTENKASH);
+    EXPECT_NEAR(tutenkash->x, D::WEB_FIGHT_SPOT.x, 0.01f);
+    EXPECT_NEAR(tutenkash->y, D::WEB_FIGHT_SPOT.y, 0.01f);
+    DungeonBossInfo const* mordresh = Find(out, D::NPC_MORDRESH);
+    EXPECT_NEAR(mordresh->x, D::MORDRESH_FOOT.x, 0.01f);
+    EXPECT_NEAR(mordresh->y, D::MORDRESH_FOOT.y, 0.01f);
+    EXPECT_NEAR(mordresh->z, D::MORDRESH_FOOT.z, 0.01f);
+}
+
+// The Idol: an objective at the channel point run by the ritual, finished only by
+// slot 4 DONE. The gong: an objective on its platform on Tuten'kash's key, finished
+// by the phase reading rung or by his slot DONE (never rung twice).
+TEST(BossRosterRegistryTest, RazorfenDownsIdolAndGongAreObjectives)
+{
+    namespace D = DcRazorfenDowns;
+    std::vector<DungeonBossInfo> const out = RfdRoster();
+
+    DungeonBossInfo const* idol = Find(out, BossRosterRegistry::ObjectiveEntry(D::OBJ_IDOL));
+    ASSERT_NE(idol, nullptr);
+    EXPECT_EQ(idol->kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(idol->eventId, D::EVENT_RITUAL);
+    EXPECT_EQ(idol->orderOverride, D::ORDER_IDOL);
+    EXPECT_EQ(idol->doneBossStateIndex, static_cast<int32>(D::SLOT_IDOL));
+    EXPECT_EQ(idol->doneInstanceDataId, -1);
+    EXPECT_FLOAT_EQ(idol->arriveRadius, D::IDOL_ARRIVE_RADIUS);
+    EXPECT_NEAR(idol->x, D::CHANNEL_POINT.x, 0.01f);
+    EXPECT_NEAR(idol->y, D::CHANNEL_POINT.y, 0.01f);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*idol, D::STATE_DONE, 0), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*idol, D::STATE_IN_PROGRESS, 0), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*idol, D::STATE_FAIL, 0), DcAnchorDoneVia::None);
+
+    DungeonBossInfo const* gong = Find(out, BossRosterRegistry::ObjectiveEntry(D::OBJ_GONG));
+    ASSERT_NE(gong, nullptr);
+    EXPECT_EQ(gong->kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(gong->eventId, D::EVENT_GONG);
+    EXPECT_EQ(gong->orderOverride, D::ORDER_TUTENKASH);
+    EXPECT_EQ(gong->doneBossStateIndex, static_cast<int32>(D::SLOT_TUTENKASH));
+    EXPECT_EQ(gong->doneInstanceDataId, static_cast<int32>(D::DATA_GONG));
+    EXPECT_EQ(gong->doneInstanceDataValue, D::GONG_RUNG);
+    EXPECT_FLOAT_EQ(gong->arriveRadius, D::GONG_ARRIVE_RADIUS);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*gong, D::STATE_NOT_STARTED, D::GONG_NOT_RUNG), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*gong, D::STATE_NOT_STARTED, D::GONG_RUNG),
+              DcAnchorDoneVia::InstanceData);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*gong, D::STATE_DONE, D::GONG_DONE), DcAnchorDoneVia::BossState);
+}
+
+// Ragglesnout: no slot and no bit (s7 #10 A). Finished by the saved roll reading
+// absent or by his kill flag (data 106), so an absent rare is never a stall and a
+// despawned corpse never makes him a target again; not optional (an optional
+// anchor starts skipped and the run would pass him when he is up).
+TEST(BossRosterRegistryTest, RazorfenDownsRareFinishesOnTheRollOrTheKillFlag)
+{
+    namespace D = DcRazorfenDowns;
+    std::vector<DungeonBossInfo> const out = RfdRoster();
+    DungeonBossInfo const* rare = Find(out, D::NPC_RAGGLESNOUT);
+    ASSERT_NE(rare, nullptr);
+    EXPECT_EQ(rare->kind, DungeonAnchorKind::Boss);
+    EXPECT_GE(rare->encounterIndex, 32u);   // never Tuten'kash's bit 0
+    EXPECT_FALSE(rare->optionalByDesign);
+    EXPECT_EQ(rare->doneBossStateIndex, -1);
+    EXPECT_EQ(rare->doneInstanceDataId, static_cast<int32>(D::DATA_RAGGLESNOUT_ROLL));
+    EXPECT_EQ(rare->doneInstanceDataValue, D::RARE_ABSENT);
+    EXPECT_EQ(rare->doneInstanceDataAltId, static_cast<int32>(D::DATA_RAGGLESNOUT_KILLED));
+    EXPECT_EQ(rare->doneInstanceDataAltValue, 1u);
+    EXPECT_NEAR(rare->x, D::RAGGLESNOUT_SPAWN.x, 0.01f);
+    EXPECT_NEAR(rare->y, D::RAGGLESNOUT_SPAWN.y, 0.01f);
+    // roll, kill flag
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, D::RARE_ABSENT, 0), DcAnchorDoneVia::InstanceData);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, D::RARE_PRESENT, 1), DcAnchorDoneVia::InstanceData);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, D::RARE_PRESENT, 0), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, /*unrolled*/ 0, 0), DcAnchorDoneVia::None);
+    // A boss state of DONE means nothing to him (no slot).
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, D::STATE_DONE, D::RARE_PRESENT, 0), DcAnchorDoneVia::None);
+}
+
+// The alt GetData pair is off by default: every anchor that sets only the main
+// pair reads exactly as before, whatever the third value.
+TEST(BossRosterRegistryTest, AltInstanceDataIsOffByDefault)
+{
+    DungeonBossInfo b;
+    EXPECT_EQ(b.doneInstanceDataAltId, -1);
+    b.doneInstanceDataId = 7;
+    b.doneInstanceDataValue = 3;
+    EXPECT_EQ(AnchorDoneByInstanceValues(b, 0, 3), DcAnchorDoneVia::InstanceData);
+    EXPECT_EQ(AnchorDoneByInstanceValues(b, 0, 2, 0), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(b, 0, 2, 1), DcAnchorDoneVia::None);
+    b.doneInstanceDataAltId = 9;
+    b.doneInstanceDataAltValue = 1;
+    EXPECT_EQ(AnchorDoneByInstanceValues(b, 0, 2, 1), DcAnchorDoneVia::InstanceData);
 }

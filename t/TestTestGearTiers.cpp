@@ -54,10 +54,10 @@ TEST(DcTestGearTiersTest, EveryRegistryRowIsClassified)
             if (exp == Expansion::Classic && row.mapId != 309u)   // 309: Zul'Gurub's raid heroic, also a decision
             {
                 // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery, The Stockade,
-                // Dire Maul, Wailing Caverns, Razorfen Kraul, Blackfathom Deeps
+                // Dire Maul, Wailing Caverns, Razorfen Kraul, Blackfathom Deeps, Razorfen Downs
                 EXPECT_TRUE(row.mapId == 389u || row.mapId == 209u || row.mapId == 90u || row.mapId == 70u ||
                             row.mapId == 189u || row.mapId == 34u || row.mapId == 429u || row.mapId == 43u ||
-                            row.mapId == 47u || row.mapId == 48u)
+                            row.mapId == 47u || row.mapId == 48u || row.mapId == 129u)
                     << row.token;
             }
         }

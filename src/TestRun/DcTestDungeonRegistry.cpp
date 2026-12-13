@@ -18,6 +18,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/BlackfathomDeepsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
@@ -137,7 +138,15 @@ namespace DcTestDungeonRegistry
               "Armory", /*heroicLevel*/ 60 },
             { "sm-cath",         "Scarlet Monastery: Cathedral",  189,   855.68f,  1321.50f,   18.67f, 0.002f, 40,
               "Cathedral", /*heroicLevel*/ 60 },
-            { "rfd",             "Razorfen Downs",                129,  2592.55f,  1107.50f,   51.29f, 4.740f, 40, "" },
+            // Razorfen Downs, the rework (RazorfenDownsEvents): level 40 kept against the
+            // level 37 bosses (FF flag 18; the clear-tune session may lower it), heroic
+            // 60. One run from the zone-in (area trigger 442's target, Finder 20's
+            // start): the Idol, the gong and Tuten'kash, Mordresh, Glutton, Ragglesnout
+            // when up, Amnennar. No no-progress override: the ritual's hold is about
+            // 160 s of waves, every one of them a sign of life.
+            { "rfd",             "Razorfen Downs",                129,  DcRazorfenDowns::ZONE_IN.x,
+              DcRazorfenDowns::ZONE_IN.y, DcRazorfenDowns::ZONE_IN.z, DcRazorfenDowns::ZONE_IN.o,
+              DcRazorfenDowns::RUN_LEVEL, "", /*heroicLevel*/ DcRazorfenDowns::HEROIC_LEVEL },
             // Uldaman: level 40 against the rework's level 39-40 bosses (section 1's
             // three are 39, the rest 40); heroic 60 at the classic cap. Three Finder
             // sections on one connected map (see UldamanEvents), each its own row
