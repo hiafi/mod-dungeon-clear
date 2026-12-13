@@ -2636,7 +2636,7 @@ TEST(DungeonEventIntegrityTest, RazorfenDownsRitualIsAClearAGossipAndAHold)
     EXPECT_EQ(ev->activation, EventActivation::Anchored);
     EXPECT_TRUE(ev->persistent) << "the hold must survive the combat gaps between waves";
     EXPECT_EQ(ev->gate, DcDifficultyGate::Any);
-    ASSERT_EQ(ev->steps.size(), 5u);
+    ASSERT_EQ(ev->steps.size(), 4u);   // no wait after the gossip (HANDOFF s10 #78 B)
 
     EXPECT_EQ(ev->steps[0].kind, EventStepKind::MoveTo);
     EXPECT_FLOAT_EQ(ev->steps[0].radius, D::IDOL_SETTLE_RADIUS);
@@ -2646,16 +2646,14 @@ TEST(DungeonEventIntegrityTest, RazorfenDownsRitualIsAClearAGossipAndAHold)
     EXPECT_FLOAT_EQ(clear.radius, D::IDOL_CLEAR_RADIUS);
     EXPECT_FLOAT_EQ(clear.zBand, D::IDOL_CLEAR_ZBAND);
     EXPECT_NEAR(clear.x, D::CHANNEL_POINT.x, 0.01f);
+    EXPECT_NEAR(clear.z, D::IDOL_CLEAR_Z, 0.01f) << "the band is centred on the room's floor";
 
     EventStep const& gossip = ev->steps[2];
     EXPECT_EQ(gossip.kind, EventStepKind::Gossip);
     EXPECT_EQ(gossip.creatureEntry, D::NPC_BELNISTRASZ);
     EXPECT_EQ(gossip.gossipAction, D::GOSSIP_ACTION_BEGIN);
 
-    EXPECT_EQ(ev->steps[3].kind, EventStepKind::Wait);
-    EXPECT_EQ(ev->steps[3].durationMs, D::IDOL_START_SETTLE_MS);
-
-    EventStep const& hold = ev->steps[4];
+    EventStep const& hold = ev->steps[3];
     EXPECT_EQ(hold.kind, EventStepKind::MoveTo);
     EXPECT_FLOAT_EQ(hold.radius, D::IDOL_HOLD_RADIUS);
     EXPECT_EQ(hold.bossStateId, static_cast<int32>(D::SLOT_IDOL));
@@ -2666,6 +2664,7 @@ TEST(DungeonEventIntegrityTest, RazorfenDownsRitualIsAClearAGossipAndAHold)
 
     for (EventStep const& s : ev->steps)
     {
+        EXPECT_NE(s.kind, EventStepKind::Wait);
         EXPECT_NE(s.goEntry, D::GO_COLDBRINGERS_PHYLACTERY);
         EXPECT_FALSE(s.kind == EventStepKind::KillCreature && s.creatureEntry == D::NPC_BELNISTRASZ);
     }

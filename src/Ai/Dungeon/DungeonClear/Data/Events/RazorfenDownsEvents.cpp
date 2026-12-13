@@ -30,11 +30,12 @@
 //   2. The gong            an objective on the gong's platform (event 1): clear the
 //                          platform's pack, ring once. Finished by the gong phase
 //                          reading rung (data 148917 == 1) or by Tuten'kash's slot.
-//      Tuten'kash          anchored at the web cavern's fight spot, where the ring
-//                          summons him (S0 rev); event 2 walks the party onto the
-//                          spot once he is up, inside his 12 yd notice.
+//      Tuten'kash          anchored at his fight spot in the room west of the gong
+//                          (HANDOFF s10 #14 A), where the ring summons him (S0
+//                          rev); event 2 walks the party onto the spot once he is
+//                          up, inside his 12 yd notice.
 //   3. Mordresh Fire Eye   anchored at the foot of his mound (D3); Ambassador Malcin
-//                          (both difficulties, S0) is cleared first (room row).
+//                          (normal only, S0) is cleared first (room row).
 //   4. Glutton             his hall's stock trash first (room row, D4's list).
 //   5. Ragglesnout         the 30% rare when the instance rolled him up: no slot and
 //                          no encounter row, so his anchor finishes on the saved roll
@@ -79,15 +80,17 @@ void RegisterRazorfenDownsEvents(std::vector<DungeonEvent>& out)
 
     // --- 1. Ring the gong (OBJ(2), key 2, before Tuten'kash) -------------------
     // One ring (HANDOFF s7 #15 A): the gong's stock SmartAI row 0 summons four Tomb
-    // Fiends, two Tomb Reavers and Tuten'kash at the web cavern's fight spot, 52.8 yd
-    // away, while GetData(148917) == 0; the Fiends and Reavers zone into combat and
-    // come to the gong. The objective sits on the platform so boss-nav carries the
+    // Fiends, two Tomb Reavers and Tuten'kash at his fight spot in the room west of
+    // the gong, 34.8 yd away, while GetData(148917) == 0; the Fiends and Reavers zone
+    // into combat and come to the gong. The objective sits on the platform so boss-nav carries the
     // tank there (an event-driven long walk fights the pull camps); the
     // objective is finished the moment the phase reads rung (1) or his slot DONE, so
     // the event is due exactly while GetData(148917) == 0 and he lives undefeated.
     //   1. Settle on the platform (a leading MoveTo marks the event started, RB-83).
     //   2. Clear the platform's pack (the Quilguard 2.3 yd from the gong and the
-    //      three with it), so the ring's waves do not land on a live pack.
+    //      three with it) and the north mouth pack of Tuten'kash's room (23.9 to
+    //      28.9 yd, 3.6 yd down), so the ring's waves and his fight do not land on
+    //      a live pack (F-1c: both stay live, in or at his arena).
     //   3. Ring, skipped when the phase already reads rung (never twice).
     // PERSISTENT: the clear reaches past the arrive ring (RB-138), and a combat gap
     // must not rewind it to a second clear judged from off the platform.
@@ -100,7 +103,7 @@ void RegisterRazorfenDownsEvents(std::vector<DungeonEvent>& out)
                       .Build());
 
     // --- 2. Approach Tuten'kash (conditional, repeatable) -----------------------
-    // He waits at the web fight spot with a 12 yd notice (D2). Boss-nav reaches his
+    // He waits at his fight spot with a 12 yd notice (D2). Boss-nav reaches his
     // anchor there, but live-boss tracking cannot see a summon, so the tank could
     // hold at the anchor's edge outside his notice ("holding for at-boss", live=0).
     // This walks the party onto his spot. REPEATABLE: the completed step holds the
@@ -122,15 +125,18 @@ void RegisterRazorfenDownsEvents(std::vector<DungeonEvent>& out)
     // hostile non-critter unit stands in the idol room (s7 #21 A).
     //   1. Settle on the channel point (a leading MoveTo marks the event started,
     //      RB-83; the ring a yard outside the objective's).
-    //   2. Clear the room: 30 yd round the channel point on the room's floor band
-    //      (the twelve stock hostiles stand 4.3 to 22.8 yd out; the next cave's
-    //      41.7).
-    //   3. The gossip, by action (D1's "Begin the ritual.", 1001).
-    //   4. A short settle, so a refused start (the slot still NOT_STARTED) does not
-    //      re-run the clear and the gossip every tick.
-    //   5. Hold at the channel point from the start until slot 4 reads DONE
-    //      (Plaguemaw's death); the waves come to the party by the four exits. A
-    //      wipe (no living player in the room for 3 s) ends the ritual by script:
+    //   2. Clear the room: 40 yd round the channel point on the room's floor band
+    //      (z 49.6 to 60.6, the level above out), the whole box and both wave
+    //      doorways (the twelve stock hostiles stand 4.3 to 22.8 yd out; the next
+    //      cave's 41.7); HANDOFF s10 #78 B.
+    //   3. The gossip, by action (D1's "Begin the ritual.", 1001). No wait after it
+    //      (#78 B): the select runs in the same tick, so the slot already reads
+    //      IN_PROGRESS when the hold looks; a refusal rewinds to step 1.
+    //   4. Hold at the channel point from the start until slot 4 reads DONE
+    //      (Plaguemaw's death); the waves come to the party by the north-west and
+    //      south-west exits, Plaguemaw by the north-east (HANDOFF s10 (d)). A wipe
+    //      (no living player in the room, its doorways counted inside, for 3 s)
+    //      ends the ritual by script:
     //      the slot goes back to NOT_STARTED (FAIL also counts), the hold stands
     //      down and the event rewinds to the clear and the gossip (B17).
     // PERSISTENT: the clear reaches past the arrive ring (RB-138), and the hold must
@@ -142,10 +148,9 @@ void RegisterRazorfenDownsEvents(std::vector<DungeonEvent>& out)
                       .Anchored(R::ORDER_IDOL)
                       .Persistent()
                       .MoveTo(R::CHANNEL_POINT.x, R::CHANNEL_POINT.y, R::CHANNEL_POINT.z, R::IDOL_SETTLE_RADIUS)
-                      .ClearRadius(R::CHANNEL_POINT.x, R::CHANNEL_POINT.y, R::CHANNEL_POINT.z, R::IDOL_CLEAR_RADIUS,
+                      .ClearRadius(R::CHANNEL_POINT.x, R::CHANNEL_POINT.y, R::IDOL_CLEAR_Z, R::IDOL_CLEAR_RADIUS,
                                    R::IDOL_CLEAR_ZBAND)
                       .Gossip(R::NPC_BELNISTRASZ, /*option*/ 0).GossipByAction(R::GOSSIP_ACTION_BEGIN)
-                      .Wait(R::IDOL_START_SETTLE_MS)
                       .MoveToHoldUntilBossState(R::CHANNEL_POINT.x, R::CHANNEL_POINT.y, R::CHANNEL_POINT.z,
                                                 R::IDOL_HOLD_RADIUS, R::SLOT_IDOL, DcBossStateBit(R::STATE_DONE))
                           .RestartOnBossState(DcBossStateBit(R::STATE_NOT_STARTED) | DcBossStateBit(R::STATE_FAIL))
@@ -195,7 +200,7 @@ void RegisterRazorfenDownsRoster(std::vector<BossRosterPatch>& t)
     gong.doneInstanceDataValue = R::GONG_RUNG;
 
     // TUTEN'KASH. No DB spawn (the ring summons him), so BossSpawnIndex never lists
-    // him. Added with his kill-bit at the web fight spot, where he waits and fights.
+    // him. Added with his kill-bit at his fight spot, where he waits and fights.
     DungeonBossInfo tutenkash = MakeBossWithBit(R::NPC_TUTENKASH, R::MAP_ID, "Tuten'kash", R::WEB_FIGHT_SPOT.x,
                                                 R::WEB_FIGHT_SPOT.y, R::WEB_FIGHT_SPOT.z, R::SLOT_TUTENKASH,
                                                 R::ORDER_TUTENKASH);

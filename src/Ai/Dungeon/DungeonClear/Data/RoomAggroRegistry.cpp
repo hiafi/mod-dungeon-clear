@@ -198,7 +198,7 @@ namespace
 
         // Razorfen Downs (129), the rework. Not script radii: no boss calls or answers
         // assistance (NoAssist every tick). Mordresh's row is Ambassador Malcin alone
-        // (moved to the mound's foot by S0, both difficulties; the flock is Mordresh's own
+        // (moved to the mound's foot by S0, normal only; the flock is Mordresh's own
         // summons and his stock skeletons are hidden); Glutton's is his hall's floor
         // by entry (D4), so the ledge above is never chased. Tuten'kash, Ragglesnout
         // and Amnennar have none. The numbers and the units are

@@ -2054,7 +2054,8 @@ TEST(RoomAggroRegistryTest, RazorfenDownsMordreshClearsMalcinOnly)
 }
 
 // Glutton (D4): the hall's floor, by entry; the ledge above (z 35.7 to 38.1) is
-// never chased, nor are the hall patrols S0 hides.
+// never chased, nor are the hall patrols S0 hides. The Warrior 87221 (2.8 yd from
+// corpse cell 2) is hidden too (HANDOFF s10 #38 B), so it is not on the list.
 TEST(RoomAggroRegistryTest, RazorfenDownsGluttonClearsTheHallNotTheLedge)
 {
     RoomAggroBoss const* r = RfdRow(RD::NPC_GLUTTON, RD::GLUTTON_ROOM_RADIUS, RD::GLUTTON_ROOM_PULLOUT);
@@ -2064,7 +2065,6 @@ TEST(RoomAggroRegistryTest, RazorfenDownsGluttonClearsTheHallNotTheLedge)
                               RfdUnit{ 7344, 2481.96f, 995.56f, 23.8f, "Warrior 31977" },
                               RfdUnit{ 7344, 2472.65f, 986.83f, 23.7f, "Warrior 42684" },
                               RfdUnit{ 7352, 2480.73f, 989.42f, 23.71f, "Frozen Soul 31976" },
-                              RfdUnit{ 7344, 2452.46f, 1028.93f, 24.9f, "Warrior 87221" },
                               RfdUnit{ 7341, 2446.91f, 1026.77f, 25.62f, "Frostweaver 87220" },
                               RfdUnit{ 7348, 2453.93f, 1036.68f, 24.72f, "Thorn Eater 87223" },
                               RfdUnit{ 7348, 2442.37f, 1031.18f, 25.33f, "Thorn Eater 87222 (35.9yd)" } })

@@ -63,10 +63,11 @@ namespace DcRazorfenDowns
     // Belnistrasz (faction 35, friendly): the Idol's controller at the channel
     // point; his gossip starts the ritual. Never a target.
     constexpr std::uint32_t NPC_BELNISTRASZ = 8516;
-    // Ambassador Malcin (faction 152; S0 re-spawns him with spawnMask 3): trash at the foot
-    // of Mordresh's mound, cleared before Mordresh (HANDOFF s3.12, S0, D3).
+    // Ambassador Malcin (faction 152; S0 re-spawns him with spawnMask 1, normal only): trash
+    // at the foot of Mordresh's mound, cleared before Mordresh (HANDOFF s3.12, S0, D3). On
+    // heroic he is absent and the Mordresh row's whitelist simply finds nothing.
     constexpr std::uint32_t NPC_MALCIN = 12865;
-    // The gong's summon group (the S0 rev: four Fiends and two Reavers at the web,
+    // The gong's summon group (the S0 rev: four Fiends and two Reavers round his spot,
     // zoned into combat at the ring).
     constexpr std::uint32_t NPC_TOMB_FIEND = 7349;
     constexpr std::uint32_t NPC_TOMB_REAVER = 7351;
@@ -119,7 +120,9 @@ namespace DcRazorfenDowns
     // Spawns and spots ([DB] exact unless marked).
     constexpr Point CHANNEL_POINT = { 2575.6f, 950.1f, 52.8f };      // Belnistrasz, the S0 rev (guid 87171)
     constexpr Point GONG = { 2552.44f, 856.98f, 51.49f };            // guid 32045
-    constexpr Point WEB_FIGHT_SPOT = { 2543.0f, 909.0f, 46.3f };     // Tuten'kash's summon spot (S0 rev) [navmesh]
+    // Tuten'kash's summon and fight spot (the name kept from the web cavern; HANDOFF s10 #14 A moved it to the user's
+    // GPS in the room west of the gong; RazorfenDownsRework.h kWebFightSpot, F-1c). Mesh floor z 47.71.
+    constexpr Point WEB_FIGHT_SPOT = { 2517.68f, 859.25f, 47.68f };
     constexpr Point MORDRESH_SPAWN = { 2466.62f, 671.44f, 63.47f };  // guid 87187, on his mound
     constexpr Point MORDRESH_FOOT = { 2472.7f, 686.6f, 55.3f };      // the fight spot at the foot [navmesh]
     constexpr Point MALCIN_SPOT = { 2451.8f, 700.2f, 55.4f };        // guid 13987, the S0 rev
@@ -130,7 +133,11 @@ namespace DcRazorfenDowns
 
     // The Idol room (RazorfenDownsRework.h IdolArena(): D1's room-clear check counts
     // every living hostile non-critter creature in this box, 45 yd round
-    // Belnistrasz).
+    // Belnistrasz). The waves enter by the north-west and south-west exits only;
+    // the north-east is Plaguemaw's summon exit alone, the east is dropped (HANDOFF
+    // s10 (d)).
+    constexpr Point IDOL_EXIT_NW = { 2598.0f, 981.2f, 54.6f };   // kIdolExits[0] [navmesh estimate]
+    constexpr Point IDOL_EXIT_SW = { 2549.8f, 975.4f, 51.1f };   // kIdolExits[1]
     constexpr float IDOL_ROOM_MIN_X = 2553.8f;
     constexpr float IDOL_ROOM_MAX_X = 2603.2f;
     constexpr float IDOL_ROOM_MIN_Y = 930.8f;
@@ -147,38 +154,61 @@ namespace DcRazorfenDowns
     constexpr float IDOL_ARRIVE_RADIUS = 5.0f;
     constexpr float IDOL_SETTLE_RADIUS = IDOL_ARRIVE_RADIUS + 1.0f;
     constexpr float IDOL_HOLD_RADIUS = 5.0f;
-    // The room clear: 30 yd round the channel point, z 52.8 +- 6. The room's twelve
+    // The room clear (HANDOFF s10 #78 B): 40 yd round the channel point on a band
+    // centred on the room's floor, not on the channel point. The mesh within 40 yd
+    // reads the room's floor z 50.0 to 60.3 (the raised south-east shelf toward the
+    // mouth reaches 60.3) and the next level up from z 63.7 (to 77.3); nothing lies
+    // below. The band z 55.1 +- 5.5 (49.6 to 60.6) takes the whole floor and stops
+    // 3 yd under the level above. The room's twelve
     // hostile stock units stand 4.3 to 22.8 yd out (wander 1 at most) at z 50.8 to
     // 54.4; the nearest hostile outside the room, the Quilguard 31962 and the
-    // Reaver 31963 in the next cave, 41.7 yd. Every point of the room box is
-    // within 39.1 yd (its far corner), and no unit stands in the box past 22.8 yd.
-    constexpr float IDOL_CLEAR_RADIUS = 30.0f;
-    constexpr float IDOL_CLEAR_ZBAND = 6.0f;
-    // After the gossip: the start is refused while the room holds a hostile (D1
-    // says group 17 and logs "start-refused"); a short wait before the hold reads
-    // the slot keeps a refusal from re-running the clear and the gossip every tick.
-    constexpr std::uint32_t IDOL_START_SETTLE_MS = 3000;
+    // Reaver 31963 in the next cave (both wander 0), 41.7 yd. The circle takes every
+    // point of the room box (its far corner 39.1 yd) and the two wave doorways (the
+    // north-west exit 38.3 yd, the south-west 36.1, z 54.6 and 51.1), so anything
+    // that walks into the room or stands in a doorway the start may count (HANDOFF
+    // s10: a doorway counts as inside) is reached and killed before the gossip
+    // (DC-RFD Q2 B, risk R2). Nothing else stands inside 40 yd today.
+    constexpr float IDOL_CLEAR_RADIUS = 40.0f;
+    constexpr float IDOL_CLEAR_Z = 55.1f;
+    constexpr float IDOL_CLEAR_ZBAND = 5.5f;
+    constexpr float IDOL_FLOOR_MIN_Z = 50.0f;    // the mesh, within 40 yd
+    constexpr float IDOL_FLOOR_MAX_Z = 60.3f;
+    constexpr float IDOL_LEVEL_ABOVE_Z = 63.7f;  // the next level's lowest floor within 40 yd
+    // No wait after the gossip (#78 B): the gossip is handled in the same tick, so
+    // the hold reads slot 4 IN_PROGRESS at once, and a refused start (D1 says group
+    // 17 and logs "start-refused") rewinds straight to the clear and the gossip.
     // Four waves 20 s apart, Plaguemaw at 80 s, about 80 s of him (D1's rule 20):
     // the hold outlasts a slow ritual with room to spare.
     constexpr std::uint32_t IDOL_RITUAL_TIMEOUT_MS = 600000;
 
     // The gong (event 1): a travel objective on its platform (flat to 4 yd: the mesh
-    // reads z 51.6 to 52.6), the platform's pack cleared (the Quilguard 42701 2.3
-    // yd from the gong, the Necromancer 42702 5.7, the Reaver 42718 6.6 and the
-    // Quilguard 42717 14.9, z 50.0 to 51.6; the next hostiles stand 23.9 yd out,
-    // 3.6 yd down), then one ring.
+    // reads z 51.6 to 52.6), then a clear of every live pack in or at Tuten'kash's
+    // arena (F-1c: the gong pack and the north mouth pack stay live; the room's
+    // 5-pack round his spot is hidden), then one ring. The gong pack: the
+    // Quilguard 42701 2.3 yd from the gong, the Necromancer 42702 5.7, the Reaver
+    // 42718 6.6 and the Quilguard 42717 14.9 (inside the arena's north-east lobe),
+    // z 50.0 to 51.6. The north mouth pack, where the walk from the Idol enters the
+    // room: the Quilguard 42674 23.9, the Reaver 42673 26.4 and the Necromancer
+    // 42675 28.9 (wander 1), z 47.7 to 47.9, 3.6 to 3.8 yd below the gong. The
+    // nearest unit past the circle is the hidden Quilguard 42699 at 32.3; the
+    // hidden patrol 31980 (29.5) would be taken too should its hide be missing.
     constexpr float GONG_ARRIVE_RADIUS = 4.0f;
     constexpr float GONG_SETTLE_RADIUS = GONG_ARRIVE_RADIUS + 1.0f;
-    constexpr float GONG_CLEAR_RADIUS = 16.0f;
-    constexpr float GONG_CLEAR_ZBAND = 3.0f;
-    constexpr float GONG_USE_SEARCH = 10.0f;
+    constexpr float GONG_CLEAR_RADIUS = 31.0f;
+    constexpr float GONG_CLEAR_ZBAND = 4.5f;
+    // The ring's search reaches past the clear's judging ring (the executor certifies a
+    // clear from up to 12 yd off its centre), so the tank never stalls on a gong just
+    // out of reach after the clear. The gong is the map's only 148917.
+    constexpr float GONG_USE_SEARCH = 15.0f;
 
-    // Tuten'kash (event 2): he waits at the web fight spot (52.8 yd from the gong)
-    // with detection 12 (D2). Once the ring has summoned him the party walks onto
-    // his spot so he notices them. The mesh has floor all round it out to 4 yd.
+    // Tuten'kash (event 2): he waits at his fight spot (34.8 yd from the gong, a 37 yd
+    // walk) with detection 12 (D2). Once the ring has summoned him the party walks
+    // onto his spot so he notices them. The mesh is flat floor all round the spot to
+    // 8 yd (z 47.7 to 48.8), so the arrive ring is reachable from every side.
     constexpr float WEB_APPROACH_RADIUS = 6.0f;
     // The summon is a TempSummon (no spawn id), seen only by a grid search: from
-    // the gong (52.8 yd) and anywhere on the way down.
+    // the gong (34.8 yd) and across his room; the Idol's channel point is 107.7 yd
+    // off, past it.
     constexpr float TUTENKASH_SCAN = 100.0f;
 
     // The clear's order (keys on one scale), the route (NAVMESH s2: 175, 180, 59,
@@ -211,10 +241,11 @@ namespace DcRazorfenDowns
     //   Glutton (D4): the hall's stock trash, whitelisted by entry so the ledge
     //     above the hall (Boneflayer Ghouls, Centurions and a Skeleton patrol at z
     //     35.7 to 38.1, 26.8 yd and out) is never chased: the Thorn Eater 42687
-    //     (13.9), the Warriors 31977 (17.4), 42684 (20.4) and 87221 (27.4), the
-    //     Frozen Soul 31976 (21.2), the Frostweaver 87220 (29.5) and the Thorn
-    //     Eaters 87223 (33.3) and 87222 (35.9), all at z 23.4 to 25.6. The hall
-    //     patrols that cross the corpses and the Warrior 87224 are hidden.
+    //     (13.9), the Warriors 31977 (17.4) and 42684 (20.4), the Frozen Soul
+    //     31976 (21.2), the Frostweaver 87220 (29.5) and the Thorn Eaters 87223
+    //     (33.3) and 87222 (35.9), all at z 23.4 to 25.6. The hall patrols that
+    //     cross the corpses, the Warrior 87224 and the Warrior 87221 (2.8 yd from
+    //     corpse cell 2, HANDOFF s10 #38 B, F-1a's skeleton rev) are hidden.
     constexpr float GLUTTON_ROOM_RADIUS = 37.0f;
     constexpr float GLUTTON_ROOM_PULLOUT = 10.0f;
     constexpr std::uint32_t NPC_SKELETAL_FROSTWEAVER = 7341;
