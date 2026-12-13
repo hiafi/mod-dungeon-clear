@@ -232,8 +232,10 @@ TEST(DcRazorfenDownsTest, TutenkashApproachIsInsideHisNotice)
 TEST(DcRazorfenDownsTest, MordreshAnchorIsTheFoot)
 {
     EXPECT_LT(D::MORDRESH_FOOT.z, D::MORDRESH_SPAWN.z - 5.0f);
-    EXPECT_NEAR(Dist2(D::MALCIN_SPOT, D::MORDRESH_SPAWN), 32.4f, 0.3f);
-    EXPECT_NEAR(Dist2(D::MALCIN_SPOT, D::MORDRESH_FOOT), 24.9f, 0.3f);
+    // F-Q (the user, R-Q m2): about 10 yd farther out than S0's spot (32.4 / 24.9).
+    EXPECT_NEAR(Dist2(D::MALCIN_SPOT, D::MORDRESH_SPAWN), 45.3f, 0.3f);
+    EXPECT_NEAR(Dist2(D::MALCIN_SPOT, D::MORDRESH_FOOT), 35.5f, 0.3f);
+    EXPECT_NEAR(Dist3(D::MALCIN_SPOT, D::MORDRESH_SPAWN), 45.9f, 0.3f);
 }
 
 // Every row's pull-out sits under its nearest kept unit, and the radius holds the
@@ -246,7 +248,7 @@ TEST(DcRazorfenDownsTest, RoomRowsFitTheirUnits)
         char const* name;
     };
     RowCase const rows[] = {
-        { D::MORDRESH_ROOM_RADIUS, D::MORDRESH_ROOM_PULLOUT, 32.4f, 32.4f, "Mordresh (Malcin)" },
+        { D::MORDRESH_ROOM_RADIUS, D::MORDRESH_ROOM_PULLOUT, 45.9f, 45.9f, "Mordresh (Malcin)" },
         { D::GLUTTON_ROOM_RADIUS, D::GLUTTON_ROOM_PULLOUT, 13.9f, 35.9f, "Glutton (the hall)" },
     };
     for (RowCase const& r : rows)

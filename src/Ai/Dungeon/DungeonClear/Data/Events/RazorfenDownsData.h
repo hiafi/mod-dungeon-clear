@@ -125,7 +125,9 @@ namespace DcRazorfenDowns
     constexpr Point WEB_FIGHT_SPOT = { 2517.68f, 859.25f, 47.68f };
     constexpr Point MORDRESH_SPAWN = { 2466.62f, 671.44f, 63.47f };  // guid 87187, on his mound
     constexpr Point MORDRESH_FOOT = { 2472.7f, 686.6f, 55.3f };      // the fight spot at the foot [navmesh]
-    constexpr Point MALCIN_SPOT = { 2451.8f, 700.2f, 55.4f };        // guid 13987, the S0 rev
+    // guid 13987, the S0 rev; F-Q (the user, R-Q m2) moved him about 10 yd farther from the mound's foot (35.5 yd)
+    // and 26.6 from the nearest flock cluster (RazorfenDownsRework.h kMalcinSpot).
+    constexpr Point MALCIN_SPOT = { 2449.3f, 713.3f, 55.9f };
     constexpr Point GLUTTON_SPAWN = { 2468.71f, 1006.83f, 23.76f };  // guid 87242 (he stands; S0 cut his path)
     constexpr Point RAGGLESNOUT_SPAWN = { 2364.75f, 904.52f, 28.77f };  // guid 247108
     constexpr Point AMNENNAR_SPAWN = { 2403.37f, 960.93f, 55.14f };  // guid 87209
@@ -233,10 +235,11 @@ namespace DcRazorfenDowns
     // the boss reports name for a clear before the pull, measured from the live
     // spawns with the S0 rev's hides. A pull-out sits under the nearest kept unit,
     // so each is dragged out first (the advanced pull a pull-out forces).
-    //   Mordresh (S0, D3): Ambassador Malcin alone (whitelisted), 32.4 yd from him
-    //     on the mound (24.9 from the foot). His flock is his own summons (never
+    //   Mordresh (S0, D3): Ambassador Malcin alone (whitelisted), 45.9 yd from him
+    //     on the mound in 3D (35.5 from the foot; F-Q moved him out from 33.3, so
+    //     the radius went 36 -> 50). His flock is his own summons (never
     //     room trash); his 22 stock skeletons are hidden.
-    constexpr float MORDRESH_ROOM_RADIUS = 36.0f;
+    constexpr float MORDRESH_ROOM_RADIUS = 50.0f;
     constexpr float MORDRESH_ROOM_PULLOUT = 20.0f;
     //   Glutton (D4): the hall's stock trash, whitelisted by entry so the ledge
     //     above the hall (Boneflayer Ghouls, Centurions and a Skeleton patrol at z
