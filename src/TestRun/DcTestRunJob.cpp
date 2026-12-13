@@ -2634,19 +2634,17 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
         //
         // A real fight moves at least one of those every sample. A wedged one
         // moves none: stuck flag, no victim or a stale one, health frozen.
+        // A sample with no victim counts for nothing (BFD CLEAR1 (2026-12-12)):
+        // an engage/drop ping-pong flips victim and empty every sample without
+        // any fight (DcTestRun::CombatPicture).
         bool const inCombat = tank->IsInCombat();
         Unit const* victim = tank->GetVictim();
-        ObjectGuid const victimGuid = victim ? victim->GetGUID() : ObjectGuid::Empty;
+        uint64 const victimRaw = victim ? victim->GetGUID().GetRawValue() : 0u;
         uint32 const victimHpPct =
             victim ? static_cast<uint32>(victim->GetHealthPct()) : 0u;
 
-        if (inCombat != _lastInCombat || victimGuid != _lastVictim ||
-            victimHpPct != _lastVictimHpPct)
+        if (_combatPicture.Step(inCombat, victimRaw, victimHpPct))
             progressed = true;
-
-        _lastInCombat = inCombat;
-        _lastVictim = victimGuid;
-        _lastVictimHpPct = victimHpPct;
 
         // Sampled every monitor step while somebody is still standing, so the
         // wipe verdict below can name what took the party down. Deaths are read

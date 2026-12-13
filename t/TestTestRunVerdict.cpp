@@ -8,6 +8,7 @@
 #include "TestRun/DcTestRunVerdict.h"
 
 using DcTestRun::Classify;
+using DcTestRun::CombatPicture;
 using DcTestRun::Limits;
 using DcTestRun::Observation;
 using DcTestRun::Verdict;
@@ -390,6 +391,39 @@ TEST(DcTestRunVerdictTest, ZeroGraceExpiresOnTheFirstHold)
     ScenarioGrace g;
     g.Step(true, 1000, 1000);
     EXPECT_TRUE(g.Expired(0));
+}
+
+// ---- the combat picture (BFD CLEAR1, tr-20261212-215743-3) ------------------------
+
+// An engage/drop ping-pong flips the victim between Baron (100%) and nobody every
+// sample with no fight; it must not hold the no-progress clock at zero.
+TEST(DcTestRunVerdictTest, VictimPingPongIsNotProgress)
+{
+    CombatPicture p;
+    ProgressClock c;
+    int counted = 0;
+    for (int i = 0; i < 700; ++i)
+    {
+        bool const withVictim = (i % 2) == 0;
+        bool const moved = p.Step(false, withVictim ? 0xBA00u : 0u, withVictim ? 100u : 0u);
+        counted += moved ? 1 : 0;
+        c.Step(1000, moved, 0);
+    }
+    EXPECT_LE(counted, 1);
+    EXPECT_GE(c.sinceMs, 600'000u);
+}
+
+TEST(DcTestRunVerdictTest, CombatPictureCountsARealFight)
+{
+    CombatPicture p;
+    EXPECT_TRUE(p.Step(false, 0xAu, 100));    // a first victim
+    EXPECT_FALSE(p.Step(false, 0u, 0));       // dropped: nothing
+    EXPECT_TRUE(p.Step(false, 0xBu, 100));    // X -> empty -> Y counts
+    EXPECT_FALSE(p.Step(false, 0xBu, 100));   // held: nothing
+    EXPECT_TRUE(p.Step(false, 0xBu, 99));     // its health moved
+    EXPECT_TRUE(p.Step(true, 0xBu, 99));      // combat flip
+    EXPECT_TRUE(p.Step(false, 0u, 0));        // and back
+    EXPECT_FALSE(p.Step(false, 0xBu, 99));    // the same victim back at the same health
 }
 
 // ---- no-progress clock with the event progress sequence --------------------------

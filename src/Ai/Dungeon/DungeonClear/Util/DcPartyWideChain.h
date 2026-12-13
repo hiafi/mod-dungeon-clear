@@ -6,11 +6,12 @@
 #ifndef _PLAYERBOT_DCPARTYWIDECHAIN_H
 #define _PLAYERBOT_DCPARTYWIDECHAIN_H
 
-#include <cstdint>
-
-#include "Common.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcProgressWatchdog.h"
+#include "Common.h"
+
+#include <cmath>
+#include <cstdint>
 
 class Player;
 class PlayerbotAI;
@@ -47,9 +48,14 @@ struct DcChainState
     DcProgressWatchdog watch;
     uint32 wedges{0};
     uint32 jumpIssuedMs{0};
-    // A Jump step's walk (a bot outside every launch box): its own clock and stop count (WalkTick).
+    // A Jump step's walk (a bot outside every launch box): its own clock and stop count (WalkTick),
+    // where the last walk was issued from, and whether the bot has been seen away from that spot since.
     uint32 walkIssuedMs{0};
     uint32 walkStops{0};
+    float  walkFromX{0.0f};
+    float  walkFromY{0.0f};
+    float  walkFromZ{0.0f};
+    bool   walkMoved{false};
 
     // Fall handling + the leader's straggler clock.
     uint32 falls{0};
@@ -64,6 +70,10 @@ struct DcChainState
         jumpIssuedMs = 0;
         walkIssuedMs = 0;
         walkStops = 0;
+        walkFromX = 0.0f;
+        walkFromY = 0.0f;
+        walkFromZ = 0.0f;
+        walkMoved = false;
     }
 
     void Reset()
@@ -140,22 +150,68 @@ namespace DcPartyWideChain
     {
         Walking,   // a walk was issued less than `settleMs` ago: let it run
         Issue,     // (re-)issue the walk now
-        Stalled,   // the walk stopped short `maxStops` times: give the step up
+        Stalled,   // the walk stopped short `maxStops` times in place: give the step up
     };
 
-    // PURE (RF-1 RF-n4): one tick of a Jump step's walk, for a bot that stands
-    // outside every launch box and is not moving. A walk is no jump: the jump
-    // stamp is cleared, so its stops never count as "jump ended short" wedges
-    // (a short jump that ended in the water counted once already). The walk
-    // keeps its own clock and stop count instead (reset by BeginStep).
-    inline WalkVerdict WalkTick(DcChainState& st, uint32 nowMs, uint32 settleMs, uint32 maxStops)
+    // How far (3D) from where its last walk was issued a bot must have been seen
+    // for that walk to count as having moved it.
+    constexpr float DC_CHAIN_WALK_MOVED_YD = 3.0f;
+
+    // PURE: how far (3D) (x,y,z) is from where the last walk was issued.
+    inline float WalkAway(DcChainState const& st, float x, float y, float z)
+    {
+        float const dx = x - st.walkFromX;
+        float const dy = y - st.walkFromY;
+        float const dz = z - st.walkFromZ;
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    // PURE: a tick on which the bot reads as moving with a walk outstanding.
+    // Seen away from the walk's start, the bot has moved since the walk was
+    // issued: by the walk, or by a fight that took the tick (a drag to a camp).
+    inline void NoteWalkMotion(DcChainState& st, float x, float y, float z)
+    {
+        if (st.walkIssuedMs && WalkAway(st, x, y, z) > DC_CHAIN_WALK_MOVED_YD)
+            st.walkMoved = true;
+    }
+
+    // PURE (RF-1 RF-n4): one tick of a Jump step's walk, for a bot at (x,y,z)
+    // that stands outside every launch box and is not moving. A walk is no jump:
+    // the jump stamp is cleared, so its stops never count as "jump ended short"
+    // wedges (a short jump that ended in the water counted once already). The
+    // walk keeps its own clock and stop count instead (reset by BeginStep).
+    //
+    // A stop counts only when the bot has not moved since the walk was issued
+    // (NoteWalkMotion, or (x,y,z) itself DC_CHAIN_WALK_MOVED_YD off the start):
+    // that is a walk that goes nowhere. A bot that moved and stopped walked part
+    // of the way, or was taken off the walk by something else (a fight, a pull's
+    // drag to its camp); either way the count starts over from the new spot. A
+    // walk given up stays given up, without re-counting, while the bot stands
+    // where it gave up; once something moves it, the walk is issued again.
+    inline WalkVerdict WalkTick(DcChainState& st, uint32 nowMs, uint32 settleMs, uint32 maxStops,
+                                float x, float y, float z)
     {
         st.jumpIssuedMs = 0;
-        if (st.walkIssuedMs && nowMs - st.walkIssuedMs < settleMs)
+        bool const moved = st.walkIssuedMs && (st.walkMoved || WalkAway(st, x, y, z) > DC_CHAIN_WALK_MOVED_YD);
+        if (st.walkStops >= maxStops)
+        {
+            if (!moved)
+                return WalkVerdict::Stalled;
+
+            st.walkStops = 0;
+        }
+        else if (st.walkIssuedMs && nowMs - st.walkIssuedMs < settleMs)
             return WalkVerdict::Walking;
-        if (st.walkIssuedMs && ++st.walkStops >= maxStops)
+        else if (moved)
+            st.walkStops = 0;
+        else if (st.walkIssuedMs && ++st.walkStops >= maxStops)
             return WalkVerdict::Stalled;
+
         st.walkIssuedMs = nowMs;
+        st.walkFromX = x;
+        st.walkFromY = y;
+        st.walkFromZ = z;
+        st.walkMoved = false;
         return WalkVerdict::Issue;
     }
 

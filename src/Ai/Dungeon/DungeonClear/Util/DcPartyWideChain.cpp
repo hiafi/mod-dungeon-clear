@@ -39,7 +39,7 @@ namespace
     // handler for a chain with a fall volume).
     constexpr uint32 DC_CHAIN_MAX_WEDGES = 2;
     // A Jump step's walk (a bot outside every launch box) that stops short this
-    // many times (each after DC_CHAIN_JUMP_RETRY_MS) gives the step up.
+    // many times in place (each after DC_CHAIN_JUMP_RETRY_MS) gives the step up.
     constexpr uint32 DC_CHAIN_MAX_WALK_STOPS = 3;
 
     DcRawPathDrive::Params PathParams(EventStep const& step)
@@ -189,9 +189,13 @@ namespace
         if (Within(bot, step.x, step.y, step.z, radius))
             return DcPartyWideChain::StepOutcome::Done;
         // While the arc is in flight the bot reads as moving — never re-issue
-        // (MoveJump would restart the arc and never land).
+        // (MoveJump would restart the arc and never land). A walk in progress is
+        // noted as having moved the bot (WalkTick).
         if (bot->isMoving())
+        {
+            DcPartyWideChain::NoteWalkMotion(st, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
             return DcPartyWideChain::StepOutcome::Running;
+        }
         if (st.jumpIssuedMs && now - st.jumpIssuedMs < DC_CHAIN_JUMP_RETRY_MS)
             return DcPartyWideChain::StepOutcome::Running;  // settling after the landing
         if (st.jumpIssuedMs)
@@ -211,18 +215,32 @@ namespace
         if (!DcPartyWideChain::JumpLaunchesFrom(step, bot->GetPositionX(), bot->GetPositionY(),
                                                 bot->GetPositionZ()))
         {
-            switch (DcPartyWideChain::WalkTick(st, now, DC_CHAIN_JUMP_RETRY_MS, DC_CHAIN_MAX_WALK_STOPS))
+            bool const gaveUp = st.walkStops >= DC_CHAIN_MAX_WALK_STOPS;
+            switch (DcPartyWideChain::WalkTick(st, now, DC_CHAIN_JUMP_RETRY_MS, DC_CHAIN_MAX_WALK_STOPS,
+                                               bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
             {
                 case DcPartyWideChain::WalkVerdict::Walking:
                     return DcPartyWideChain::StepOutcome::Running;
                 case DcPartyWideChain::WalkVerdict::Stalled:
-                    LOG_INFO("playerbots.dungeonclear",
-                             "[DC:{}] chain '{}': walk to ({:.1f},{:.1f},{:.1f}) stopped {:.1f}yd short "
-                             "{} times -> giving up",
-                             bot->GetName(), ev.name, step.x, step.y, step.z,
-                             bot->GetExactDist(step.x, step.y, step.z), st.walkStops);
+                    // Logged once: the leader re-enters a stalled step every tick.
+                    if (!gaveUp)
+                    {
+                        LOG_INFO("playerbots.dungeonclear",
+                                 "[DC:{}] chain '{}': walk to ({:.1f},{:.1f},{:.1f}) stopped {:.1f}yd short "
+                                 "{} times in place -> giving up",
+                                 bot->GetName(), ev.name, step.x, step.y, step.z,
+                                 bot->GetExactDist(step.x, step.y, step.z), st.walkStops);
+                    }
                     return DcPartyWideChain::StepOutcome::Stalled;
                 case DcPartyWideChain::WalkVerdict::Issue:
+                    if (gaveUp)
+                    {
+                        LOG_INFO("playerbots.dungeonclear",
+                                 "[DC:{}] chain '{}': moved off the spot where the walk gave up -> walking to "
+                                 "({:.1f},{:.1f},{:.1f}) again from {:.1f}yd",
+                                 bot->GetName(), ev.name, step.x, step.y, step.z,
+                                 bot->GetExactDist(step.x, step.y, step.z));
+                    }
                     break;
             }
             DcMovement::ClearMovementWait(bot);

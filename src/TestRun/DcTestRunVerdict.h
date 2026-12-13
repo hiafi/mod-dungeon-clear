@@ -137,6 +137,39 @@ namespace DcTestRun
         }
     };
 
+    // The tank's combat picture, one sample per monitor step: returns true when it
+    // moved, which the job passes to ProgressClock as `progressed`. Progress is a
+    // CHANGE, never a held value ("in combat" held true is the phantom-combat
+    // signature):
+    //   entering or leaving combat;
+    //   a non-empty victim different from the last non-empty one;
+    //   the same victim with its health moved.
+    // A sample with no victim updates nothing. BFD CLEAR1 (2026-12-12),
+    // tr-20261212-215743-3: an engage/drop ping-pong flipped the tank's victim
+    // between Baron Aquanis (100%) and nobody on every sample, which read as
+    // progress, so the no-progress and frozen watchdogs never armed for 28 min.
+    // `victim` is the raw guid, 0 for none.
+    struct CombatPicture
+    {
+        bool lastInCombat = false;
+        std::uint64_t lastVictim = 0;
+        std::uint32_t lastVictimHpPct = 0;
+
+        bool Step(bool inCombat, std::uint64_t victim, std::uint32_t victimHpPct)
+        {
+            bool progressed = inCombat != lastInCombat;
+            lastInCombat = inCombat;
+            if (victim != 0)
+            {
+                if (victim != lastVictim || victimHpPct != lastVictimHpPct)
+                    progressed = true;
+                lastVictim = victim;
+                lastVictimHpPct = victimHpPct;
+            }
+            return progressed;
+        }
+    };
+
     // The scenario success latch + its grace clock. The predicate LATCHES: an
     // objective that was met stays met even if the instance value later moves
     // (chess's DONE is permanent, but a future predicate might not be), and the

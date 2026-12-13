@@ -143,26 +143,41 @@ namespace DcRazorfenKraul
     constexpr Point ROOGUG_STOCK_SPAWN = { 2142.99f, 1581.57f, 80.3842f };
     constexpr Point AGGEM_STOCK_SPAWN = { 2082.31f, 1463.54f, 73.1789f };
 
-    // The ward door wait (HANDOFF s3.12, F3, D6's contract). The party holds at the
-    // hall's mouth on the walk in from Halmgar, 28 yd of walk (26.5 straight) short
-    // of the stop and outside Agathelos's 20 yd notice, until he reports AtStop
-    // [navmesh: the 1 yd graph's Halmgar -> stop walk]. Before the hold the hall in
-    // front of the door is cleared: the Seer, the two Ward Guardians and the bats
-    // 13 to 26 yd from the stop, then the two keepers 22.0 / 23.5 yd from it
-    // (7.9 / 9.0 yd from the door); their deaths open the door.
-    constexpr Point WARD_HOLD = { 2080.5f, 1968.5f, 65.3f };
+    // The ward door wait (HANDOFF s3.12, F3, D6's contract). The party holds south
+    // of the hall's mouth on the walk in from Halmgar, 30.4 yd straight short of the
+    // stop and outside Agathelos's 20 yd notice, until he reports AtStop. Before the
+    // hold the hall in front of the door is cleared: the Seer, the two Ward
+    // Guardians and the bats 13 to 26 yd from the stop, then the two keepers 22.0 /
+    // 23.5 yd from it (7.9 / 9.0 yd from the door); their deaths open the door.
+    // CLEAR1 (2026-12-12): moved off the old spot (2080.5, 1968.5), the south foot of
+    // a mound (x 2077-2085, y 1968-1972, meshed top z 66.2-67.0, ringed by holes)
+    // the walk back from the hall crossed; the tank wedged on its north face 5-6 yd
+    // short and the event never started (tr-20261212-211606-1). The new spot is
+    // flat open floor east of the mound and south of the pillar lane (x 2086-2090,
+    // y 1972-1982) [navmesh, B0 dump at 0.5 yd: poly z 65.49, z 64.96-65.91 within
+    // 3 yd, every cell within 4 yd meshed, nearest hole or wall 5.9 yd; the straight
+    // lines to the stop and from the trunk are on the mesh, the stop's passes 1.5 yd
+    // east of the mound and its north face].
+    constexpr Point WARD_HOLD = { 2090.0f, 1966.0f, 65.5f };
     constexpr float WARD_HOLD_RADIUS = 4.0f;
     constexpr float WARD_ARRIVE_RADIUS = 5.0f;
     constexpr float WARD_SETTLE_RADIUS = WARD_ARRIVE_RADIUS + 1.0f;   // the leading MoveTo: a yard outside (RB-83)
     constexpr float WARD_CLEAR_RADIUS = 26.0f;   // 2D round the stop
     constexpr float WARD_CLEAR_ZBAND = 5.0f;     // the hall floor, z 62.5 to 67
     // F-1b (R-1-FW m-3): the hold itself is cleared first. The circle round the
-    // stop misses the bats at the mouth: the Kraul Bats 87459 (6.6 yd from the
-    // hold, wander 3) and 87464 (11.7, wander 3) and the Greater Kraul Bat 87462
-    // (23.1, wander 3), 30 to 50 yd from the stop; level 26, so each notices a
+    // stop misses the bats at the mouth: the Kraul Bats 87459 (12.4 yd from the
+    // hold, wander 3) and 87464 (2.2, wander 3) and the Greater Kraul Bat 87462
+    // (22.5, wander 3), 30 to 50 yd from the stop; level 26, so each notices a
     // level 27 party at 19 yd. 27 yd takes in 87462 at the far end of its wander;
-    // the Kraul Bat 87461 (29.0, wander 3) is past a held party's reach.
+    // the Kraul Bat 87461 (27.7, wander 3) is past a held party's reach (distances
+    // from the CLEAR1 hold).
     constexpr float WARD_HOLD_CLEAR_RADIUS = 27.0f;   // 2D round the hold, the same z band
+    // The keeper backstop's search, from the bot (FindNearestCreature). CLEAR1
+    // (2026-12-12): 40 -> 60. From the hold the keepers 87482 / 87481 stand
+    // 50.2 / 53.5 yd off, so at 40 the gate found none and passed over two live
+    // keepers whenever the step ran from the hold (a rewind or a re-entry). Only
+    // the two Ward Keepers spawn on map 47, so the wider scan cannot pick a wrong one.
+    constexpr float WARD_KEEPER_SEARCH = 60.0f;
     // The walk: the door's SmartAI ticks every 5 s; the pen to the stop is 94 yd
     // at his run speed (about 15 s). F-1b (R-1-FW m-2): a walk that never arrives
     // is the instance's to end (F-1a: it places him at the stop and reports AtStop
