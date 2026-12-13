@@ -408,30 +408,97 @@ TEST(DungeonEventBlackfathom, OnlyBotsOnTheRocksJumpTheRestWalkToTheTrunk)
 
 // RF-1 RF-n4: a bot that walks to the trunk (outside every launch box) after a
 // short jump never counts its walk's stops as short jumps, and a walk that keeps
-// stopping short gives the step up on its own count.
+// stopping short in place gives the step up on its own count.
 TEST(DungeonEventBlackfathom, TheTrunkWalkKeepsItsOwnStopCount)
 {
     using DcPartyWideChain::WalkTick;
     using DcPartyWideChain::WalkVerdict;
+    float const x = -330.0f, y = 45.5f, z = -59.0f;   // in the water by the rocks, never moving
     DcChainState st;
     st.BeginStep(1000);
     st.jumpIssuedMs = 1000;   // a jump that ended short, in the water
     st.wedges = 1;            // DriveJump counted it once
-    EXPECT_EQ(WalkTick(st, 6000, 4000, 3), WalkVerdict::Issue);
+    EXPECT_EQ(WalkTick(st, 6000, 4000, 3, x, y, z), WalkVerdict::Issue);
     EXPECT_EQ(st.jumpIssuedMs, 0u);   // the walk is no jump: later stops are not short jumps
     EXPECT_EQ(st.walkIssuedMs, 6000u);
     EXPECT_EQ(st.walkStops, 0u);
-    EXPECT_EQ(WalkTick(st, 9999, 4000, 3), WalkVerdict::Walking);   // settling
-    EXPECT_EQ(WalkTick(st, 10000, 4000, 3), WalkVerdict::Issue);    // stop 1
-    EXPECT_EQ(WalkTick(st, 14000, 4000, 3), WalkVerdict::Issue);    // stop 2
-    EXPECT_EQ(WalkTick(st, 18000, 4000, 3), WalkVerdict::Stalled);  // stop 3
+    EXPECT_EQ(WalkTick(st, 9999, 4000, 3, x, y, z), WalkVerdict::Walking);   // settling
+    EXPECT_EQ(WalkTick(st, 10000, 4000, 3, x, y, z), WalkVerdict::Issue);    // stop 1
+    EXPECT_EQ(WalkTick(st, 14000, 4000, 3, x, y, z), WalkVerdict::Issue);    // stop 2
+    EXPECT_EQ(WalkTick(st, 18000, 4000, 3, x, y, z), WalkVerdict::Stalled);  // stop 3
     EXPECT_EQ(st.walkStops, 3u);
     EXPECT_EQ(st.wedges, 1u);   // the jump wedge count never moved
     st.BeginStep(20000);
     EXPECT_EQ(st.walkIssuedMs, 0u);
     EXPECT_EQ(st.walkStops, 0u);
     // A bot that never jumped walks at once.
-    EXPECT_EQ(WalkTick(st, 20000, 4000, 3), WalkVerdict::Issue);
+    EXPECT_EQ(WalkTick(st, 20000, 4000, 3, x, y, z), WalkVerdict::Issue);
+}
+
+// F-CLEAR3 (tr-20261213-051001-2): the tank walked from Baron's ridge toward
+// the trunk corner, met Blindlight Murlocs on the way twice, and each time the
+// pull dragged them to a camp 45 yd back and fought there. Each fight was
+// charged as a walk stop, so after the second one the walk gave up 47.8 yd
+// short and then re-counted that give-up every tick (3..556) until the 120 s
+// stall watchdog. A walk that moved the bot, or a fight that moved it, is no
+// stop; a walk given up stays given up quietly; a bot moved off that spot
+// walks again.
+TEST(DungeonEventBlackfathom, TheTrunkWalkCountsOnlyStopsInPlace)
+{
+    using DcPartyWideChain::NoteWalkMotion;
+    using DcPartyWideChain::WalkTick;
+    using DcPartyWideChain::WalkVerdict;
+    // The chain's start, the two fights' camp and the tank's last spot.
+    float const ridge[3] = {-331.2f, 40.7f, -55.6f};
+    float const toward[3] = {-305.8f, 106.1f, -52.9f};
+    float const camp[3] = {-351.6f, 97.5f, -43.4f};
+    DcChainState st;
+    st.BeginStep(1000);
+
+    // Walk 1 from the ridge; the bot is seen walking away from it, then the
+    // fight takes the tick and leaves it at the camp, not moving.
+    EXPECT_EQ(WalkTick(st, 1000, 4000, 3, ridge[0], ridge[1], ridge[2]), WalkVerdict::Issue);
+    NoteWalkMotion(st, toward[0], toward[1], toward[2]);
+    EXPECT_TRUE(st.walkMoved);
+    EXPECT_EQ(WalkTick(st, 40000, 4000, 3, camp[0], camp[1], camp[2]), WalkVerdict::Issue);
+    EXPECT_EQ(st.walkStops, 0u);
+    EXPECT_FALSE(st.walkMoved);   // a fresh walk from the camp
+    EXPECT_FLOAT_EQ(st.walkFromX, camp[0]);
+
+    // Walk 2 from the camp; the fight drags the tank back to the same camp: it
+    // stops 0 yd from where the walk started, but it was seen walking away.
+    NoteWalkMotion(st, -310.7f, 112.9f, -51.7f);
+    EXPECT_EQ(WalkTick(st, 80000, 4000, 3, camp[0], camp[1], camp[2]), WalkVerdict::Issue);
+    EXPECT_EQ(st.walkStops, 0u);
+
+    // A stop with no motion seen, but the bot itself 3 yd+ off the start (a walk
+    // that finished between two ticks): moved, not counted.
+    EXPECT_EQ(WalkTick(st, 84000, 4000, 3, camp[0] + 4.0f, camp[1], camp[2]), WalkVerdict::Issue);
+    EXPECT_EQ(st.walkStops, 0u);
+
+    // Motion under 3 yd from the start is not a move.
+    NoteWalkMotion(st, camp[0] + 4.0f + 2.9f, camp[1], camp[2]);
+    EXPECT_FALSE(st.walkMoved);
+
+    // Three walks that go nowhere: given up, once.
+    float const at[3] = {camp[0] + 4.0f, camp[1], camp[2]};
+    EXPECT_EQ(WalkTick(st, 88000, 4000, 3, at[0], at[1], at[2]), WalkVerdict::Issue);   // stop 1
+    EXPECT_EQ(WalkTick(st, 92000, 4000, 3, at[0], at[1], at[2]), WalkVerdict::Issue);   // stop 2
+    EXPECT_EQ(WalkTick(st, 96000, 4000, 3, at[0], at[1], at[2]), WalkVerdict::Stalled); // stop 3
+    EXPECT_EQ(st.walkStops, 3u);
+    // Re-entered every tick (the leader's stall): stays Stalled, never re-counts.
+    for (uint32 t = 96100; t < 200000; t += 200)
+        ASSERT_EQ(WalkTick(st, t, 4000, 3, at[0], at[1], at[2]), WalkVerdict::Stalled) << t;
+    EXPECT_EQ(st.walkStops, 3u);
+    EXPECT_EQ(st.walkIssuedMs, 92000u);
+
+    // Something else moves the bot off that spot (a fight, a knockback): the
+    // walk is issued again from there, with a fresh count.
+    NoteWalkMotion(st, at[0] + 10.0f, at[1], at[2]);
+    EXPECT_TRUE(st.walkMoved);
+    EXPECT_EQ(WalkTick(st, 200000, 4000, 3, at[0] + 10.0f, at[1], at[2]), WalkVerdict::Issue);
+    EXPECT_EQ(st.walkStops, 0u);
+    EXPECT_EQ(st.walkIssuedMs, 200000u);
 }
 
 TEST(DungeonEventBlackfathom, TheRocksArriveRingTakesInEveryRockAndBaron)
