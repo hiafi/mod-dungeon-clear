@@ -55,8 +55,8 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
     // WotLK rows 80. Classic dungeons have no stock heroic difficulty, so 0,
     // except a rework whose heroic is offered to the bots: the classic cap, 60.
     // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery, The Stockade,
-    // Dire Maul, Wailing Caverns, Razorfen Kraul, Blackfathom Deeps
-    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34, 429, 43, 47, 48};
+    // Dire Maul, Wailing Caverns, Razorfen Kraul, Blackfathom Deeps, Razorfen Downs
+    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34, 429, 43, 47, 48, 129};
     std::set<std::uint32_t> const tbcMaps =
         {543, 542, 547, 546, 557, 558, 556, 560, 555, 545, 540, 269, 553, 554, 552, 585};
     std::set<std::uint32_t> const wotlkMaps =

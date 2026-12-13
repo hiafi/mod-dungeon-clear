@@ -17,6 +17,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonClearRouteRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/ObjectiveHookRegistry.h"
@@ -2620,5 +2621,94 @@ TEST(DungeonEventIntegrityTest, OffMeshChainSpacingIsBounded)
             EXPECT_EQ(ev.activation, EventActivation::Anchored) << ev.name;
             EXPECT_TRUE(ev.persistent) << ev.name;
         }
+    }
+}
+
+// --- Razorfen Downs (map 129), the rework ------------------------------------
+//
+// The ritual must hold through the waves and rewind on a wipe; the gong must ring
+// once; nothing here may touch the Coldbringer's Phylactery or attack Belnistrasz.
+TEST(DungeonEventIntegrityTest, RazorfenDownsRitualIsAClearAGossipAndAHold)
+{
+    namespace D = DcRazorfenDowns;
+    DungeonEvent const* ev = DungeonEventRegistry::Find(D::MAP_ID, D::EVENT_RITUAL);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->activation, EventActivation::Anchored);
+    EXPECT_TRUE(ev->persistent) << "the hold must survive the combat gaps between waves";
+    EXPECT_EQ(ev->gate, DcDifficultyGate::Any);
+    ASSERT_EQ(ev->steps.size(), 4u);   // no wait after the gossip (HANDOFF s10 #78 B)
+
+    EXPECT_EQ(ev->steps[0].kind, EventStepKind::MoveTo);
+    EXPECT_FLOAT_EQ(ev->steps[0].radius, D::IDOL_SETTLE_RADIUS);
+
+    EventStep const& clear = ev->steps[1];
+    EXPECT_EQ(clear.kind, EventStepKind::ClearRadius);
+    EXPECT_FLOAT_EQ(clear.radius, D::IDOL_CLEAR_RADIUS);
+    EXPECT_FLOAT_EQ(clear.zBand, D::IDOL_CLEAR_ZBAND);
+    EXPECT_NEAR(clear.x, D::CHANNEL_POINT.x, 0.01f);
+    EXPECT_NEAR(clear.z, D::IDOL_CLEAR_Z, 0.01f) << "the band is centred on the room's floor";
+
+    EventStep const& gossip = ev->steps[2];
+    EXPECT_EQ(gossip.kind, EventStepKind::Gossip);
+    EXPECT_EQ(gossip.creatureEntry, D::NPC_BELNISTRASZ);
+    EXPECT_EQ(gossip.gossipAction, D::GOSSIP_ACTION_BEGIN);
+
+    EventStep const& hold = ev->steps[3];
+    EXPECT_EQ(hold.kind, EventStepKind::MoveTo);
+    EXPECT_FLOAT_EQ(hold.radius, D::IDOL_HOLD_RADIUS);
+    EXPECT_EQ(hold.bossStateId, static_cast<int32>(D::SLOT_IDOL));
+    EXPECT_EQ(hold.restartOnBossStateMask,
+              DcBossStateBit(D::STATE_NOT_STARTED) | DcBossStateBit(D::STATE_FAIL))
+        << "a wipe puts slot 4 back to NOT_STARTED: the event must rewind to the clear and the gossip";
+    EXPECT_EQ(hold.timeoutMs, D::IDOL_RITUAL_TIMEOUT_MS);
+
+    for (EventStep const& s : ev->steps)
+    {
+        EXPECT_NE(s.kind, EventStepKind::Wait);
+        EXPECT_NE(s.goEntry, D::GO_COLDBRINGERS_PHYLACTERY);
+        EXPECT_FALSE(s.kind == EventStepKind::KillCreature && s.creatureEntry == D::NPC_BELNISTRASZ);
+    }
+}
+
+TEST(DungeonEventIntegrityTest, RazorfenDownsGongRingsOnceAndTutenkashIsApproached)
+{
+    namespace D = DcRazorfenDowns;
+    DungeonEvent const* gong = DungeonEventRegistry::Find(D::MAP_ID, D::EVENT_GONG);
+    ASSERT_NE(gong, nullptr);
+    EXPECT_EQ(gong->activation, EventActivation::Anchored);
+    EXPECT_TRUE(gong->persistent);
+    ASSERT_EQ(gong->steps.size(), 3u);
+    EXPECT_EQ(gong->steps[0].kind, EventStepKind::MoveTo);
+    EXPECT_EQ(gong->steps[1].kind, EventStepKind::ClearRadius);
+    EXPECT_FLOAT_EQ(gong->steps[1].radius, D::GONG_CLEAR_RADIUS);
+    EventStep const& ring = gong->steps[2];
+    EXPECT_EQ(ring.kind, EventStepKind::UseGameObject);
+    EXPECT_EQ(ring.goEntry, D::GO_GONG);
+    EXPECT_EQ(ring.skipIfDataId, static_cast<int32>(D::DATA_GONG)) << "the ring is skipped once the phase reads rung";
+    EXPECT_EQ(ring.skipIfDataValue, D::GONG_RUNG);
+    size_t uses = 0;
+    for (EventStep const& s : gong->steps)
+        uses += (s.kind == EventStepKind::UseGameObject) ? 1 : 0;
+    EXPECT_EQ(uses, 1u) << "one ring (s7 #15 A)";
+
+    DungeonEvent const* approach = DungeonEventRegistry::Find(D::MAP_ID, D::EVENT_APPROACH_TUTENKASH);
+    ASSERT_NE(approach, nullptr);
+    EXPECT_EQ(approach->activation, EventActivation::Conditional);
+    ASSERT_TRUE(approach->condition);
+    EXPECT_TRUE(approach->repeatable);
+    EXPECT_EQ(approach->panelGatesBossEntry, D::NPC_TUTENKASH);
+    ASSERT_EQ(approach->steps.size(), 1u);
+    EXPECT_EQ(approach->steps[0].kind, EventStepKind::MoveTo);
+    EXPECT_NEAR(approach->steps[0].x, D::WEB_FIGHT_SPOT.x, 0.01f);
+    EXPECT_NEAR(approach->steps[0].y, D::WEB_FIGHT_SPOT.y, 0.01f);
+    EXPECT_FLOAT_EQ(approach->steps[0].radius, D::WEB_APPROACH_RADIUS);
+
+    // No event on the map touches the Phylactery.
+    for (uint32 id : { D::EVENT_GONG, D::EVENT_APPROACH_TUTENKASH, D::EVENT_RITUAL, D::EVENT_ROOM_AGGRO })
+    {
+        DungeonEvent const* ev = DungeonEventRegistry::Find(D::MAP_ID, id);
+        ASSERT_NE(ev, nullptr) << id;
+        for (EventStep const& s : ev->steps)
+            EXPECT_NE(s.goEntry, D::GO_COLDBRINGERS_PHYLACTERY) << id;
     }
 }

@@ -1080,3 +1080,9 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 #   (Razorfen Kraul, map 47 - the rework's clear order, the main route and the
 #    lower caves as run wings, the ward door wait for Agathelos's walk, Charlga
 #    anchored at her ramp foot, the room pre-clears, the heroic rows.)
+
+# New files added: Data/Events/RazorfenDownsData.h, t/TestRazorfenDowns.cpp
+#   (Razorfen Downs, map 129 - the rework's clear order, the ritual at the Idol
+#    held to Plaguemaw's death, one gong ring, Tuten'kash at the web spot,
+#    Mordresh at his mound's foot, the rare finished by its roll or kill flag
+#    (DungeonBossInfo's alt GetData pair), the room pre-clears, the heroic row.)

@@ -12,6 +12,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
@@ -1991,6 +1992,99 @@ TEST(RoomAggroRegistryTest, RazorfenKraulAgathelosHasNoRoomAndTheMapHasTheGate)
     EXPECT_EQ(RoomAggroRegistry::Find(RK::MAP_ID, RK::NPC_AGATHELOS), nullptr);
     EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(RK::MAP_ID));
     DungeonEvent const* gate = DungeonEventRegistry::Find(RK::MAP_ID, RK::EVENT_ROOM_AGGRO);
+    ASSERT_NE(gate, nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
+}
+
+// ---- Razorfen Downs (map 129): the rework's two room rows ----------------------
+// Spawns from the live world (2026-12-13) with the S0 rev's hides applied (the
+// stock skeletons round Mordresh's mound and the hall patrols that cross
+// Glutton's corpses are hidden). Neither boss calls assistance, so each row lists
+// the units its boss report names, by entry; each pull-out sits under the closest
+// kept unit, so all are dragged out.
+namespace
+{
+    namespace RD = DcRazorfenDowns;
+
+    struct RfdUnit
+    {
+        uint32 entry;
+        float x, y, z;
+        char const* name;
+    };
+
+    bool RfdKept(RoomAggroBoss const& r, RD::Point const& boss, RfdUnit const& u)
+    {
+        float const toBoss = std::sqrt((boss.x - u.x) * (boss.x - u.x) + (boss.y - u.y) * (boss.y - u.y) +
+                                       (boss.z - u.z) * (boss.z - u.z));
+        float const toRoom = RoomAggroRegistry::RoomDistance(r, boss.x, boss.y, boss.z, u.x, u.y, u.z);
+        return RoomAggroRegistry::InRoomBand(r, u.y) &&
+               RoomAggroRegistry::IsRoomTrashAt(r, u.entry, toRoom, toBoss, r.pullOutRadius);
+    }
+
+    RoomAggroBoss const* RfdRow(uint32 entry, float radius, float pullOut)
+    {
+        RoomAggroBoss const* r = RoomAggroRegistry::Find(RD::MAP_ID, entry);
+        EXPECT_NE(r, nullptr) << entry;
+        if (!r)
+            return nullptr;
+        EXPECT_FLOAT_EQ(r->radius, radius) << entry;
+        EXPECT_FLOAT_EQ(r->pullOutRadius, pullOut) << entry;
+        EXPECT_LT(r->pullOutRadius, r->radius) << entry;
+        EXPECT_FLOAT_EQ(r->skirtRadius, 0.0f) << entry;
+        EXPECT_FALSE(r->hasCampBox) << entry;
+        EXPECT_FALSE(r->hasYBand) << entry;
+        EXPECT_FALSE(r->hasRoomCenter) << entry;
+        return r;
+    }
+}
+
+// Mordresh (S0, D3): Ambassador Malcin alone, moved to the mound's foot; the
+// flock is his own summons and his stock skeletons are hidden (and not on the
+// list should a hide be missing).
+TEST(RoomAggroRegistryTest, RazorfenDownsMordreshClearsMalcinOnly)
+{
+    RoomAggroBoss const* r = RfdRow(RD::NPC_MORDRESH, RD::MORDRESH_ROOM_RADIUS, RD::MORDRESH_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(r->memberEntries.size(), 1u);
+    EXPECT_EQ(r->memberEntries[0], RD::NPC_MALCIN);
+    EXPECT_TRUE(RfdKept(*r, RD::MORDRESH_SPAWN,
+                        { RD::NPC_MALCIN, RD::MALCIN_SPOT.x, RD::MALCIN_SPOT.y, RD::MALCIN_SPOT.z, "Malcin" }));
+    EXPECT_FALSE(RfdKept(*r, RD::MORDRESH_SPAWN, { 7343, 2473.98f, 664.48f, 56.1f, "Skeleton 87177 (hidden)" }));
+}
+
+// Glutton (D4): the hall's floor, by entry; the ledge above (z 35.7 to 38.1) is
+// never chased, nor are the hall patrols S0 hides. The Warrior 87221 (2.8 yd from
+// corpse cell 2) is hidden too (HANDOFF s10 #38 B), so it is not on the list.
+TEST(RoomAggroRegistryTest, RazorfenDownsGluttonClearsTheHallNotTheLedge)
+{
+    RoomAggroBoss const* r = RfdRow(RD::NPC_GLUTTON, RD::GLUTTON_ROOM_RADIUS, RD::GLUTTON_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    EXPECT_EQ(r->memberEntries.size(), 4u);
+    for (RfdUnit const& u : { RfdUnit{ 7348, 2473.36f, 993.73f, 23.37f, "Thorn Eater 42687 (13.9yd)" },
+                              RfdUnit{ 7344, 2481.96f, 995.56f, 23.8f, "Warrior 31977" },
+                              RfdUnit{ 7344, 2472.65f, 986.83f, 23.7f, "Warrior 42684" },
+                              RfdUnit{ 7352, 2480.73f, 989.42f, 23.71f, "Frozen Soul 31976" },
+                              RfdUnit{ 7341, 2446.91f, 1026.77f, 25.62f, "Frostweaver 87220" },
+                              RfdUnit{ 7348, 2453.93f, 1036.68f, 24.72f, "Thorn Eater 87223" },
+                              RfdUnit{ 7348, 2442.37f, 1031.18f, 25.33f, "Thorn Eater 87222 (35.9yd)" } })
+        EXPECT_TRUE(RfdKept(*r, RD::GLUTTON_SPAWN, u)) << u.name;
+    for (RfdUnit const& u : { RfdUnit{ 7343, 2450.35f, 987.24f, 36.53f, "Skeleton 87210 (ledge)" },
+                              RfdUnit{ 7347, 2438.43f, 1011.83f, 38.14f, "Boneflayer 87212 (ledge)" },
+                              RfdUnit{ 7347, 2454.7f, 977.55f, 35.72f, "Boneflayer 42693 (ledge)" },
+                              RfdUnit{ 7346, 2457.98f, 971.79f, 36.53f, "Centurion 42682 (ledge)" },
+                              RfdUnit{ 7343, 2463.37f, 1015.05f, 24.33f, "Skeleton 42709 (patrol, hidden)" } })
+        EXPECT_FALSE(RfdKept(*r, RD::GLUTTON_SPAWN, u)) << u.name;
+}
+
+// Tuten'kash, Ragglesnout and Amnennar have no row; the map has the pre-clear gate.
+TEST(RoomAggroRegistryTest, RazorfenDownsHasTwoRowsAndTheGate)
+{
+    EXPECT_EQ(RoomAggroRegistry::Find(RD::MAP_ID, RD::NPC_TUTENKASH), nullptr);
+    EXPECT_EQ(RoomAggroRegistry::Find(RD::MAP_ID, RD::NPC_RAGGLESNOUT), nullptr);
+    EXPECT_EQ(RoomAggroRegistry::Find(RD::MAP_ID, RD::NPC_AMNENNAR), nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(RD::MAP_ID));
+    DungeonEvent const* gate = DungeonEventRegistry::Find(RD::MAP_ID, RD::EVENT_ROOM_AGGRO);
     ASSERT_NE(gate, nullptr);
     EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
 }

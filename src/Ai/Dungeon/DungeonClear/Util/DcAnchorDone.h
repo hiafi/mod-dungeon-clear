@@ -11,7 +11,8 @@
 
 // The instance-script half of anchor completion — an anchor's own boss-state
 // slot (DungeonBossInfo::doneBossStateIndex) or GetData value
-// (doneInstanceDataId / doneInstanceDataValue) — read live off the script. Shared
+// (doneInstanceDataId / doneInstanceDataValue, and the alt pair), read live off
+// the script. Shared
 // by the target picker (NextDungeonBossValue) and the test harness's diagnostic
 // snapshot (DcDiagSnapshot), so the clear and its report can never disagree about
 // what "done" means. The rule itself is AnchorDoneByInstanceValues, which is pure.
@@ -21,7 +22,7 @@
 // one.
 inline DcAnchorDoneVia DcAnchorDoneByInstance(DungeonBossInfo const& info, InstanceScript const* inst)
 {
-    if (!inst || (info.doneBossStateIndex < 0 && info.doneInstanceDataId < 0))
+    if (!inst || (info.doneBossStateIndex < 0 && info.doneInstanceDataId < 0 && info.doneInstanceDataAltId < 0))
         return DcAnchorDoneVia::None;
 
     uint32 const bossState = info.doneBossStateIndex >= 0
@@ -30,7 +31,10 @@ inline DcAnchorDoneVia DcAnchorDoneByInstance(DungeonBossInfo const& info, Insta
     uint32 const data = info.doneInstanceDataId >= 0
         ? inst->GetData(static_cast<uint32>(info.doneInstanceDataId))
         : 0u;
-    return AnchorDoneByInstanceValues(info, bossState, data);
+    uint32 const altData = info.doneInstanceDataAltId >= 0
+        ? inst->GetData(static_cast<uint32>(info.doneInstanceDataAltId))
+        : 0u;
+    return AnchorDoneByInstanceValues(info, bossState, data, altData);
 }
 
 inline bool DcAnchorDoneByInstanceScript(DungeonBossInfo const& info, InstanceScript const* inst)
