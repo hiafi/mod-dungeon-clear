@@ -8,6 +8,7 @@
 #include "DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRaidMusterDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.h"
 #include "Group.h"
@@ -146,7 +147,7 @@ bool DcRaidMuster::Holds(Player* bot, PlayerbotAI* botAI, AiObjectContext* conte
             float const mpBar = isBot ? 99.0f : 80.0f;
             if (member->GetHealthPct() < hpBar)
                 topped = false;
-            if (member->GetMaxPower(POWER_MANA) > 0 &&
+            if (DcPartyState::UsesManaPool(member) &&
                 member->GetPowerPct(POWER_MANA) < mpBar)
                 topped = false;
             if (!isBot)

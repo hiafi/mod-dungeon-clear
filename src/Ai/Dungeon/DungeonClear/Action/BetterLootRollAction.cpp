@@ -228,9 +228,11 @@ RollVote DungeonClearBetterLootRollAction::CalculateFutureVote(ItemTemplate cons
 {
     // Proficiency judged at the item's required level, not the bot's current
     // one — a 35 warrior WILL wear level-42 plate (plate unlocks at 40).
+    // Classless Hero HC10: a Hero bot rolls by its profile class (the item tables hold no class 10 rows).
+    uint8 const botClass = PlayerbotAI::BotClass(bot);
     bool proficient = proto->Class == ITEM_CLASS_WEAPON
-        ? DcCanEquipWeapon(sRandomItemMgr, bot->getClass(), proto, 0)
-        : DcCanEquipArmor(sRandomItemMgr, bot->getClass(), proto->RequiredLevel, proto, 0);
+        ? DcCanEquipWeapon(sRandomItemMgr, botClass, proto, 0)
+        : DcCanEquipArmor(sRandomItemMgr, botClass, proto->RequiredLevel, proto, 0);
 
     if (!proficient)
         return GREED;  // never their gear, but still vendor/AH value
@@ -239,7 +241,7 @@ RollVote DungeonClearBetterLootRollAction::CalculateFutureVote(ItemTemplate cons
     calculator.SetItemSetBonus(false);
     calculator.SetOverflowPenalty(false);
 
-    if (sRandomPlayerbotMgr.IsSpecPvp(bot->GetGUID().GetCounter(), bot->getClass()))
+    if (sRandomPlayerbotMgr.IsSpecPvp(bot->GetGUID().GetCounter(), botClass))
         calculator.SetPvpSpec(true);
 
     return calculator.CalculateItem(proto->ItemId, randomProperty) > 0 ? NEED : GREED;

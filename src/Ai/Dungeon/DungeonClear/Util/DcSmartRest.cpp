@@ -41,7 +41,8 @@ namespace
             // Solo tank: a one-member party still smart-rests on itself.
             Member m;
             m.hpPct = leader->GetHealthPct();
-            m.isManaUser = leader->getPowerType() == POWER_MANA &&
+            // Classless Hero HC10: a Hero bot's main power is its profile class's (a Hero holds every pool)
+            m.isManaUser = PlayerbotAI::BotPowerType(leader) == POWER_MANA &&
                            leader->GetMaxPower(POWER_MANA) > 0;
             if (m.isManaUser)
                 m.manaPct = leader->GetPowerPct(POWER_MANA);
@@ -65,7 +66,8 @@ namespace
 
             Member m;
             m.hpPct = member->GetHealthPct();
-            m.isManaUser = member->getPowerType() == POWER_MANA &&
+            // Classless Hero HC10: a Hero bot's main power is its profile class's (a Hero holds every pool)
+            m.isManaUser = PlayerbotAI::BotPowerType(member) == POWER_MANA &&
                            member->GetMaxPower(POWER_MANA) > 0;
             if (m.isManaUser)
                 m.manaPct = member->GetPowerPct(POWER_MANA);

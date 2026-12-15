@@ -59,9 +59,10 @@ namespace
         m.hasAura = p->HasWaterBreathingAura();
         if (m.isBot && m.alive)
         {
-            m.canCastShamanBreath = p->getClass() == CLASS_SHAMAN &&
+            uint8 const botClass = PlayerbotAI::BotClass(p);  // Classless Hero HC10: a Hero bot's profile class
+            m.canCastShamanBreath = botClass == CLASS_SHAMAN &&
                                     p->HasSpell(DcBreathSource::SPELL_WATER_BREATHING);
-            m.canCastWarlockBreath = p->getClass() == CLASS_WARLOCK &&
+            m.canCastWarlockBreath = botClass == CLASS_WARLOCK &&
                                      p->HasSpell(DcBreathSource::SPELL_UNENDING_BREATH);
         }
         return m;

@@ -2405,7 +2405,8 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
         targetGuid.IsEmpty())
         return false;
 
-    char const* rezAction = RezActionNameFor(bot->getClass());
+    // Classless Hero HC10: a Hero bot casts its profile class's rez by name.
+    char const* rezAction = RezActionNameFor(PlayerbotAI::BotClass(bot));
     // Any other class was elected through the spell it knows (IsRezClass ->
     // KnownResurrectSpell); cast that one by name, the same lookup the four
     // stock names go through. Null while that spell is on cooldown, i.e. right
@@ -2610,7 +2611,7 @@ bool DungeonClearWalkBackAction::Execute(Event /*event*/)
     // From here and not by yielding: for the tank, everything below this rung drives at
     // the next boss. Without supplies it walks on.
     bool const hungry = bot->GetHealthPct() < REST_HP_PCT;
-    bool const thirsty = bot->GetMaxPower(POWER_MANA) && bot->GetPowerPct(POWER_MANA) < REST_MANA_PCT;
+    bool const thirsty = DcPartyState::UsesManaPool(bot) && bot->GetPowerPct(POWER_MANA) < REST_MANA_PCT;
     if ((hungry && botAI->DoSpecificAction("food", Event(), /*silent*/ true)) ||
         (thirsty && botAI->DoSpecificAction("drink", Event(), /*silent*/ true)))
         return true;

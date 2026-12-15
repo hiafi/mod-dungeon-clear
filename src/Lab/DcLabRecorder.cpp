@@ -295,7 +295,7 @@ void DcLabRecorder::AddMember(Player* p, std::string const& role, bool human, bo
     m.human = human;
     m.leader = leader;
     m.react = react;
-    switch (p->getClass())
+    switch (PlayerbotAI::BotClass(p))  // Classless Hero HC10: a Hero bot's profile class
     {
         case CLASS_WARRIOR: m.cls = "warrior"; break;
         case CLASS_PALADIN: m.cls = "paladin"; break;

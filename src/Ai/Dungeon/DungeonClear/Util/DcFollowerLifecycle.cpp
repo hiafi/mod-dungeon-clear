@@ -212,7 +212,7 @@ void DcFollowerLifecycle::ReapOrphanedFollows()
 }
 void DcFollowerLifecycle::EnsureTankBearForm(Player* bot)
 {
-    if (!bot || bot->getClass() != CLASS_DRUID)
+    if (!bot || PlayerbotAI::BotClass(bot) != CLASS_DRUID)  // Classless Hero HC10: a Hero bot's profile class
         return;
     PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
     if (!botAI)

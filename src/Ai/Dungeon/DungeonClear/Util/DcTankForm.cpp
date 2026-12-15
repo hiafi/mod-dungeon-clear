@@ -30,7 +30,7 @@ namespace DcTankForm
             return false;
 
         Player* bot = botAI->GetBot();
-        if (!bot || bot->getClass() != CLASS_DRUID)
+        if (!bot || PlayerbotAI::BotClass(bot) != CLASS_DRUID)  // Classless Hero HC10: a Hero bot's profile class
             return false;
 
         // The "bear" combat strategy IS the definition of "fights as a bear" —

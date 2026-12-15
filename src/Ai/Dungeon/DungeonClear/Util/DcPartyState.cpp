@@ -33,6 +33,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "HeroMechanics.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "Log.h"
@@ -83,6 +84,19 @@ float DcPartyState::RestMinHpPct(Player* bot)
     // gate never waits on HP a bot won't restore on its own.
     return std::min(90.0f, static_cast<float>(DC_PB_CONFIG(AlmostFullHealth, almostFullHealth)));
 }
+bool DcPartyState::UsesManaPool(Player const* p)
+{
+    if (!p)
+        return false;
+    if (Hero::IsHero(p))
+    {
+        uint8 const cls = PlayerbotAI::BotClass(p);
+        if (cls == CLASS_WARRIOR || cls == CLASS_ROGUE || cls == CLASS_DEATH_KNIGHT)
+            return false;
+    }
+    return p->GetMaxPower(POWER_MANA) > 0;
+}
+
 float DcPartyState::RestMinMpPct(Player* bot)
 {
     // Per-run override wins; see RestMinHpPct. DungeonClearNeedsDrinkTrigger makes
@@ -122,7 +136,8 @@ bool DcPartyState::IsPartyReady(Player* bot, float minHpPct, float minMpPct, flo
         }
         if (member->GetHealthPct() < minHpPct)
             return false;
-        if (member->getPowerType() == POWER_MANA)
+        // Classless Hero HC10: a Hero bot's main power is its profile class's (a Hero holds every pool)
+        if (PlayerbotAI::BotPowerType(member) == POWER_MANA)
         {
             uint32 const maxMp = member->GetMaxPower(POWER_MANA);
             if (maxMp > 0)
@@ -590,7 +605,7 @@ std::string DcPartyState::DescribePartyNotReady(Player* bot,
             reason = "out of range";
         else if (member->GetHealthPct() < minHpPct)
             reason = "low HP";
-        else if (member->getPowerType() == POWER_MANA)
+        else if (PlayerbotAI::BotPowerType(member) == POWER_MANA)  // Classless Hero HC10, as above
         {
             uint32 const maxMp = member->GetMaxPower(POWER_MANA);
             if (maxMp > 0)

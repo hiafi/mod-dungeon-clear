@@ -97,7 +97,7 @@ namespace DcActionShared
     {
         if (!bot)
             return std::nullopt;
-        switch (bot->getClass())
+        switch (PlayerbotAI::BotClass(bot))  // Classless Hero HC10: a Hero bot's profile class
         {
             case CLASS_WARRIOR:      return PullSpellPick{"heroic throw",       8.0f, 30.0f};
             case CLASS_PALADIN:      return PullSpellPick{"avenger's shield",   8.0f, 30.0f};

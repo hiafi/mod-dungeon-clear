@@ -11,6 +11,8 @@
 #include "CharacterCache.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
+#include "HeroMechanics.h"
+#include "HunterMechanics.h"
 #include "Log.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -21,6 +23,7 @@
 #include "Util/DcPlayerbotsConfig.h"
 #include "WorldSession.h"
 
+#include "HeroProfileStore.h"
 #include "Playerbots.h"
 #include "PlayerbotAI.h"
 #include "PlayerbotMgr.h"
@@ -122,7 +125,10 @@ namespace DcTestDriver
         // CharacterCreateInfo, Player::Create, SaveToDB, then the cache entry
         // that makes the name resolvable. Human warrior with default
         // appearance — nothing about a parked GM stand-in depends on either,
-        // and it is a valid race/class pair on every realm.
+        // and it is a valid race/class pair on every realm. On the Classless
+        // realm it is a Human Hero instead (Classless Hero HC10, decision 81A:
+        // that realm holds no stock-class character), which plays as a Warrior
+        // through its stored profile class (set before its login, Ensure).
         //
         // True when the character now exists (its DB write may still be in
         // flight — see _awaitingFlush).
@@ -197,7 +203,8 @@ namespace DcTestDriver
                                  EXPANSION_WRATH_OF_THE_LICH_KING, time_t(0),
                                  LOCALE_enUS, 0, false, false, 0);
 
-            CharacterCreateInfo createInfo(name, RACE_HUMAN, CLASS_WARRIOR,
+            uint8 const driverClass = Hunter::IsClasslessRealm() ? Hero::CLASS_HERO : uint8(CLASS_WARRIOR);
+            CharacterCreateInfo createInfo(name, RACE_HUMAN, driverClass,
                                            GENDER_MALE, 0, 0, 0, 0, 0);
             Player* player = new Player(session);
             player->GetMotionMaster()->Initialize();
@@ -311,6 +318,26 @@ namespace DcTestDriver
 
         if (!_loginIssued)
         {
+            // A Hero logs in as a bot only with a profile class (playerbots'
+            // AddPlayerBot gate, Classless Hero HC10): a Hero driver plays as
+            // the Warrior stand-in it is on a stock realm. The profile is held
+            // in memory only and re-applied before every login, so the
+            // character never keeps a durable profile (it stays a plain Hero
+            // if someone plays it by hand). A stored Warrior row (written by an
+            // early HC10 build) is dropped from the database; any other stored
+            // profile is left alone, as before.
+            uint32 const guidLow = _guid.GetCounter();
+            CharacterCacheEntry const* cache = sCharacterCache->GetCharacterCacheByGuid(_guid);
+            if (cache && Hero::IsHeroClass(cache->Class))
+            {
+                HeroProfileStore& store = HeroProfileStore::Instance();
+                uint8 const stored = store.Get(guidLow);
+                if (stored == CLASS_WARRIOR)
+                    store.Remove(guidLow);
+                if (!stored || stored == CLASS_WARRIOR)
+                    store.SetMemoryOnly(guidLow, CLASS_WARRIOR);
+            }
+
             // Masterless fake-session login (the random-bot path; the driver's
             // account is not a random account, so the rotation ignores it).
             sRandomPlayerbotMgr.AddPlayerBot(_guid, 0);
