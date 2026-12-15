@@ -122,7 +122,8 @@ bool DcPartyState::IsPartyReady(Player* bot, float minHpPct, float minMpPct, flo
         }
         if (member->GetHealthPct() < minHpPct)
             return false;
-        if (member->getPowerType() == POWER_MANA)
+        // Classless Hero HC10: a Hero bot's main power is its profile class's (a Hero holds every pool)
+        if (PlayerbotAI::BotPowerType(member) == POWER_MANA)
         {
             uint32 const maxMp = member->GetMaxPower(POWER_MANA);
             if (maxMp > 0)
@@ -590,7 +591,7 @@ std::string DcPartyState::DescribePartyNotReady(Player* bot,
             reason = "out of range";
         else if (member->GetHealthPct() < minHpPct)
             reason = "low HP";
-        else if (member->getPowerType() == POWER_MANA)
+        else if (PlayerbotAI::BotPowerType(member) == POWER_MANA)  // Classless Hero HC10, as above
         {
             uint32 const maxMp = member->GetMaxPower(POWER_MANA);
             if (maxMp > 0)

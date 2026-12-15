@@ -2405,7 +2405,8 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
         targetGuid.IsEmpty())
         return false;
 
-    char const* rezAction = RezActionNameFor(bot->getClass());
+    // Classless Hero HC10: a Hero bot casts its profile class's rez by name.
+    char const* rezAction = RezActionNameFor(PlayerbotAI::BotClass(bot));
     // Any other class was elected through the spell it knows (IsRezClass ->
     // KnownResurrectSpell); cast that one by name, the same lookup the four
     // stock names go through. Null while that spell is on cooldown, i.e. right

@@ -585,7 +585,8 @@ namespace DcDiag
                 }
                 m.alive = member->IsAlive();
                 m.healthPct = static_cast<std::uint32_t>(member->GetHealthPct());
-                if (member->getPowerType() == POWER_MANA)
+                // Classless Hero HC10: a Hero bot's main power is its profile class's (a Hero holds every pool)
+                if (PlayerbotAI::BotPowerType(member) == POWER_MANA)
                     m.manaPct = PowerPct(member, POWER_MANA);
                 m.inCombat = member->IsInCombat();
                 if (Unit* victim = member->GetVictim())

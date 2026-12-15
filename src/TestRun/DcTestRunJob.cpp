@@ -988,8 +988,10 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateFromRoster(Player* gm,
         // classId off the cache so the record and the live map overlay have it
         // before the character is in world; spec templates are never applied to
         // a real character, so specName/fallbackSpec stay empty.
+        // A Hero bot is its profile class here (Classless Hero HC10): the spec
+        // templates and the record key on it.
         if (CharacterCacheEntry const* cache = sCharacterCache->GetCharacterCacheByGuid(e.guid))
-            s.classId = cache->Class;
+            s.classId = PlayerbotAI::BotClassByGuid(e.guid.GetCounter(), cache->Class);
         job->_slots.push_back(std::move(s));
     }
 
@@ -1453,7 +1455,8 @@ void DcTestRunJob::TickProvisioningRoster()
 
         DcTestRunRecord::CompEntry entry;
         entry.name = bot->GetName();
-        entry.className = DcBotProvisioning::ClassToken(bot->getClass());
+        // A Hero bot records its profile class (Classless Hero HC10), as a drawn slot does.
+        entry.className = DcBotProvisioning::ClassToken(PlayerbotAI::BotClass(bot));
         entry.spec = AiFactory::GetPlayerSpecName(bot);
         entry.role = slot.role;
         entry.detectedRole = detected;
@@ -1469,7 +1472,7 @@ void DcTestRunJob::TickProvisioningRoster()
 
         // classId was taken from the character cache at Create; trust the live
         // character over the cache now that it is resolvable.
-        slot.classId = bot->getClass();
+        slot.classId = PlayerbotAI::BotClass(bot);  // Classless Hero HC10: a Hero bot's profile class
         slot.provisioned = true;
 
         LOG_INFO("playerbots.dungeonclear",

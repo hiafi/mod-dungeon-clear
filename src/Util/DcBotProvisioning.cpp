@@ -102,7 +102,7 @@ namespace DcBotProvisioning
             if (bot->GetLevel() >= DC_PB_CONFIG(MinEnchantingBotLevel, minEnchantingBotLevel))
                 factory.ApplyEnchantAndGemsNew();
         }
-        if (bot->getClass() == CLASS_HUNTER)
+        if (PlayerbotAI::BotClass(bot) == CLASS_HUNTER)  // Classless Hero HC10: a Hero bot's profile class
             factory.InitPet();
 
         // AMMO LAST, FOR EVERY CLASS — for the same reason the enchant pass above runs

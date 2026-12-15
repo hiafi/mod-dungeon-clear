@@ -712,9 +712,11 @@ void DcLabJob::TickSettling()
         }
         for (std::size_t i = 0; i < _members.size(); ++i)
             if (Player* p = Member(i))
-                if ((p->getClass() == CLASS_HUNTER || p->getClass() == CLASS_WARLOCK) && GET_PLAYERBOT_AI(p) &&
-                    !p->GetPet())
+            {
+                uint8 const botClass = PlayerbotAI::BotClass(p);  // Classless Hero HC10: a Hero bot's profile class
+                if ((botClass == CLASS_HUNTER || botClass == CLASS_WARLOCK) && GET_PLAYERBOT_AI(p) && !p->GetPet())
                     settled = false;
+            }
     }
     if (settled && _stageMs >= kSettleMinMs)
     {
