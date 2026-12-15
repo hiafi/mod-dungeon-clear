@@ -33,6 +33,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonClearRouteRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcMovement.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRazorgoreDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSuppressionTransit.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSuppressionTransitDecision.h"
@@ -759,7 +760,7 @@ namespace
             bool const isBot = GET_PLAYERBOT_AI(member) != nullptr;
             if (member->GetHealthPct() < (isBot ? BWL_BOT_HP_BAR : BWL_HUMAN_HP_BAR))
                 v.topped = false;
-            if (member->GetMaxPower(POWER_MANA) > 0 &&
+            if (DcPartyState::UsesManaPool(member) &&
                 member->GetPowerPct(POWER_MANA) < (isBot ? BWL_BOT_MP_BAR : BWL_HUMAN_MP_BAR))
                 v.topped = false;
 

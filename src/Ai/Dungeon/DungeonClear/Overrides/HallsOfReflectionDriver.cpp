@@ -33,6 +33,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcHorEscapeDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcHorWaveDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcMovement.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSuppressionTransit.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
@@ -146,8 +147,8 @@ namespace
                 v.furthest = dist;
             // POWER_MANA is 0 for a rage/energy class, which would read as a
             // permanently empty healer. Only members that actually have a mana
-            // bar contribute to the escape's mana floor.
-            if (member->GetMaxPower(POWER_MANA) > 0)
+            // bar contribute to the escape's mana floor (DcPartyState::UsesManaPool).
+            if (DcPartyState::UsesManaPool(member))
                 v.worstManaPct = std::min(v.worstManaPct, member->GetPowerPct(POWER_MANA));
         };
 

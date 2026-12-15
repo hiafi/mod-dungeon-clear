@@ -33,6 +33,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "HeroMechanics.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "Log.h"
@@ -83,6 +84,19 @@ float DcPartyState::RestMinHpPct(Player* bot)
     // gate never waits on HP a bot won't restore on its own.
     return std::min(90.0f, static_cast<float>(DC_PB_CONFIG(AlmostFullHealth, almostFullHealth)));
 }
+bool DcPartyState::UsesManaPool(Player const* p)
+{
+    if (!p)
+        return false;
+    if (Hero::IsHero(p))
+    {
+        uint8 const cls = PlayerbotAI::BotClass(p);
+        if (cls == CLASS_WARRIOR || cls == CLASS_ROGUE || cls == CLASS_DEATH_KNIGHT)
+            return false;
+    }
+    return p->GetMaxPower(POWER_MANA) > 0;
+}
+
 float DcPartyState::RestMinMpPct(Player* bot)
 {
     // Per-run override wins; see RestMinHpPct. DungeonClearNeedsDrinkTrigger makes

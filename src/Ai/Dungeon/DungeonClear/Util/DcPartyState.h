@@ -31,6 +31,13 @@ public:
 
     static float RestMinMpPct(Player* bot = nullptr);
 
+    // Does `p` count as a mana user for the drink / rest / muster gates? Anyone
+    // with a mana pool (GetMaxPower(POWER_MANA) > 0), except a Classless Hero
+    // bot (HC10) whose profile class is a warrior, rogue or death knight: a Hero
+    // holds every pool, so its mana bar alone says nothing. Stock classes (a
+    // shapeshifted druid included) get exactly the pool test.
+    static bool UsesManaPool(Player const* p);
+
     // Returns true when the party has caught up and recovered enough to pull again:
     //  - every living party member on the bot's map has HP% >= minHpPct,
     //  - every living mana-using party member has mana% >= minMpPct,

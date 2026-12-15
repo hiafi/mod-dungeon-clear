@@ -318,13 +318,25 @@ namespace DcTestDriver
 
         if (!_loginIssued)
         {
-            // A Hero logs in as a bot only with a stored profile class
-            // (playerbots' AddPlayerBot gate, Classless Hero HC10): a Hero
-            // driver plays as the Warrior stand-in it is on a stock realm.
+            // A Hero logs in as a bot only with a profile class (playerbots'
+            // AddPlayerBot gate, Classless Hero HC10): a Hero driver plays as
+            // the Warrior stand-in it is on a stock realm. The profile is held
+            // in memory only and re-applied before every login, so the
+            // character never keeps a durable profile (it stays a plain Hero
+            // if someone plays it by hand). A stored Warrior row (written by an
+            // early HC10 build) is dropped from the database; any other stored
+            // profile is left alone, as before.
             uint32 const guidLow = _guid.GetCounter();
             CharacterCacheEntry const* cache = sCharacterCache->GetCharacterCacheByGuid(_guid);
-            if (cache && Hero::IsHeroClass(cache->Class) && !HeroProfileStore::Instance().Has(guidLow))
-                HeroProfileStore::Instance().Set(guidLow, CLASS_WARRIOR);
+            if (cache && Hero::IsHeroClass(cache->Class))
+            {
+                HeroProfileStore& store = HeroProfileStore::Instance();
+                uint8 const stored = store.Get(guidLow);
+                if (stored == CLASS_WARRIOR)
+                    store.Remove(guidLow);
+                if (!stored || stored == CLASS_WARRIOR)
+                    store.SetMemoryOnly(guidLow, CLASS_WARRIOR);
+            }
 
             // Masterless fake-session login (the random-bot path; the driver's
             // account is not a random account, so the rotation ignores it).

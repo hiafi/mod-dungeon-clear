@@ -1342,8 +1342,8 @@ bool DungeonClearNeedsDrinkTrigger::IsActive()
     uint32 const target = RestTargetIfActive(bot, context, "RestManaPct");
     if (target == 0)
         return false;
-    // Non-mana classes (warriors/rogues) never drink.
-    if (bot->GetMaxPower(POWER_MANA) == 0)
+    // Non-mana classes (warriors/rogues, or a Hero bot with such a profile) never drink.
+    if (!DcPartyState::UsesManaPool(bot))
         return false;
     return bot->GetPowerPct(POWER_MANA) < static_cast<float>(target);
 }

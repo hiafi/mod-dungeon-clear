@@ -2611,7 +2611,7 @@ bool DungeonClearWalkBackAction::Execute(Event /*event*/)
     // From here and not by yielding: for the tank, everything below this rung drives at
     // the next boss. Without supplies it walks on.
     bool const hungry = bot->GetHealthPct() < REST_HP_PCT;
-    bool const thirsty = bot->GetMaxPower(POWER_MANA) && bot->GetPowerPct(POWER_MANA) < REST_MANA_PCT;
+    bool const thirsty = DcPartyState::UsesManaPool(bot) && bot->GetPowerPct(POWER_MANA) < REST_MANA_PCT;
     if ((hungry && botAI->DoSpecificAction("food", Event(), /*silent*/ true)) ||
         (thirsty && botAI->DoSpecificAction("drink", Event(), /*silent*/ true)))
         return true;
