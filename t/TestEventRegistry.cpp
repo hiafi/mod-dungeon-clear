@@ -17,6 +17,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonClearRouteRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
@@ -2711,4 +2712,37 @@ TEST(DungeonEventIntegrityTest, RazorfenDownsGongRingsOnceAndTutenkashIsApproach
         for (EventStep const& s : ev->steps)
             EXPECT_NE(s.goEntry, D::GO_COLDBRINGERS_PHYLACTERY) << id;
     }
+}
+
+// Maraudon (349): one event, the room pre-clear gate (it stands down when the room
+// reads empty). No boss has a hold, a seal or a door, and no step on the map talks
+// to, uses or targets the hard mode's pieces (rule 127: the Bound Spirit, the five
+// ghosts) or the instance's death summons; no step casts a spell or uses an item
+// (the amulets, the Scepter).
+TEST(DungeonEventIntegrityTest, MaraudonHasOnlyTheRoomGateAndNeverTheHardMode)
+{
+    namespace M = DcMaraudon;
+    std::vector<DungeonEvent const*> mine;
+    for (DungeonEvent const& ev : DungeonEventRegistry::AllEvents())
+        if (ev.mapId == M::MAP_ID)
+            mine.push_back(&ev);
+    ASSERT_EQ(mine.size(), 1u);
+    DungeonEvent const* gate = DungeonEventRegistry::Find(M::MAP_ID, M::EVENT_ROOM_AGGRO);
+    ASSERT_NE(gate, nullptr);
+    EXPECT_EQ(gate, mine[0]);
+    EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
+    EXPECT_FALSE(gate->persistent);
+
+    uint32 const never[] = { M::NPC_ZAETAR_BOUND_SPIRIT, M::NPC_SPIRIT_OF_GELK, M::NPC_SPIRIT_OF_KOLK,
+                             M::NPC_SPIRIT_OF_MAGRA, M::NPC_SPIRIT_OF_MARAUDOS, M::NPC_SPIRIT_OF_VENG,
+                             M::NPC_CELEBRAS_REDEEMED, M::NPC_ZAETARS_SPIRIT };
+    for (DungeonEvent const* ev : mine)
+        for (EventStep const& step : ev->steps)
+        {
+            for (uint32 entry : never)
+                EXPECT_NE(step.creatureEntry, entry) << ev->name;
+            EXPECT_EQ(step.spellId, 0u) << ev->name;
+            EXPECT_EQ(step.itemId, 0u) << ev->name;
+            EXPECT_EQ(step.goEntry, 0u) << ev->name;
+        }
 }

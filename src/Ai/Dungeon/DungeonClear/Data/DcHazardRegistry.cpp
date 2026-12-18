@@ -122,11 +122,11 @@ namespace
     // route defence here.
     //
     // NOT registered: entry 12221 "Noxious Slime" (27 spawns, same instance).
-    // Its creature_template_addon auras column is NULL — it carries no permanent
+    // Its creature_template_addon auras column is NULL: it carries no permanent
     // pulse at all, and it runs at normal speed. Its only ground threat is the
-    // Noxious Cloud it shares with the sludge, which is a pool row, not a creature
-    // row. Giving it a creature keep-out would fence off a mob that is not actually
-    // emitting anything.
+    // Noxious Cloud it casts in combat, which is a pool row, not a creature row
+    // (the sludge has no SmartAI and never casts it). Giving it a creature
+    // keep-out would fence off a mob that is not actually emitting anything.
     // Utgarde Keep (map 574), entry 23997 "Ingvar Throw Dummy" — Ingvar the
     // Plunderer's thrown axe, phase 2 only. boss_ingvar_the_plunderer casts 42749
     // "Throw Axe", which SUMMONS this dummy and (JustSummoned) sends it to a
@@ -344,18 +344,21 @@ namespace
     // damage to a bot that just stands where it was fighting, against the ~2-3k HP
     // a party member has in the 45-49 bracket.
     //
-    // BOTH slimes drop it, and both drop it twice over:
-    //   * Noxious Slime (12221, 27 spawns) — SmartAI event 9 SMART_EVENT_RANGE,
-    //     rangeMax 5, repeat 10-15s, and event 6 on death.
-    //   * Creeping Sludge (12222, 24 spawns) — the same pair, repeat 22-26s.
-    // target_type 1 is SMART_TARGET_SELF, so the pool always lands under the mob,
-    // which is to say under whoever is meleeing it — and then again on the corpse,
-    // under whoever stops to loot. That on-death copy is the Destroyed Sentinel
-    // failure exactly: the party has won the fight, combat has dropped, and nothing
-    // else in the AI has any reason to move them off 151/s.
+    // Only the Noxious Slime casts it, and only in combat (live smart_scripts,
+    // SELECT 2026-12-17; Maraudon build FACTS-STOCK flag 14):
+    //   * Noxious Slime (12221, 27 spawns): one SmartAI row, event 0
+    //     SMART_EVENT_UPDATE_IC, first cast 1-7s into the fight, repeat 10-15s.
+    //     No death cast.
+    //   * Creeping Sludge (12222, 24 spawns): no AIName and no SmartAI rows; its
+    //     only threat is the Poison Shock aura above. It never drops the cloud.
+    // target_type 1 is SMART_TARGET_SELF, so the pool always lands under the slime,
+    // which is to say under whoever is meleeing it, and it outlives the fight by
+    // up to 20s: a slime killed seconds after a cast leaves the pool under the
+    // party once combat has dropped. That leftover is the Destroyed Sentinel
+    // failure: the fight is won and nothing else in the AI has any reason to move
+    // them off 151/s.
     //
-    // One row covers both creatures because the pool is keyed on the spell, not on
-    // whatever died to make it.
+    // The row is keyed on the spell, not on the caster.
     //
     // Sizing follows the Cloud of Disease row above unchanged — same 5yd aura, same
     // 8/5 split, same 3yd gap to the 11yd retreat aim point. Do not raise `radius`
@@ -365,8 +368,7 @@ namespace
     // the party is still fighting. It settles rather than ping-pongs because the
     // DynamicObject stays at the cast point while the mob keeps chasing: melee
     // clear to 11yd, the slime walks off its own pool after them, and they
-    // re-engage on clean ground. The Creeping Sludge's 2.0 yd/s makes that
-    // separation slow but certain.
+    // re-engage on clean ground.
     // Azjol-Nerub (map 601), spells 53400 (normal) and 59419 (heroic) "Acid
     // Cloud" — Hadronox's ground pool, and the longest-lived one on the clear.
     // From Spell.dbc: Effect[0] = 27 SPELL_EFFECT_PERSISTENT_AREA_AURA applying
@@ -621,7 +623,7 @@ namespace
         //                   radius  zBand  vacate  hold  slack
         // Cloud of Disease — the pool a dying Diseased Ghoul (10495) leaves.
         { 289, 17742, 8.0f, 6.0f, 5.0f, 2.0f, 6.0f },
-        // Noxious Cloud — dropped in combat AND on death by both Maraudon slimes.
+        // Noxious Cloud: cast in combat by Maraudon's Noxious Slime (12221) only.
         { 349, 21070, 8.0f, 6.0f, 5.0f, 2.0f, 6.0f },
         // Acid Cloud — Hadronox, normal (707/s) and heroic (1414/s), 90s each.
         { 601, 53400, 8.0f, 6.0f, 5.0f, 2.0f, 6.0f },

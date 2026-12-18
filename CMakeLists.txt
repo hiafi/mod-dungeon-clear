@@ -212,7 +212,7 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 #    BossRosterRegistry) and any wing layout (Register<Dungeon>Wings, aggregated
 #    by DungeonWingRegistry) moved in alongside the event rows, built with the
 #    shared DcRoster helpers in Data/Events/DungeonRosterBuilders.h. NEW file:
-#    Data/Events/MaraudonEvents.cpp — wings-only definition unit for map 349.)
+#    Data/Events/MaraudonEvents.cpp: the definition unit for map 349.)
 # Action/DcActionShared.{h,cpp}, Action/DcAdvanceAction.cpp,
 # Action/DcEngageActions.cpp, Action/DcPullActions.cpp,
 # Action/DcFollowerActions.cpp
@@ -1086,3 +1086,9 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 #    held to Plaguemaw's death, one gong ring, Tuten'kash at the web spot,
 #    Mordresh at his mound's foot, the rare finished by its roll or kill flag
 #    (DungeonBossInfo's alt GetData pair), the room pre-clears, the heroic row.)
+
+# New files added: Data/Events/MaraudonData.h, t/TestMaraudon.cpp
+#   (Maraudon, map 349 - the rework's three Finder sections and the whole
+#    dungeon as run wings, Rotgrip back in the clear (Pristine's first), Meshlok
+#    the rare finished by its roll or kill flag, Celebras ending Purple, the room
+#    pre-clears, the heroic rows.)

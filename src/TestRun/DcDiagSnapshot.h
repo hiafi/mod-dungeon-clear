@@ -247,7 +247,8 @@ namespace DcDiag
         std::string name;
         std::string kind;         // "boss" | "objective"
         std::string status;       // "dead" | "skipped" | "alive" | "missing"
-        std::string doneVia;      // "" | "mask" | "bossState" | "anchor" — WHICH path
+        std::string doneVia;      // "" | "mask" | "bossState" | "instanceData" | "instanceDataAlt" |
+                                  // "anchor": WHICH path
         std::int32_t encounterIndex = -1;
         float x = 0.f, y = 0.f, z = 0.f;
         bool isTarget = false;    // the run's current NextDungeonBoss

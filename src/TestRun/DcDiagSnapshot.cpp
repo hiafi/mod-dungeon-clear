@@ -691,7 +691,9 @@ namespace DcDiag
                      via != DcAnchorDoneVia::None)
             {
                 done = true;
-                b.doneVia = via == DcAnchorDoneVia::BossState ? "bossState" : "instanceData";
+                b.doneVia = via == DcAnchorDoneVia::BossState     ? "bossState"
+                            : via == DcAnchorDoneVia::InstanceDataAlt ? "instanceDataAlt"
+                                                                      : "instanceData";
             }
 
             // Same ladder DcBossesAction paints the panel rows with, so the

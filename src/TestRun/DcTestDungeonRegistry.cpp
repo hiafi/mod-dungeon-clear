@@ -18,6 +18,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/BlackfathomDeepsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
@@ -175,13 +176,24 @@ namespace DcTestDungeonRegistry
             // fight, and the global 600s covers the 2,373yd of route.
             { "zf",              "Zul'Farrak",                    209,  1213.52f,   841.59f,    8.93f, 6.090f, 46,
               "", /*heroicLevel*/ 60 },
-            // Maraudon: the whole dungeon, then its three dungeon-finder wings at
-            // their lfg_dungeon_template entrances (see MaraudonEvents). The row's
-            // token IS the run wing; `maraudon` clears all of it.
-            { "maraudon",        "Maraudon",                      349,  1019.69f,  -458.31f,  -43.43f, 0.310f, 48, "" },
-            { "mara-orange",     "Maraudon: Orange Crystals",     349,  1019.69f,  -458.31f,  -43.43f, 0.310f, 46, "Orange" },
-            { "mara-purple",     "Maraudon: Purple Crystals",     349,   752.91f,  -616.53f,  -33.11f, 1.370f, 46, "Purple" },
-            { "mara-pw",         "Maraudon: Pristine Waters",     349,   495.70f,    17.34f,  -96.31f, 3.119f, 48, "Pristine Waters" },
+            // Maraudon: the whole dungeon, then its three Finder sections at their
+            // lfg_dungeon_template entrances (see MaraudonEvents). The row's token IS
+            // the run wing; `maraudon` clears all of it from the Orange portal. Each
+            // row at its section's boss level (Orange 46, Purple 44 to 46, Pristine
+            // 48; the whole run 48); heroic (the rework's own, level-60 bosses,
+            // Finder 338-340) at the classic cap. `mara-pristine` aliases `mara-pw`.
+            { "maraudon",        "Maraudon",                      349,  DcMaraudon::START_ORANGE.x,
+              DcMaraudon::START_ORANGE.y, DcMaraudon::START_ORANGE.z, DcMaraudon::START_ORANGE.o,
+              DcMaraudon::RUN_LEVEL_WHOLE, "", DcMaraudon::HEROIC_LEVEL },
+            { "mara-orange",     "Maraudon: Orange Crystals",     349,  DcMaraudon::START_ORANGE.x,
+              DcMaraudon::START_ORANGE.y, DcMaraudon::START_ORANGE.z, DcMaraudon::START_ORANGE.o,
+              DcMaraudon::RUN_LEVEL_ORANGE, "Orange", DcMaraudon::HEROIC_LEVEL },
+            { "mara-purple",     "Maraudon: Purple Crystals",     349,  DcMaraudon::START_PURPLE.x,
+              DcMaraudon::START_PURPLE.y, DcMaraudon::START_PURPLE.z, DcMaraudon::START_PURPLE.o,
+              DcMaraudon::RUN_LEVEL_PURPLE, "Purple", DcMaraudon::HEROIC_LEVEL },
+            { "mara-pw",         "Maraudon: Pristine Waters",     349,  DcMaraudon::START_PRISTINE.x,
+              DcMaraudon::START_PRISTINE.y, DcMaraudon::START_PRISTINE.z, DcMaraudon::START_PRISTINE.o,
+              DcMaraudon::RUN_LEVEL_PRISTINE, "Pristine Waters", DcMaraudon::HEROIC_LEVEL },
             { "st",              "The Temple of Atal'Hakkar",     109,  -319.24f,    99.90f, -131.85f, 3.190f, 52, "" },
             // Blackrock Depths is several dungeons on one map (see
             // BlackrockDepthsEvents), the reworked dungeon's four Finder
@@ -403,6 +415,7 @@ namespace DcTestDungeonRegistry
             { "sm-s2", "sm-lib" },  // Scarlet Monastery Finder section 2, the Library
             { "sm-s3", "sm-arm" },  // Scarlet Monastery Finder section 3, the Armory
             { "sm-s4", "sm-cath" }, // Scarlet Monastery Finder section 4, the Cathedral
+            { "mara-pristine", "mara-pw" }, // Maraudon's Pristine Waters section, spelled out
         };
         return aliases;
     }

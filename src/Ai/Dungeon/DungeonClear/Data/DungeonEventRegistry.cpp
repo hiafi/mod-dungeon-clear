@@ -599,6 +599,7 @@ namespace
             RegisterWailingCavernsEvents(t);
             RegisterRazorfenKraulEvents(t);
             RegisterBlackfathomDeepsEvents(t);
+            RegisterMaraudonEvents(t);
             RegisterStratholmeEvents(t);
             RegisterUldamanEvents(t);
             RegisterDireMaulEvents(t);
