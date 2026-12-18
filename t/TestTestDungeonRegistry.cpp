@@ -14,6 +14,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
@@ -55,8 +56,8 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
     // WotLK rows 80. Classic dungeons have no stock heroic difficulty, so 0,
     // except a rework whose heroic is offered to the bots: the classic cap, 60.
     // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery, The Stockade,
-    // Dire Maul, Wailing Caverns, Razorfen Kraul, Blackfathom Deeps, Razorfen Downs
-    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34, 429, 43, 47, 48, 129};
+    // Dire Maul, Wailing Caverns, Razorfen Kraul, Blackfathom Deeps, Razorfen Downs, Maraudon
+    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34, 429, 43, 47, 48, 129, 349};
     std::set<std::uint32_t> const tbcMaps =
         {543, 542, 547, 546, 557, 558, 556, 560, 555, 545, 540, 269, 553, 554, 552, 585};
     std::set<std::uint32_t> const wotlkMaps =
@@ -702,6 +703,43 @@ TEST(DcTestDungeonRegistryTest, WingSplitMapsHaveWingTokens)
         if (row.mapId == 349 && *row.wing)
             ++maraRows;
     EXPECT_EQ(maraRows, 3);
+}
+
+TEST(DcTestDungeonRegistryTest, MaraudonSectionsRunAtTheirLevelsAndHeroicAtSixty)
+{
+    // Each section at its Finder start and its bosses' level (Orange 46, Purple 44
+    // to 46, Pristine 48; the whole run 48 from the Orange portal), heroic (the
+    // rework's own, Finder 338-340) at the classic cap. `mara-pristine` spells out
+    // `mara-pw`.
+    namespace M = DcMaraudon;
+    struct Want
+    {
+        char const* token;
+        M::Start start;
+        std::uint32_t level;
+        char const* wing;
+    };
+    Want const rows[] = {
+        { "maraudon", M::START_ORANGE, M::RUN_LEVEL_WHOLE, "" },
+        { "mara-orange", M::START_ORANGE, M::RUN_LEVEL_ORANGE, "Orange" },
+        { "mara-purple", M::START_PURPLE, M::RUN_LEVEL_PURPLE, "Purple" },
+        { "mara-pw", M::START_PRISTINE, M::RUN_LEVEL_PRISTINE, "Pristine Waters" },
+    };
+    for (Want const& w : rows)
+    {
+        Row const* row = Find(w.token);
+        ASSERT_NE(row, nullptr) << w.token;
+        EXPECT_EQ(row->mapId, M::MAP_ID) << w.token;
+        EXPECT_FLOAT_EQ(row->x, w.start.x) << w.token;
+        EXPECT_FLOAT_EQ(row->y, w.start.y) << w.token;
+        EXPECT_FLOAT_EQ(row->z, w.start.z) << w.token;
+        EXPECT_FLOAT_EQ(row->o, w.start.o) << w.token;
+        EXPECT_EQ(row->recommendedLevel, w.level) << w.token;
+        EXPECT_EQ(row->heroicLevel, M::HEROIC_LEVEL) << w.token;
+        EXPECT_STREQ(row->wing, w.wing) << w.token;
+    }
+    EXPECT_STREQ(DcTestDungeonRegistry::AliasTarget("mara-pristine"), "mara-pw");
+    EXPECT_EQ(DcTestDungeonRegistry::AliasTarget("mara-pw"), nullptr);
 }
 
 TEST(DcTestDungeonRegistryTest, UnknownLookupsReturnNull)

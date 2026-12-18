@@ -15,6 +15,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
@@ -1505,43 +1506,114 @@ TEST(BossRosterRegistryTest, SethekkAnzuSweepSpansTheWholeAnteChamber)
     EXPECT_NEAR(ev->steps[settleIdx].y, 288.0f, 1.0f);
 }
 
-// --- Apply: Maraudon drops Rotgrip ---------------------------------------
+// --- Apply: Maraudon, the rework (MaraudonEvents) -------------------------
 
-// Rotgrip lives in the Pristine Waters lake — open water the party cannot be
-// navigated to — so he is removed from the clear entirely. The rest of the
-// Maraudon roster must survive the patch untouched and stay in clear order.
-TEST(BossRosterRegistryTest, MaraudonDropsRotgrip)
+// The derived roster as BossSpawnIndex emits it: the eight encounter bosses on
+// their DBC bits 0-7 (Meshlok has no encounter row). The patch re-adds Rotgrip
+// (s7 #12 A: back in the clear, at the shallows S0 moved him to) and Gizlock at
+// their S0 spots, adds Meshlok the rare, and orders the whole run on the route's
+// key: Rotgrip first of Pristine (s7 #10 A), Meshlok between Vyletongue and
+// Celebras, Celebras last of Purple (#11 A).
+namespace
 {
-    // The auto-derived Maraudon list as BossSpawnIndex emits it (DBC bits).
-    std::vector<DungeonBossInfo> base = {
-        Boss(13282, 0, "Noxxion", 349),
-        Boss(12258, 1, "Razorlash", 349),
-        Boss(12236, 2, "Lord Vyletongue", 349),
-        Boss(12225, 3, "Celebras the Cursed", 349),
-        Boss(12203, 4, "Landslide", 349),
-        Boss(13601, 5, "Tinkerer Gizlock", 349),
-        Boss(13596, 6, "Rotgrip", 349),
-        Boss(12201, 7, "Princess Theradras", 349),
-    };
+    std::vector<DungeonBossInfo> MaraRoster(Difficulty difficulty = DUNGEON_DIFFICULTY_NORMAL)
+    {
+        std::vector<DungeonBossInfo> base = {
+            Boss(13282, 0, "Noxxion", 349),
+            Boss(12258, 1, "Razorlash", 349),
+            Boss(12236, 2, "Lord Vyletongue", 349),
+            Boss(12225, 3, "Celebras the Cursed", 349),
+            Boss(12203, 4, "Landslide", 349),
+            Boss(13601, 5, "Tinkerer Gizlock", 349),
+            Boss(13596, 6, "Rotgrip", 349),
+            Boss(12201, 7, "Princess Theradras", 349),
+        };
+        return BossRosterRegistry::Apply(349, DcDiffKey::Dungeon(difficulty), base);
+    }
+}
 
-    std::vector<DungeonBossInfo> const out =
-        BossRosterRegistry::Apply(349, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
+TEST(BossRosterRegistryTest, MaraudonRosterRunsTheRouteWithRotgripBackIn)
+{
+    namespace M = DcMaraudon;
+    EXPECT_TRUE(BossRosterRegistry::HasPatch(M::MAP_ID));
+    for (Difficulty const difficulty : { DUNGEON_DIFFICULTY_NORMAL, DUNGEON_DIFFICULTY_HEROIC })
+    {
+        std::vector<DungeonBossInfo> const out = MaraRoster(difficulty);
+        ASSERT_EQ(out.size(), 9u) << difficulty;
+        uint32 const route[] = { M::NPC_NOXXION, M::NPC_RAZORLASH, M::NPC_VYLETONGUE, M::NPC_MESHLOK,
+                                 M::NPC_CELEBRAS, M::NPC_ROTGRIP, M::NPC_LANDSLIDE, M::NPC_GIZLOCK,
+                                 M::NPC_THERADRAS };
+        for (size_t i = 0; i < std::size(route); ++i)
+            EXPECT_EQ(out[i].entry, route[i]) << "position " << i << " difficulty " << difficulty;
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            EXPECT_EQ(out[i].orderOverride, static_cast<int32>(i + 1)) << out[i].name;
+            EXPECT_EQ(out[i].kind, DungeonAnchorKind::Boss) << out[i].name;
+            EXPECT_FALSE(out[i].skipByDesign) << out[i].name;
+            EXPECT_FALSE(out[i].optionalByDesign) << out[i].name;
+        }
+    }
 
-    EXPECT_TRUE(BossRosterRegistry::HasPatch(349));
-    EXPECT_EQ(Find(out, 13596), nullptr)
-        << "Rotgrip is unreachable (open water) — he must not be in the clear list";
-    ASSERT_EQ(out.size(), base.size() - 1);
+    // Every encounter boss keeps its own DBC bit: the completion mask and the
+    // section masks read them (heroic 1185-1192 copy the bits).
+    std::vector<DungeonBossInfo> const out = MaraRoster();
+    std::pair<uint32, uint32> const bits[] = { { M::NPC_NOXXION, M::SLOT_NOXXION },
+                                               { M::NPC_RAZORLASH, M::SLOT_RAZORLASH },
+                                               { M::NPC_VYLETONGUE, M::SLOT_VYLETONGUE },
+                                               { M::NPC_CELEBRAS, M::SLOT_CELEBRAS },
+                                               { M::NPC_LANDSLIDE, M::SLOT_LANDSLIDE },
+                                               { M::NPC_GIZLOCK, M::SLOT_GIZLOCK },
+                                               { M::NPC_ROTGRIP, M::SLOT_ROTGRIP },
+                                               { M::NPC_THERADRAS, M::SLOT_THERADRAS } };
+    for (auto const& [entry, bit] : bits)
+    {
+        DungeonBossInfo const* b = Find(out, entry);
+        ASSERT_NE(b, nullptr) << entry;
+        EXPECT_EQ(b->encounterIndex, bit) << entry;
+        EXPECT_EQ(b->doneBossStateIndex, -1) << entry;
+    }
 
-    // Everything else survives, in DBC-bit order — the patch removes only.
-    uint32 const expected[] = {13282, 12258, 12236, 12225, 12203, 13601, 12201};
-    for (size_t i = 0; i < out.size(); ++i)
-        EXPECT_EQ(out[i].entry, expected[i]) << "clear order changed at slot " << i;
+    // Rotgrip and Gizlock stand at S0's spots, whatever the spawn rows read.
+    DungeonBossInfo const* rotgrip = Find(out, M::NPC_ROTGRIP);
+    EXPECT_NEAR(rotgrip->x, M::ROTGRIP_SPOT.x, 0.01f);
+    EXPECT_NEAR(rotgrip->y, M::ROTGRIP_SPOT.y, 0.01f);
+    EXPECT_NEAR(rotgrip->z, M::ROTGRIP_SPOT.z, 0.01f);
+    DungeonBossInfo const* gizlock = Find(out, M::NPC_GIZLOCK);
+    EXPECT_NEAR(gizlock->x, M::GIZLOCK_SPOT.x, 0.01f);
+    EXPECT_NEAR(gizlock->y, M::GIZLOCK_SPOT.y, 0.01f);
+    EXPECT_NEAR(gizlock->z, M::GIZLOCK_SPOT.z, 0.01f);
+}
 
-    // Princess Theradras (the real end boss, one bit after Rotgrip) must keep
-    // her own kill-bit: removing Rotgrip must not renumber anything.
-    DungeonBossInfo const* princess = Find(out, 12201);
-    ASSERT_NE(princess, nullptr);
-    EXPECT_EQ(princess->encounterIndex, 7u);
+// Meshlok: no slot and no bit (s7 #13 A). Finished by the saved roll reading absent
+// (the record's "instanceData": the rare untested) or by his kill flag (data 101,
+// "instanceDataAlt"), so an absent rare is never a stall and a despawned corpse
+// never makes him a target again; not optional (an optional anchor starts skipped
+// and the run would pass him when he is up).
+TEST(BossRosterRegistryTest, MaraudonRareFinishesOnTheRollOrTheKillFlag)
+{
+    namespace M = DcMaraudon;
+    std::vector<DungeonBossInfo> const out = MaraRoster();
+    DungeonBossInfo const* rare = Find(out, M::NPC_MESHLOK);
+    ASSERT_NE(rare, nullptr);
+    EXPECT_EQ(rare->kind, DungeonAnchorKind::Boss);
+    EXPECT_GE(rare->encounterIndex, 32u);   // never Noxxion's bit 0
+    EXPECT_FALSE(rare->optionalByDesign);
+    EXPECT_EQ(rare->orderOverride, M::ORDER_MESHLOK);
+    EXPECT_EQ(rare->doneBossStateIndex, -1);
+    EXPECT_EQ(rare->doneInstanceDataId, static_cast<int32>(M::DATA_MESHLOK_ROLL));
+    EXPECT_EQ(rare->doneInstanceDataValue, M::RARE_ABSENT);
+    EXPECT_EQ(rare->doneInstanceDataAltId, static_cast<int32>(M::DATA_MESHLOK_KILLED));
+    EXPECT_EQ(rare->doneInstanceDataAltValue, 1u);
+    EXPECT_NEAR(rare->x, M::MESHLOK_SPOT.x, 0.01f);
+    EXPECT_NEAR(rare->y, M::MESHLOK_SPOT.y, 0.01f);
+    EXPECT_NEAR(rare->z, M::MESHLOK_SPOT.z, 0.01f);
+    // roll, kill flag
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, M::RARE_ABSENT, 0), DcAnchorDoneVia::InstanceData);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, M::RARE_PRESENT, 1), DcAnchorDoneVia::InstanceDataAlt);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, M::RARE_PRESENT, 0), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, /*unrolled*/ 0, 0), DcAnchorDoneVia::None);
+    // A boss state of DONE means nothing to him (no slot).
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, M::STATE_DONE, M::RARE_PRESENT, 0), DcAnchorDoneVia::None);
 }
 
 // Utgarde Keep (574): the three forge objectives must sort AHEAD of all three
@@ -2622,7 +2694,7 @@ TEST(BossRosterRegistryTest, RazorfenDownsRareFinishesOnTheRollOrTheKillFlag)
     EXPECT_NEAR(rare->y, D::RAGGLESNOUT_SPAWN.y, 0.01f);
     // roll, kill flag
     EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, D::RARE_ABSENT, 0), DcAnchorDoneVia::InstanceData);
-    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, D::RARE_PRESENT, 1), DcAnchorDoneVia::InstanceData);
+    EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, D::RARE_PRESENT, 1), DcAnchorDoneVia::InstanceDataAlt);
     EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, D::RARE_PRESENT, 0), DcAnchorDoneVia::None);
     EXPECT_EQ(AnchorDoneByInstanceValues(*rare, 0, /*unrolled*/ 0, 0), DcAnchorDoneVia::None);
     // A boss state of DONE means nothing to him (no slot).
@@ -2642,5 +2714,5 @@ TEST(BossRosterRegistryTest, AltInstanceDataIsOffByDefault)
     EXPECT_EQ(AnchorDoneByInstanceValues(b, 0, 2, 1), DcAnchorDoneVia::None);
     b.doneInstanceDataAltId = 9;
     b.doneInstanceDataAltValue = 1;
-    EXPECT_EQ(AnchorDoneByInstanceValues(b, 0, 2, 1), DcAnchorDoneVia::InstanceData);
+    EXPECT_EQ(AnchorDoneByInstanceValues(b, 0, 2, 1), DcAnchorDoneVia::InstanceDataAlt);
 }

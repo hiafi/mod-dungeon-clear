@@ -17,6 +17,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
@@ -147,46 +148,89 @@ TEST(DcRunWingTest, DireMaulStaysProximity)
 
 TEST(DcRunWingTest, MaraudonLfgWingsAndWholeDungeonDefault)
 {
-    // The dungeon finder queues Maraudon's three wings separately; a Pristine
-    // Waters group lands in the inner waters, so its run must start at Landslide
-    // rather than walk back out to Noxxion (bit 0).
-    constexpr uint32 MARA = 349;
-    DungeonWingLayout const* layout = DungeonWingRegistry::Get(MARA);
+    // The dungeon finder queues Maraudon's three sections separately (normal 26,
+    // 272, 273; heroic 338-340); a Pristine Waters group lands in the inner waters,
+    // so its run must start at Rotgrip rather than walk back out to Noxxion (bit 0).
+    namespace M = DcMaraudon;
+    DungeonWingLayout const* layout = DungeonWingRegistry::Get(M::MAP_ID);
     ASSERT_NE(layout, nullptr);
     EXPECT_TRUE(layout->isolated);
     EXPECT_EQ(layout->select, WingSelect::Explicit);
+    ASSERT_EQ(layout->wings.size(), 4u);
 
-    ASSERT_NE(DungeonWingRegistry::WingForLfgDungeon(MARA, 26), nullptr);
-    EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(MARA, 26)->token, "mara-orange");
-    ASSERT_NE(DungeonWingRegistry::WingForLfgDungeon(MARA, 272), nullptr);
-    EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(MARA, 272)->token, "mara-purple");
-    DungeonWing const* pw = DungeonWingRegistry::WingForLfgDungeon(MARA, 273);
-    ASSERT_NE(pw, nullptr);
-    EXPECT_EQ(pw->token, "mara-pw");
-
-    // The roster after the Rotgrip patch, in DBC-bit order.
-    std::vector<DungeonBossInfo> const roster = {
-        Boss(13282, 0, 0, 0, 0, MARA), Boss(12258, 1, 0, 0, 0, MARA),
-        Boss(12236, 2, 0, 0, 0, MARA), Boss(12225, 3, 0, 0, 0, MARA),
-        Boss(12203, 4, 0, 0, 0, MARA), Boss(13601, 5, 0, 0, 0, MARA),
-        Boss(12201, 7, 0, 0, 0, MARA),
+    struct Want
+    {
+        char const* token;
+        uint32 lfg;
+        uint32 lfgHeroic;
+        uint32 terminal;
+        uint32 mask;
     };
-    std::vector<DungeonBossInfo> const pwList = DcRunWing::FilterToWing(roster, *pw);
-    ASSERT_EQ(pwList.size(), 3u);
-    EXPECT_EQ(pwList[0].entry, 12203u);   // Landslide first
-    EXPECT_EQ(pwList[1].entry, 13601u);   // Tinkerer Gizlock
-    EXPECT_EQ(pwList[2].entry, 12201u);   // Princess Theradras
+    Want const sections[] = {
+        { "mara-orange", M::LFG_ORANGE, M::LFG_ORANGE_HEROIC, M::NPC_RAZORLASH, 0x03u },
+        { "mara-purple", M::LFG_PURPLE, M::LFG_PURPLE_HEROIC, M::NPC_CELEBRAS, 0x0Cu },
+        { "mara-pw", M::LFG_PRISTINE, M::LFG_PRISTINE_HEROIC, M::NPC_THERADRAS, 0xF0u },
+    };
+    for (Want const& w : sections)
+    {
+        DungeonWing const* wing = DungeonWingRegistry::FindWing(*layout, w.token);
+        ASSERT_NE(wing, nullptr) << w.token;
+        EXPECT_EQ(wing->lfgDungeonId, w.lfg) << w.token;
+        EXPECT_EQ(wing->lfgHeroicDungeonId, w.lfgHeroic) << w.token;
+        EXPECT_EQ(wing->terminalBossEntry, w.terminal) << w.token;
+        EXPECT_EQ(wing->encounterMask, w.mask) << w.token;
+        ASSERT_NE(DungeonWingRegistry::WingForLfgDungeon(M::MAP_ID, w.lfg), nullptr) << w.token;
+        EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(M::MAP_ID, w.lfg)->token, w.token);
+        ASSERT_NE(DungeonWingRegistry::WingForLfgDungeon(M::MAP_ID, w.lfgHeroic), nullptr) << w.token;
+        EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(M::MAP_ID, w.lfgHeroic)->token, w.token);
+    }
+    // The three section masks split the eight bits with no overlap.
+    EXPECT_EQ(M::ENCOUNTER_MASK_ORANGE | M::ENCOUNTER_MASK_PURPLE | M::ENCOUNTER_MASK_PRISTINE, 0xFFu);
+    EXPECT_EQ(M::ENCOUNTER_MASK_ORANGE & M::ENCOUNTER_MASK_PURPLE, 0u);
+    EXPECT_EQ(M::ENCOUNTER_MASK_PURPLE & M::ENCOUNTER_MASK_PRISTINE, 0u);
 
-    // No choice made: the default wing is the whole dungeon, every boss kept.
+    // The roster after the patch (MaraudonEvents), in route order.
+    std::vector<DungeonBossInfo> base = {
+        Boss(M::NPC_NOXXION, 0, 0, 0, 0, M::MAP_ID),   Boss(M::NPC_RAZORLASH, 1, 0, 0, 0, M::MAP_ID),
+        Boss(M::NPC_VYLETONGUE, 2, 0, 0, 0, M::MAP_ID), Boss(M::NPC_CELEBRAS, 3, 0, 0, 0, M::MAP_ID),
+        Boss(M::NPC_LANDSLIDE, 4, 0, 0, 0, M::MAP_ID), Boss(M::NPC_GIZLOCK, 5, 0, 0, 0, M::MAP_ID),
+        Boss(M::NPC_ROTGRIP, 6, 0, 0, 0, M::MAP_ID),   Boss(M::NPC_THERADRAS, 7, 0, 0, 0, M::MAP_ID),
+    };
+    std::vector<DungeonBossInfo> const roster =
+        BossRosterRegistry::Apply(M::MAP_ID, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
+    ASSERT_EQ(roster.size(), 9u);
+
+    auto entries = [](std::vector<DungeonBossInfo> const& v)
+    {
+        std::vector<uint32> out;
+        for (DungeonBossInfo const& b : v)
+            out.push_back(b.entry);
+        return out;
+    };
+    // Pristine: Rotgrip first, then back along the trunk to Landslide, Gizlock and
+    // Theradras (s7 #10 A).
+    EXPECT_EQ(entries(DcRunWing::FilterToWing(roster, *DungeonWingRegistry::FindWing(*layout, "mara-pw"))),
+              (std::vector<uint32>{ M::NPC_ROTGRIP, M::NPC_LANDSLIDE, M::NPC_GIZLOCK, M::NPC_THERADRAS }));
+    // Purple: Meshlok rides between Vyletongue and Celebras, who ends it (#11 A).
+    EXPECT_EQ(entries(DcRunWing::FilterToWing(roster, *DungeonWingRegistry::FindWing(*layout, "mara-purple"))),
+              (std::vector<uint32>{ M::NPC_VYLETONGUE, M::NPC_MESHLOK, M::NPC_CELEBRAS }));
+    EXPECT_EQ(entries(DcRunWing::FilterToWing(roster, *DungeonWingRegistry::FindWing(*layout, "mara-orange"))),
+              (std::vector<uint32>{ M::NPC_NOXXION, M::NPC_RAZORLASH }));
+
+    // No choice made: the default wing is the whole dungeon, every anchor kept in
+    // route order.
     EXPECT_EQ(DcRunWing::ResolveFallback(*layout, nullptr), "maraudon");
     DungeonWing const* whole = DungeonWingRegistry::FindWing(*layout, "maraudon");
     ASSERT_NE(whole, nullptr);
-    EXPECT_EQ(DcRunWing::FilterToWing(roster, *whole).size(), roster.size());
+    EXPECT_EQ(whole->terminalBossEntry, 0u);
+    EXPECT_EQ(entries(DcRunWing::FilterToWing(roster, *whole)), entries(roster));
 
-    // Status labels still name each boss's region, not the whole-dungeon wing.
-    EXPECT_EQ(DungeonWingRegistry::WingOf(MARA, 12203)->token, "mara-pw");
-    EXPECT_EQ(DungeonWingRegistry::WingOf(MARA, 13282)->token, "mara-orange");
-    EXPECT_EQ(DungeonWingRegistry::WingOf(MARA, 12225)->token, "mara-purple");
+    // Status labels still name each boss's section, not the whole-dungeon wing.
+    EXPECT_EQ(DungeonWingRegistry::WingOf(M::MAP_ID, M::NPC_ROTGRIP)->token, "mara-pw");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(M::MAP_ID, M::NPC_LANDSLIDE)->token, "mara-pw");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(M::MAP_ID, M::NPC_NOXXION)->token, "mara-orange");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(M::MAP_ID, M::NPC_MESHLOK)->token, "mara-purple");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(M::MAP_ID, M::NPC_CELEBRAS)->token, "mara-purple");
 }
 
 TEST(DcRunWingTest, EveryIsolatedWingTokenHasACatalogueRowOnItsMap)

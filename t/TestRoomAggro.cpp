@@ -11,6 +11,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
@@ -2085,6 +2086,185 @@ TEST(RoomAggroRegistryTest, RazorfenDownsHasTwoRowsAndTheGate)
     EXPECT_EQ(RoomAggroRegistry::Find(RD::MAP_ID, RD::NPC_AMNENNAR), nullptr);
     EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(RD::MAP_ID));
     DungeonEvent const* gate = DungeonEventRegistry::Find(RD::MAP_ID, RD::EVENT_ROOM_AGGRO);
+    ASSERT_NE(gate, nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
+}
+
+// ===== Maraudon (349), the rework =====
+//
+// Spawns from the live world (2026-12-17) with the S0 rev's moves and hides applied
+// (Meshlok, Rotgrip and Gizlock at their new spots; the four Diemetradons at
+// Gizlock's ledge hidden). No boss calls or answers assistance, so each row lists
+// the units its boss report names, by entry; each pull-out sits under the closest
+// kept unit (wander and patrol included), so all are dragged out.
+namespace
+{
+    namespace MA = DcMaraudon;
+
+    struct MaraUnit
+    {
+        uint32 entry;
+        float x, y, z;
+        char const* name;
+    };
+
+    bool MaraKept(RoomAggroBoss const& r, MA::Point const& boss, MaraUnit const& u)
+    {
+        float const toBoss = std::sqrt((boss.x - u.x) * (boss.x - u.x) + (boss.y - u.y) * (boss.y - u.y) +
+                                       (boss.z - u.z) * (boss.z - u.z));
+        float const toRoom = RoomAggroRegistry::RoomDistance(r, boss.x, boss.y, boss.z, u.x, u.y, u.z);
+        return RoomAggroRegistry::InRoomBand(r, u.y) &&
+               RoomAggroRegistry::IsRoomTrashAt(r, u.entry, toRoom, toBoss, r.pullOutRadius);
+    }
+
+    RoomAggroBoss const* MaraRow(uint32 entry, float radius, float pullOut)
+    {
+        RoomAggroBoss const* r = RoomAggroRegistry::Find(MA::MAP_ID, entry);
+        EXPECT_NE(r, nullptr) << entry;
+        if (!r)
+            return nullptr;
+        EXPECT_FLOAT_EQ(r->radius, radius) << entry;
+        EXPECT_FLOAT_EQ(r->pullOutRadius, pullOut) << entry;
+        EXPECT_GT(r->pullOutRadius, 0.0f) << entry;
+        EXPECT_LT(r->pullOutRadius, r->radius) << entry;
+        EXPECT_FLOAT_EQ(r->skirtRadius, 0.0f) << entry;
+        EXPECT_FALSE(r->hasCampBox) << entry;
+        EXPECT_FALSE(r->hasYBand) << entry;
+        EXPECT_FALSE(r->hasRoomCenter) << entry;
+        return r;
+    }
+}
+
+// Noxxion (D1): the Vile Larvae on his pond's rim within 40 yd (29.8 to 39.7);
+// the three beyond stay for the route's own pulls.
+TEST(RoomAggroRegistryTest, MaraudonNoxxionClearsTheLarvaeOnTheRim)
+{
+    RoomAggroBoss const* r = MaraRow(MA::NPC_NOXXION, MA::NOXXION_ROOM_RADIUS, MA::NOXXION_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(r->memberEntries.size(), 1u);
+    EXPECT_EQ(r->memberEntries[0], MA::NPC_VILE_LARVA);
+    for (MaraUnit const& u : { MaraUnit{ 12218, 1102.86f, -201.505f, -74.7568f, "Larva 54447 (29.8yd)" },
+                               MaraUnit{ 12218, 1097.1f, -212.174f, -74.5568f, "Larva 54444 (39.7yd)" } })
+        EXPECT_TRUE(MaraKept(*r, MA::NOXXION_SPAWN, u)) << u.name;
+    EXPECT_FALSE(MaraKept(*r, MA::NOXXION_SPAWN, { 12218, 1091.68f, -208.849f, -74.6908f, "Larva 54391 (42.8yd)" }));
+}
+
+// Razorlash (D2): the five Constrictor Vines in the east arm (guids 54468-54472),
+// not the sixth at 65 yd nor the Barbed Lasher beside it.
+TEST(RoomAggroRegistryTest, MaraudonRazorlashClearsTheFiveVines)
+{
+    RoomAggroBoss const* r = MaraRow(MA::NPC_RAZORLASH, MA::RAZORLASH_ROOM_RADIUS, MA::RAZORLASH_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(r->memberEntries.size(), 1u);
+    EXPECT_EQ(r->memberEntries[0], MA::NPC_CONSTRICTOR_VINE);
+    for (MaraUnit const& u : { MaraUnit{ 12220, 980.792f, -54.4659f, -61.8292f, "Vine 54469 (44.4yd)" },
+                               MaraUnit{ 12220, 976.132f, -58.5746f, -61.828f, "Vine 54470" },
+                               MaraUnit{ 12220, 982.695f, -62.1626f, -61.8266f, "Vine 54468" },
+                               MaraUnit{ 12220, 954.335f, -61.6697f, -62.0561f, "Vine 54472" },
+                               MaraUnit{ 12220, 958.615f, -64.748f, -62.0542f, "Vine 54471 (58.2yd)" } })
+        EXPECT_TRUE(MaraKept(*r, MA::RAZORLASH_SPAWN, u)) << u.name;
+    for (MaraUnit const& u : { MaraUnit{ 12220, 952.156f, -69.6218f, -61.8973f, "Vine 54462 (65.2yd)" },
+                               MaraUnit{ 12219, 958.699f, -72.8189f, -61.8155f, "Lasher 54461" } })
+        EXPECT_FALSE(MaraKept(*r, MA::RAZORLASH_SPAWN, u)) << u.name;
+}
+
+// Vyletongue (D3): his four Shadowstalkers; the Noxious Slimes on the level below
+// and the Trickster pack beyond are not his room.
+TEST(RoomAggroRegistryTest, MaraudonVyletongueClearsHisFourShadowstalkers)
+{
+    RoomAggroBoss const* r = MaraRow(MA::NPC_VYLETONGUE, MA::VYLETONGUE_ROOM_RADIUS, MA::VYLETONGUE_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(r->memberEntries.size(), 1u);
+    EXPECT_EQ(r->memberEntries[0], MA::NPC_PUTRIDUS_SHADOWSTALKER);
+    for (MaraUnit const& u : { MaraUnit{ 11792, 740.936f, -204.986f, -47.6882f, "Stalker 54676 (16.7yd)" },
+                               MaraUnit{ 11792, 740.682f, -234.436f, -47.7354f, "Stalker 54675" },
+                               MaraUnit{ 11792, 721.642f, -227.507f, -47.166f, "Stalker 54586" },
+                               MaraUnit{ 11792, 721.573f, -211.075f, -47.166f, "Stalker 54585 (28.6yd)" } })
+        EXPECT_TRUE(MaraKept(*r, MA::VYLETONGUE_SPAWN, u)) << u.name;
+    for (MaraUnit const& u : { MaraUnit{ 12221, 775.214f, -216.535f, -64.5187f, "Slime 54572 (below)" },
+                               MaraUnit{ 11791, 710.02f, -201.638f, -47.166f, "Trickster 54627" } })
+        EXPECT_FALSE(MaraKept(*r, MA::VYLETONGUE_SPAWN, u)) << u.name;
+}
+
+// Meshlok (D4), only while the rare is up: the Lurker 54641, the Shambler's whole
+// patrol (15.6 to 38.2 yd), the Lurker 54645 and the patrolling Lurker 54652 at its
+// first point (the only part of its loop inside 40 yd), and the Sprite, Corruptor
+// and Trickster pack on his floor (R-1-BOT Minor 2); the units past 40 yd stay.
+TEST(RoomAggroRegistryTest, MaraudonMeshlokClearsTheCavernLurkersAndTheShambler)
+{
+    RoomAggroBoss const* r = MaraRow(MA::NPC_MESHLOK, MA::MESHLOK_ROOM_RADIUS, MA::MESHLOK_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    EXPECT_EQ(r->memberEntries.size(), 5u);
+    for (MaraUnit const& u : { MaraUnit{ 12223, 765.097f, -112.538f, -57.4167f, "Lurker 54641 (16.2yd)" },
+                               MaraUnit{ 12224, 750.866f, -86.8807f, -57.4595f, "Shambler 160507 nearest (15.6yd)" },
+                               MaraUnit{ 12224, 734.044f, -71.701f, -57.4977f, "Shambler 160507 farthest (38.2yd)" },
+                               MaraUnit{ 12223, 740.259f, -82.077f, -57.4152f, "Lurker 54645" },
+                               MaraUnit{ 12223, 731.105f, -76.9863f, -57.4987f, "Lurker 54652 (patrol point 1)" },
+                               MaraUnit{ 12216, 747.838f, -121.34f, -56.4993f, "Poison Sprite 54643 (29.2yd)" },
+                               MaraUnit{ 12216, 736.766f, -114.996f, -56.4388f, "Poison Sprite 54644 (32.2yd)" },
+                               MaraUnit{ 11791, 739.91f, -122.194f, -56.5653f, "Trickster 54640 (34.6yd)" },
+                               MaraUnit{ 12217, 750.224f, -129.533f, -56.3232f, "Corruptor 54642 (35.5yd)" },
+                               MaraUnit{ 11791, 742.923f, -127.961f, -56.2506f, "Trickster 54636 (37.4yd)" } })
+        EXPECT_TRUE(MaraKept(*r, MA::MESHLOK_SPOT, u)) << u.name;
+    for (MaraUnit const& u : { MaraUnit{ 12224, 719.899f, -83.8715f, -57.2155f, "Shambler 160511 (45.0yd)" },
+                               MaraUnit{ 12217, 755.625f, -53.8264f, -56.1086f, "Corruptor 54650 (43.3yd)" },
+                               MaraUnit{ 12223, 648.496f, -87.5465f, -57.4999f, "Lurker 54652 point 3 (115yd)" } })
+        EXPECT_FALSE(MaraKept(*r, MA::MESHLOK_SPOT, u)) << u.name;
+}
+
+// Landslide (D7, ORCH-NOTES): the Behemoths at the cave's south-west mouth,
+// 54658 on the lane frame's south edge (the D7 note), 55098 at its patrol's head
+// and 54664 beside them, and the Theradrim Guardian 55471 at its patrol 554710's
+// point 5 (58.4 yd, RF-1 mi2), not at point 3 down the ramp.
+TEST(RoomAggroRegistryTest, MaraudonLandslideClearsTheBehemothsAtTheMouth)
+{
+    RoomAggroBoss const* r = MaraRow(MA::NPC_LANDSLIDE, MA::LANDSLIDE_ROOM_RADIUS, MA::LANDSLIDE_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    ASSERT_EQ(r->memberEntries.size(), 2u);
+    EXPECT_EQ(r->memberEntries[0], MA::NPC_PRIMORDIAL_BEHEMOTH);
+    EXPECT_EQ(r->memberEntries[1], MA::NPC_THERADRIM_GUARDIAN);
+    for (MaraUnit const& u : { MaraUnit{ 12206, 302.198f, -187.907f, -59.8158f, "Behemoth 54658 (frame edge)" },
+                               MaraUnit{ 12206, 297.198f, -170.81f, -59.9956f, "Behemoth 55098 (patrol head)" },
+                               MaraUnit{ 12206, 290.086f, -203.261f, -59.8158f, "Behemoth 54664 (68.9yd)" },
+                               MaraUnit{ 11784, 298.76f, -178.312f, -59.8991f, "Guardian 55471 point 5 (58.4yd)" } })
+        EXPECT_TRUE(MaraKept(*r, MA::LANDSLIDE_SPAWN, u)) << u.name;
+    for (MaraUnit const& u : { MaraUnit{ 11784, 278.173f, -121.002f, -83.4807f, "Guardian 55471 point 3" },
+                               MaraUnit{ 11784, 200.951f, -133.789f, -101.056f, "Guardian 55471 spawn" } })
+        EXPECT_FALSE(MaraKept(*r, MA::LANDSLIDE_SPAWN, u)) << u.name;
+}
+
+// Gizlock (D8): the Guardian's patrol 565010 at its nearest pass (15.1 yd, the leg
+// from point 2 to 3, kept with a margin under the 12 yd pull-out), its nearest vertex
+// and farthest point, and the four Deep Borers on the approach; the hidden
+// Diemetradons and the snake are not on the list.
+TEST(RoomAggroRegistryTest, MaraudonGizlockClearsTheGuardianAndTheBorers)
+{
+    RoomAggroBoss const* r = MaraRow(MA::NPC_GIZLOCK, MA::GIZLOCK_ROOM_RADIUS, MA::GIZLOCK_ROOM_PULLOUT);
+    ASSERT_NE(r, nullptr);
+    EXPECT_EQ(r->memberEntries.size(), 2u);
+    EXPECT_LE(r->pullOutRadius + 2.0f, 15.1f);
+    for (MaraUnit const& u : { MaraUnit{ 11784, 152.269f, -364.361f, -174.919f, "Guardian nearest pass (15.1yd)" },
+                               MaraUnit{ 11784, 153.733f, -376.576f, -175.003f, "Guardian nearest vertex (19.5yd)" },
+                               MaraUnit{ 11784, 211.381f, -381.672f, -160.691f, "Guardian farthest (77.1yd)" },
+                               MaraUnit{ 11789, 180.165f, -305.196f, -172.459f, "Borer 56495" },
+                               MaraUnit{ 11789, 184.538f, -296.787f, -171.501f, "Borer 56500" },
+                               MaraUnit{ 11789, 177.905f, -292.339f, -171.058f, "Borer 56494" },
+                               MaraUnit{ 11789, 169.804f, -287.721f, -170.591f, "Borer 56496 (85.1yd)" } })
+        EXPECT_TRUE(MaraKept(*r, MA::GIZLOCK_SPOT, u)) << u.name;
+    for (MaraUnit const& u : { MaraUnit{ 13323, 138.62f, -370.588f, -175.406f, "Diemetradon 56542 (hidden)" },
+                               MaraUnit{ 2914, 149.905f, -347.259f, -175.057f, "Snake 56537" } })
+        EXPECT_FALSE(MaraKept(*r, MA::GIZLOCK_SPOT, u)) << u.name;
+}
+
+// Celebras (his treants come with him), Rotgrip (only frogs) and Theradras have no
+// row; the map has the pre-clear gate.
+TEST(RoomAggroRegistryTest, MaraudonHasSixRowsAndTheGate)
+{
+    EXPECT_EQ(RoomAggroRegistry::Find(MA::MAP_ID, MA::NPC_CELEBRAS), nullptr);
+    EXPECT_EQ(RoomAggroRegistry::Find(MA::MAP_ID, MA::NPC_ROTGRIP), nullptr);
+    EXPECT_EQ(RoomAggroRegistry::Find(MA::MAP_ID, MA::NPC_THERADRAS), nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(MA::MAP_ID));
+    DungeonEvent const* gate = DungeonEventRegistry::Find(MA::MAP_ID, MA::EVENT_ROOM_AGGRO);
     ASSERT_NE(gate, nullptr);
     EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
 }

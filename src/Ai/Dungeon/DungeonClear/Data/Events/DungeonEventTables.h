@@ -76,6 +76,7 @@ void RegisterStratholmeEvents(std::vector<DungeonEvent>& out);
 void RegisterUldamanEvents(std::vector<DungeonEvent>& out);
 void RegisterDireMaulEvents(std::vector<DungeonEvent>& out);
 void RegisterBlackfathomDeepsEvents(std::vector<DungeonEvent>& out);
+void RegisterMaraudonEvents(std::vector<DungeonEvent>& out);
 // Blackfathom Deeps (map 48) — the Forgotten Pool exit, shared with the gtests
 // (t/TestBlackfathomDeeps). The reasoning is in BlackfathomDeepsEvents.cpp.
 namespace DcBlackfathomDeeps
@@ -7213,9 +7214,10 @@ void RegisterKarazhanRoster(std::vector<BossRosterPatch>& t);
 
 // --- wing layouts (one appender per split map) ---------------------------
 // Records which boss credit-entries belong to which wing of a multi-wing map;
-// aggregated by DungeonWingRegistry. Only split maps appear here. Maraudon has
-// no events (wings + one roster removal) and lives in MaraudonEvents.cpp; like
-// Blackrock Spire its wing is chosen per run (WingSelect::Explicit).
+// aggregated by DungeonWingRegistry. Only split maps appear here. Maraudon (349):
+// the three Finder sections (mara-orange, mara-purple, mara-pw) and the full
+// clear (maraudon, the default), chosen per run (WingSelect::Explicit). Lives in
+// MaraudonEvents.cpp beside its room pre-clear gate and roster patch.
 void RegisterDireMaulWings(std::unordered_map<uint32, DungeonWingLayout>& store);
 void RegisterScarletMonasteryWings(std::unordered_map<uint32, DungeonWingLayout>& store);
 void RegisterMaraudonWings(std::unordered_map<uint32, DungeonWingLayout>& store);

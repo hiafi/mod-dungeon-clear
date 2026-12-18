@@ -48,9 +48,9 @@ TEST(DcHazardRegistry, ReportsMapsWithEmitters)
     EXPECT_FALSE(DcHazardRegistry::HasAnyHazard(554));
     EXPECT_FALSE(DcHazardRegistry::HasAnyHazard(0));
 
-    // Maraudon is the first map to carry BOTH kinds at once — the Creeping
-    // Sludge's permanent Poison Shock sphere and the Noxious Cloud pool both
-    // slimes drop.
+    // Maraudon is the first map to carry BOTH kinds at once: the Creeping
+    // Sludge's permanent Poison Shock sphere and the Noxious Cloud pool the
+    // Noxious Slime casts in combat.
     EXPECT_TRUE(DcHazardRegistry::HasEmitters(349));
     EXPECT_TRUE(DcHazardRegistry::HasGroundHazards(349));
     EXPECT_TRUE(DcHazardRegistry::HasAnyHazard(349));
@@ -564,14 +564,15 @@ TEST(DcHazardMaraudonTest, FoughtEmittersKeepTheThinDefaultBands)
 
 TEST(DcHazardMaraudonTest, NoxiousSlimeIsNotACreatureEmitter)
 {
-    // 12221 "Noxious Slime" has a NULL creature_template_addon auras column — it
+    // 12221 "Noxious Slime" has a NULL creature_template_addon auras column: it
     // emits nothing on its own and runs at normal speed. Its whole threat is the
-    // Noxious Cloud pool, which is keyed on the spell and so already covers it.
+    // Noxious Cloud it casts in combat (the only caster on the map), and the pool
+    // row is keyed on the spell, so it already covers it.
     // A creature row here would fence off a mob that is not emitting.
     EXPECT_EQ(DcHazardRegistry::Find(349, 12221), nullptr);
 }
 
-TEST(DcHazardMaraudonTest, NoxiousCloudCoversBothSlimesThroughOneSpellRow)
+TEST(DcHazardMaraudonTest, NoxiousCloudIsOneSpellRow)
 {
     DcGroundHazard const* cloud = DcHazardRegistry::FindGround(349, 21070);
     ASSERT_NE(cloud, nullptr);

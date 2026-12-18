@@ -183,6 +183,10 @@ enum class DcAnchorDoneVia : uint8
     None,
     BossState,     // doneBossStateIndex reads DONE
     InstanceData,  // GetData(doneInstanceDataId) == doneInstanceDataValue
+    // GetData(doneInstanceDataAltId) == doneInstanceDataAltValue. Its own value so the
+    // record tells the two signals apart: a rare reads InstanceData when its roll came
+    // up absent (the rare untested) and InstanceDataAlt when its kill flag is set.
+    InstanceDataAlt,
 };
 
 // Does the instance script say this anchor is finished — by its boss-state slot
@@ -201,7 +205,7 @@ inline DcAnchorDoneVia AnchorDoneByInstanceValues(DungeonBossInfo const& b, uint
     if (b.doneInstanceDataId >= 0 && instanceData == b.doneInstanceDataValue)
         return DcAnchorDoneVia::InstanceData;
     if (b.doneInstanceDataAltId >= 0 && altData == b.doneInstanceDataAltValue)
-        return DcAnchorDoneVia::InstanceData;
+        return DcAnchorDoneVia::InstanceDataAlt;
     return DcAnchorDoneVia::None;
 }
 

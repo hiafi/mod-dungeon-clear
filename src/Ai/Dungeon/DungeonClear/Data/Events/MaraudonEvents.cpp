@@ -4,105 +4,183 @@
  */
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 
 #include <unordered_map>
 
-// Maraudon (map 349) has no scripted events — its clear-data is the wing
-// layout (three dungeon-finder wings plus the whole dungeon, chosen per run)
-// and one roster removal (Rotgrip, who sits in open water). This file is
-// Maraudon's definition unit so that data lives with its dungeon like every
-// other. The TU stays linked because DungeonWingRegistry's aggregator calls
-// RegisterMaraudonWings explicitly (and BossRosterRegistry's calls
-// RegisterMaraudonRoster).
+// --- Maraudon (map 349), the rework ---------------------------------------------
+//
+// Nine encounters (mod-dungeon-bosses src/Maraudon; MaraudonRework.h holds the
+// instance contract this file reads, mirrored in MaraudonData.h). Three Finder
+// sections on one connected map, each its own run wing, plus the whole dungeon
+// (HANDOFF s3.12, s7 #10-#13 A):
+//
+//   Orange Crystals (mara-orange; LFG 26, heroic 338), from the Orange portal:
+//     1. Noxxion          his pond; the Vile Larvae on the rim first (room row).
+//     2. Razorlash        the Constrictor Vines in the east arm first (room row).
+//                         The section ends here.
+//   Purple Crystals (mara-purple; LFG 272, heroic 339), from the Purple portal:
+//     3. Lord Vyletongue  his four Shadowstalkers first (room row).
+//     4. Meshlok          the 15% rare (S0 rolls him once per instance and saves
+//                         it): no slot and no encounter row, so his anchor finishes
+//                         on the roll reading absent or on his kill flag. Absent is
+//                         a finished anchor, never a stall; present, the cavern's
+//                         Lurkers and the Shambler and the Sprite, Corruptor and
+//                         Trickster pack on his floor go first (room row).
+//     5. Celebras         on his island with his three treants (they come with
+//                         him, no pre-clear). The section ends here (s7 #11 A: the
+//                         Purple credit moved to him).
+//   Pristine Waters (mara-pw; LFG 273, heroic 340), from the inner waters:
+//     6. Rotgrip          in the shallows at the head of Pristine Waters (S0,
+//                         ruling 3): back in the clear (s7 #12 A). His room is a
+//                         94 yd spur off the trunk, so the run walks back along the
+//                         trunk after him (NM 8.2: the route is a tree, not a loop).
+//     7. Landslide        the Behemoths at his cave's south-west mouth first (room
+//                         row; D7: 54658 stands on his lane frame's south edge).
+//     8. Gizlock          the Guardian's patrol and the Borer pack on his approach
+//                         first (room row).
+//     9. Theradras        her platform; the route's trash is the way in. The
+//                         section ends here.
+//   The whole dungeon (maraudon, the default wing) runs all nine in this order,
+//   from the Orange portal (Celebras to the Pristine start is a 259 yd walk).
+//
+// Heroic keeps the normal entries and bits (1185-1192 copy them; Rotgrip keeps bit
+// 6), so the patch's gate is Any. The fights' own jobs are the boss mechanics
+// registry's (BM descriptors): no step here touches one. Every hold the run takes
+// is the room pre-clear's, which stands down when the room is empty; no boss has a
+// hold, a seal or a door (map 349 has none), so nothing waits on a boss's end.
+//
+// What the clear must NOT do here (the hard mode is a human's or a GM's, rule 127):
+//   * show the Amulet of Union to Zaetar's Bound Spirit (302107; it refuses bots),
+//     talk to the five ghosts (12242, 12243, 302108-302110; they refuse bot
+//     gossip and bot Manifest Spirit casts) or use the Scepter portal;
+//   * send the GM arm (data 191) or read the armed flag to act on it;
+//   * talk to Celebras the Redeemed or Zaetar's Spirit (the instance's death
+//     summons).
+// No event step names any of those, and no roster anchor sits on them.
 
-// --- wing layout (relocated from DungeonWingRegistry) --------------------
-void RegisterMaraudonWings(std::unordered_map<uint32, DungeonWingLayout>& store)
+void RegisterMaraudonEvents(std::vector<DungeonEvent>& out)
 {
-    // --- Maraudon (map 349) --------------------------------------
-    // Three regions — Orange (Foulspore Cavern), Purple (Wicked Grotto) and
-    // the inner Pristine Waters (Earth Song Falls) — that, UNLIKE Dire Maul,
-    // share one connected interior: orange and purple converge at the
-    // Celebras seal, which opens into the inner waters. Every boss is
-    // reachable from any entrance.
-    //
-    // The 3.3 dungeon finder still queues each region as its own dungeon,
-    // with its own entrance: LFG 26 Orange Crystals (ends on Razorlash), 272
-    // Purple Crystals (Vyletongue) and 273 Pristine Waters (Princess
-    // Theradras), whose entrance drops the party in the inner waters. A
-    // whole-map list there starts at Noxxion (bit 0) and walks the party back
-    // out through the entire dungeon, so the wing is chosen per RUN
-    // (WingSelect::Explicit, see DcRunWing): the queue-fill latches the LFG
-    // dungeon's wing, `dc on <wing>` / a test row picks one by hand.
-    //
-    // With no choice made the run clears the WHOLE dungeon — the last wing,
-    // "maraudon", lists all eight bosses and is the default — so a bare `dc
-    // on` behaves as it always has. It sits last so WingOf/WingName still
-    // label each boss with its region. There are no wing regions to fall back
-    // on (the interior is connected), so the fallback is always "maraudon".
-    //
-    // Entries are the kill-creature credit-entries from instance_encounters
-    // (what BossSpawnIndex emits). Celebras the Cursed sits at the purple-side
-    // seal he unlocks, so he is grouped with Purple. Encounter bits from
-    // DungeonEncounter.dbc (map 349, bits 0-7, entries 422-429): Noxxion,
-    // Razorlash, Vyletongue, Celebras, Landslide, Gizlock, Rotgrip, Theradras.
-    store[349] = {true, {
-        {"Maraudon (Orange)", {
-            13282,  // Noxxion
-            12258,  // Razorlash
-        }, "mara-orange", /*lfgDungeonId*/ 26, /*terminalBossEntry*/ 0, /*encounterMask*/ 0x03u},
-        {"Maraudon (Purple)", {
-            12236,  // Lord Vyletongue
-            12225,  // Celebras the Cursed
-        }, "mara-purple", /*lfgDungeonId*/ 272, /*terminalBossEntry*/ 0, /*encounterMask*/ 0x0Cu},
-        {"Maraudon (Pristine Waters)", {
-            13601,  // Tinkerer Gizlock
-            12203,  // Landslide
-            13596,  // Rotgrip — dropped from the clear (see the roster patch
-                    // below); the label is kept so anything that resolves his
-                    // entry to a region still names the right one.
-            12201,  // Princess Theradras
-        }, "mara-pw", /*lfgDungeonId*/ 273, /*terminalBossEntry*/ 12201, /*encounterMask*/ 0xF0u},
-        {"Maraudon", {
-            13282,  // Noxxion
-            12258,  // Razorlash
-            12236,  // Lord Vyletongue
-            12225,  // Celebras the Cursed
-            13601,  // Tinkerer Gizlock
-            12203,  // Landslide
-            13596,  // Rotgrip
-            12201,  // Princess Theradras
-        }, "maraudon"},
-    }, WingSelect::Explicit, /*defaultWing*/ "maraudon"};
+    namespace M = DcMaraudon;
+
+    // --- 1. The room pre-clears (RoomAggroRegistry rows) ------------------------
+    // The Stockade shape: one Conditional gate, never latched, that holds each
+    // room-aggro boss's pull until its room is empty (Noxxion, Razorlash,
+    // Vyletongue, Meshlok, Landslide, Gizlock). It stands down the moment the room
+    // reads empty.
+    out.push_back(EventBuilder(M::MAP_ID, M::EVENT_ROOM_AGGRO, "Clear the room (room-aggro pre-clear)")
+                      .Conditional(&DcRoomAggroPreClearCondition)
+                      .KillCreature(/*room trash*/ 0)
+                      .Build());
 }
 
-// --- roster patch: drop Rotgrip ------------------------------------------
+// --- roster patch ------------------------------------------------------------
+// Every anchor on the route's key (M::ORDER_*), never by DBC bit. The derived
+// roster holds the eight encounter bosses at their spawns; Meshlok has no
+// encounter row, so he is added. Rotgrip and Gizlock are re-added at S0's spots
+// (the same as their moved spawns once the rev is in; pinned here so the anchor
+// never follows a stale spawn row). Final order:
+//   1 Noxxion | 2 Razorlash | 3 Vyletongue | 4 Meshlok | 5 Celebras |
+//   6 Rotgrip | 7 Landslide | 8 Gizlock | 9 Theradras.
 void RegisterMaraudonRoster(std::vector<BossRosterPatch>& t)
 {
-    // --- Maraudon (map 349) --------------------------------------
-    // ROTGRIP (13596, DBC bit 6) is SKIPPED — removed from the clear list, not
-    // relocated.
-    //
-    // He is a crocolisk who spawns and lives in the Pristine Waters lake at
-    // (42.08, -65.95, -199.55) — open water, not a shoreline platform. That is
-    // the same navmesh shape as the Underbog basin the Ghaz'an anchor had to be
-    // moved off (see UnderbogEvents.cpp): every mesh column over that lake is a
-    // water SURFACE sheet, so boss-nav either routes the party into a swim or
-    // fails outright. Unlike Ghaz'an there is no scripted event that walks him
-    // out onto dry ground and no dry anchor within his leash, so there is
-    // nothing to re-anchor to — remove + re-add can't fix a boss whose whole
-    // encounter is in the water.
-    //
-    // Consequence: the party clears Gizlock -> Landslide -> Princess Theradras
-    // and reports the dungeon done with Rotgrip's kill-bit unset. That is
-    // intentional; he is an optional side boss off the main path to the
-    // Princess, so skipping him costs no progression. Removing him (rather than
-    // leaving him in for the run to stall on) is what keeps the clear moving:
-    // an unreachable boss otherwise parks the tank at the water's edge until the
-    // stalled-boss fallback fires, once per attempt.
+    using namespace DcRoster;
+    namespace M = DcMaraudon;
+
+    // MESHLOK, the rare. No slot and no encounter row (s7 #13 A), so his
+    // encounterIndex is parked past bit 31 (MakeBoss leaves it 0 without a slot,
+    // which is Noxxion's bit). Finished by the saved roll reading absent (the main
+    // pair: the record reads "instanceData", the rare untested) or by the
+    // instance's kill flag (the alt pair: "instanceDataAlt"), so an absent rare is
+    // a finished anchor, never a stall, and a corpse that despawns never makes him
+    // a target again. Not optionalByDesign (an optional anchor starts skipped and
+    // the run would pass him when he is up).
+    DungeonBossInfo meshlok = MakeBoss(M::NPC_MESHLOK, M::MAP_ID, "Meshlok the Harvester", M::MESHLOK_SPOT.x,
+                                       M::MESHLOK_SPOT.y, M::MESHLOK_SPOT.z, /*completionFrom*/ 0, M::ORDER_MESHLOK);
+    meshlok.encounterIndex = 64;
+    meshlok.doneInstanceDataId = static_cast<int32>(M::DATA_MESHLOK_ROLL);
+    meshlok.doneInstanceDataValue = M::RARE_ABSENT;
+    meshlok.doneInstanceDataAltId = static_cast<int32>(M::DATA_MESHLOK_KILLED);
+    meshlok.doneInstanceDataAltValue = 1;
+
+    // ROTGRIP. Back in the clear (s7 #12 A): S0 moved him from the deep pool to the
+    // shallows at the head of Pristine Waters (0.45 yd of water, floor all round).
+    // Re-added with his own kill-bit 6 at that spot, first of Pristine.
+    DungeonBossInfo rotgrip = MakeBossWithBit(M::NPC_ROTGRIP, M::MAP_ID, "Rotgrip", M::ROTGRIP_SPOT.x,
+                                              M::ROTGRIP_SPOT.y, M::ROTGRIP_SPOT.z, M::SLOT_ROTGRIP,
+                                              M::ORDER_ROTGRIP);
+
+    // TINKERER GIZLOCK. S0 moved him to the ledge (ruling 6); kill-bit 5.
+    DungeonBossInfo gizlock = MakeBossWithBit(M::NPC_GIZLOCK, M::MAP_ID, "Tinkerer Gizlock", M::GIZLOCK_SPOT.x,
+                                              M::GIZLOCK_SPOT.y, M::GIZLOCK_SPOT.z, M::SLOT_GIZLOCK,
+                                              M::ORDER_GIZLOCK);
+
     BossRosterPatch p;
-    p.mapId = 349;
-    p.remove = {13596};  // Rotgrip
+    p.mapId = M::MAP_ID;
+    p.reorder = {
+        { M::NPC_NOXXION, M::ORDER_NOXXION },
+        { M::NPC_RAZORLASH, M::ORDER_RAZORLASH },
+        { M::NPC_VYLETONGUE, M::ORDER_VYLETONGUE },
+        { M::NPC_CELEBRAS, M::ORDER_CELEBRAS },
+        { M::NPC_LANDSLIDE, M::ORDER_LANDSLIDE },
+        { M::NPC_THERADRAS, M::ORDER_THERADRAS },
+    };
+    // The re-anchored and the never-derived: one anchor each, whatever the database
+    // listed.
+    p.remove = { M::NPC_MESHLOK, M::NPC_ROTGRIP, M::NPC_GIZLOCK };
+    p.add = { meshlok, rotgrip, gizlock };
     t.push_back(std::move(p));
+}
+
+// --- wing layout -------------------------------------------------------------
+void RegisterMaraudonWings(std::unordered_map<uint32, DungeonWingLayout>& store)
+{
+    namespace M = DcMaraudon;
+
+    // One connected interior queued as three Finder sections (no door or gate on
+    // the map). The wing is chosen per RUN (WingSelect::Explicit, see DcRunWing):
+    // the queue-fill latches the LFG dungeon's section (its normal or heroic
+    // entry), a test row or `dc on <wing>` picks one by hand. Anything else runs
+    // the whole dungeon, the default wing, which sits last so WingOf / WingName
+    // still label each boss with its section. No wing region: every start reaches
+    // every boss.
+    //
+    // Each section ends on its last boss (Razorlash, Celebras, Theradras: the
+    // Finder credits, MaraudonRework.h kSectionEnd). The full clear has no terminal
+    // boss: it is complete when its list is. The masks are the sections'
+    // DungeonEncounter bits; the rare has none.
+    store[M::MAP_ID] = {true, {
+        {"Maraudon (Orange)", {
+            M::NPC_NOXXION,
+            M::NPC_RAZORLASH,
+        }, "mara-orange", M::LFG_ORANGE, /*terminalBossEntry*/ M::NPC_RAZORLASH, M::ENCOUNTER_MASK_ORANGE,
+           M::LFG_ORANGE_HEROIC},
+        {"Maraudon (Purple)", {
+            M::NPC_VYLETONGUE,
+            M::NPC_MESHLOK,     // the rare: finished on the roll when absent
+            M::NPC_CELEBRAS,
+        }, "mara-purple", M::LFG_PURPLE, /*terminalBossEntry*/ M::NPC_CELEBRAS, M::ENCOUNTER_MASK_PURPLE,
+           M::LFG_PURPLE_HEROIC},
+        {"Maraudon (Pristine Waters)", {
+            M::NPC_ROTGRIP,
+            M::NPC_LANDSLIDE,
+            M::NPC_GIZLOCK,
+            M::NPC_THERADRAS,
+        }, "mara-pw", M::LFG_PRISTINE, /*terminalBossEntry*/ M::NPC_THERADRAS, M::ENCOUNTER_MASK_PRISTINE,
+           M::LFG_PRISTINE_HEROIC},
+        {"Maraudon", {
+            M::NPC_NOXXION,
+            M::NPC_RAZORLASH,
+            M::NPC_VYLETONGUE,
+            M::NPC_MESHLOK,
+            M::NPC_CELEBRAS,
+            M::NPC_ROTGRIP,
+            M::NPC_LANDSLIDE,
+            M::NPC_GIZLOCK,
+            M::NPC_THERADRAS,
+        }, "maraudon"},
+    }, WingSelect::Explicit, /*defaultWing*/ "maraudon"};
 }
