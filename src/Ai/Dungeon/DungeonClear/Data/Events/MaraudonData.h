@@ -100,7 +100,7 @@ namespace DcMaraudon
     constexpr std::uint32_t NPC_CORRUPTOR = 12217;               // the same pack
     constexpr std::uint32_t NPC_PUTRIDUS_TRICKSTER = 11791;      // the same pack (elites)
     constexpr std::uint32_t NPC_PRIMORDIAL_BEHEMOTH = 12206;     // Landslide's cave mouth (D7)
-    constexpr std::uint32_t NPC_THERADRIM_GUARDIAN = 11784;      // Gizlock's ledge patrol 565010 (D8)
+    constexpr std::uint32_t NPC_THERADRIM_GUARDIAN = 11784;      // Gizlock's 565010 (D8), Landslide's ramp 554710 (D7)
     constexpr std::uint32_t NPC_DEEP_BORER = 11789;              // the Borer pack on Gizlock's approach (D8)
 
     // Boss-state slots (InstanceScript::GetBossState), in DungeonEncounter bit order
@@ -207,7 +207,10 @@ namespace DcMaraudon
     //     mouth: 54658 on the lane frame's south edge (54.5 yd), 55098 at its patrol's
     //     head (61.3 yd; patrol 550980 walks out down the ramp, inside 70 yd for about
     //     9% of its 424 yd loop: it can walk back mid fight, on the clears watch list)
-    //     and 54664 (68.9 yd) beside them.
+    //     and 54664 (68.9 yd) beside them. The Theradrim Guardian 55471 (patrol 554710,
+    //     RF-1 mi2) climbs the same ramp to point 5 (58.4 yd, the lane frame's west
+    //     edge) and is inside 70 yd for about 15.6% of its 411 yd loop: it counts only
+    //     while inside, so it too can walk back mid fight (on the clears watch list).
     constexpr float LANDSLIDE_ROOM_RADIUS = 70.0f;
     constexpr float LANDSLIDE_ROOM_PULLOUT = 40.0f;
     //   Gizlock (D8): the Theradrim Guardian 56501 (patrol 565010, 15.1 to 77.1 yd from

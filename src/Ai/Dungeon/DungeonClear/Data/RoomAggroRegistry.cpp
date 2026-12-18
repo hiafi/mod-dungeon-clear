@@ -218,8 +218,9 @@ namespace
         // Razorlash's Constrictor Vines in the east arm (D2), Vyletongue's four
         // Shadowstalkers (D3), Meshlok's Cavern Lurkers and Shambler plus the Sprite,
         // Corruptor and Trickster pack on his floor (D4, R-1-BOT; only while the rare
-        // is up), the Behemoths at Landslide's cave mouth (D7) and Gizlock's
-        // Guardian patrol and approach Borers (D8). Celebras (his treants come with
+        // is up), the Behemoths at Landslide's cave mouth and the Guardian patrol
+        // up his ramp (D7, RF-1), and Gizlock's Guardian patrol and approach Borers
+        // (D8). Celebras (his treants come with
         // him), Rotgrip and Theradras have none. The numbers and the units are
         // DcMaraudon::*_ROOM_* (MaraudonData.h); each pull-out sits under the closest
         // its room's units come to the boss, so all are dragged out.
@@ -234,7 +235,8 @@ namespace
             DcMaraudon::NPC_CORRUPTOR, DcMaraudon::NPC_PUTRIDUS_TRICKSTER },
           false, 0.0f, 0.0f, DcMaraudon::MESHLOK_ROOM_PULLOUT },
         { DcMaraudon::MAP_ID, DcMaraudon::NPC_LANDSLIDE, DcMaraudon::LANDSLIDE_ROOM_RADIUS,
-          { DcMaraudon::NPC_PRIMORDIAL_BEHEMOTH }, false, 0.0f, 0.0f, DcMaraudon::LANDSLIDE_ROOM_PULLOUT },
+          { DcMaraudon::NPC_PRIMORDIAL_BEHEMOTH, DcMaraudon::NPC_THERADRIM_GUARDIAN }, false, 0.0f, 0.0f,
+          DcMaraudon::LANDSLIDE_ROOM_PULLOUT },
         { DcMaraudon::MAP_ID, DcMaraudon::NPC_GIZLOCK, DcMaraudon::GIZLOCK_ROOM_RADIUS,
           { DcMaraudon::NPC_THERADRIM_GUARDIAN, DcMaraudon::NPC_DEEP_BORER }, false, 0.0f, 0.0f,
           DcMaraudon::GIZLOCK_ROOM_PULLOUT },

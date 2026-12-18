@@ -2214,17 +2214,23 @@ TEST(RoomAggroRegistryTest, MaraudonMeshlokClearsTheCavernLurkersAndTheShambler)
 
 // Landslide (D7, ORCH-NOTES): the Behemoths at the cave's south-west mouth,
 // 54658 on the lane frame's south edge (the D7 note), 55098 at its patrol's head
-// and 54664 beside them.
+// and 54664 beside them, and the Theradrim Guardian 55471 at its patrol 554710's
+// point 5 (58.4 yd, RF-1 mi2), not at point 3 down the ramp.
 TEST(RoomAggroRegistryTest, MaraudonLandslideClearsTheBehemothsAtTheMouth)
 {
     RoomAggroBoss const* r = MaraRow(MA::NPC_LANDSLIDE, MA::LANDSLIDE_ROOM_RADIUS, MA::LANDSLIDE_ROOM_PULLOUT);
     ASSERT_NE(r, nullptr);
-    ASSERT_EQ(r->memberEntries.size(), 1u);
+    ASSERT_EQ(r->memberEntries.size(), 2u);
     EXPECT_EQ(r->memberEntries[0], MA::NPC_PRIMORDIAL_BEHEMOTH);
+    EXPECT_EQ(r->memberEntries[1], MA::NPC_THERADRIM_GUARDIAN);
     for (MaraUnit const& u : { MaraUnit{ 12206, 302.198f, -187.907f, -59.8158f, "Behemoth 54658 (frame edge)" },
                                MaraUnit{ 12206, 297.198f, -170.81f, -59.9956f, "Behemoth 55098 (patrol head)" },
-                               MaraUnit{ 12206, 290.086f, -203.261f, -59.8158f, "Behemoth 54664 (68.9yd)" } })
+                               MaraUnit{ 12206, 290.086f, -203.261f, -59.8158f, "Behemoth 54664 (68.9yd)" },
+                               MaraUnit{ 11784, 298.76f, -178.312f, -59.8991f, "Guardian 55471 point 5 (58.4yd)" } })
         EXPECT_TRUE(MaraKept(*r, MA::LANDSLIDE_SPAWN, u)) << u.name;
+    for (MaraUnit const& u : { MaraUnit{ 11784, 278.173f, -121.002f, -83.4807f, "Guardian 55471 point 3" },
+                               MaraUnit{ 11784, 200.951f, -133.789f, -101.056f, "Guardian 55471 spawn" } })
+        EXPECT_FALSE(MaraKept(*r, MA::LANDSLIDE_SPAWN, u)) << u.name;
 }
 
 // Gizlock (D8): the Guardian's patrol 565010 at its nearest pass (15.1 yd, the leg
