@@ -110,8 +110,9 @@ TEST(DcMaraudonTest, MovedSpotsAndThePristineTree)
     EXPECT_FLOAT_EQ(D::START_PRISTINE.y, 17.3372f);
 }
 
-// Each room row's pull-out sits under the radius and under the closest named unit's
-// reach (wander or patrol included), so every one is dragged out.
+// Each room row's pull-out sits under the radius and at least a yard under the
+// closest named unit's reach (wander or patrol included; a patrol's closest pass,
+// not its nearest vertex), so every one is dragged out.
 TEST(DcMaraudonTest, RoomPullOutsSitUnderTheClosestUnit)
 {
     struct Room
@@ -127,12 +128,12 @@ TEST(DcMaraudonTest, RoomPullOutsSitUnderTheClosestUnit)
         { D::VYLETONGUE_ROOM_RADIUS, D::VYLETONGUE_ROOM_PULLOUT, 16.7f, 28.6f },
         { D::MESHLOK_ROOM_RADIUS, D::MESHLOK_ROOM_PULLOUT, 16.2f - 3.0f, 38.2f },
         { D::LANDSLIDE_ROOM_RADIUS, D::LANDSLIDE_ROOM_PULLOUT, 54.5f, 68.9f },
-        { D::GIZLOCK_ROOM_RADIUS, D::GIZLOCK_ROOM_PULLOUT, 19.5f, 85.1f },
+        { D::GIZLOCK_ROOM_RADIUS, D::GIZLOCK_ROOM_PULLOUT, 15.1f, 85.1f },   // the Guardian's leg 2-3
     };
     for (Room const& r : rooms)
     {
         EXPECT_GT(r.pullOut, 0.0f);
-        EXPECT_LT(r.pullOut, r.closest);
+        EXPECT_LE(r.pullOut + 1.0f, r.closest);
         EXPECT_GE(r.radius, r.farthest);
     }
 }

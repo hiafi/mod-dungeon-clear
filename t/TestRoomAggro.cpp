@@ -2186,21 +2186,29 @@ TEST(RoomAggroRegistryTest, MaraudonVyletongueClearsHisFourShadowstalkers)
         EXPECT_FALSE(MaraKept(*r, MA::VYLETONGUE_SPAWN, u)) << u.name;
 }
 
-// Meshlok (D4), only while the rare is up: the Lurker 54641 and the Shambler's
-// whole patrol (15.6 to 38.2 yd), so the two other Lurkers inside it come too.
+// Meshlok (D4), only while the rare is up: the Lurker 54641, the Shambler's whole
+// patrol (15.6 to 38.2 yd), the Lurker 54645 and the patrolling Lurker 54652 at its
+// first point (the only part of its loop inside 40 yd), and the Sprite, Corruptor
+// and Trickster pack on his floor (R-1-BOT Minor 2); the units past 40 yd stay.
 TEST(RoomAggroRegistryTest, MaraudonMeshlokClearsTheCavernLurkersAndTheShambler)
 {
     RoomAggroBoss const* r = MaraRow(MA::NPC_MESHLOK, MA::MESHLOK_ROOM_RADIUS, MA::MESHLOK_ROOM_PULLOUT);
     ASSERT_NE(r, nullptr);
-    EXPECT_EQ(r->memberEntries.size(), 2u);
+    EXPECT_EQ(r->memberEntries.size(), 5u);
     for (MaraUnit const& u : { MaraUnit{ 12223, 765.097f, -112.538f, -57.4167f, "Lurker 54641 (16.2yd)" },
                                MaraUnit{ 12224, 750.866f, -86.8807f, -57.4595f, "Shambler 160507 nearest (15.6yd)" },
                                MaraUnit{ 12224, 734.044f, -71.701f, -57.4977f, "Shambler 160507 farthest (38.2yd)" },
                                MaraUnit{ 12223, 740.259f, -82.077f, -57.4152f, "Lurker 54645" },
-                               MaraUnit{ 12223, 731.105f, -76.9863f, -57.4987f, "Lurker 54652 (patrol)" } })
+                               MaraUnit{ 12223, 731.105f, -76.9863f, -57.4987f, "Lurker 54652 (patrol point 1)" },
+                               MaraUnit{ 12216, 747.838f, -121.34f, -56.4993f, "Poison Sprite 54643 (29.2yd)" },
+                               MaraUnit{ 12216, 736.766f, -114.996f, -56.4388f, "Poison Sprite 54644 (32.2yd)" },
+                               MaraUnit{ 11791, 739.91f, -122.194f, -56.5653f, "Trickster 54640 (34.6yd)" },
+                               MaraUnit{ 12217, 750.224f, -129.533f, -56.3232f, "Corruptor 54642 (35.5yd)" },
+                               MaraUnit{ 11791, 742.923f, -127.961f, -56.2506f, "Trickster 54636 (37.4yd)" } })
         EXPECT_TRUE(MaraKept(*r, MA::MESHLOK_SPOT, u)) << u.name;
     for (MaraUnit const& u : { MaraUnit{ 12224, 719.899f, -83.8715f, -57.2155f, "Shambler 160511 (45.0yd)" },
-                               MaraUnit{ 12216, 747.838f, -121.34f, -56.4993f, "Poison Sprite 54643" } })
+                               MaraUnit{ 12217, 755.625f, -53.8264f, -56.1086f, "Corruptor 54650 (43.3yd)" },
+                               MaraUnit{ 12223, 648.496f, -87.5465f, -57.4999f, "Lurker 54652 point 3 (115yd)" } })
         EXPECT_FALSE(MaraKept(*r, MA::MESHLOK_SPOT, u)) << u.name;
 }
 
@@ -2219,15 +2227,18 @@ TEST(RoomAggroRegistryTest, MaraudonLandslideClearsTheBehemothsAtTheMouth)
         EXPECT_TRUE(MaraKept(*r, MA::LANDSLIDE_SPAWN, u)) << u.name;
 }
 
-// Gizlock (D8): the Guardian's patrol 565010 at its nearest and farthest points
-// and the four Deep Borers on the approach; the hidden Diemetradons and the snake
-// are not on the list.
+// Gizlock (D8): the Guardian's patrol 565010 at its nearest pass (15.1 yd, the leg
+// from point 2 to 3, kept with a margin under the 12 yd pull-out), its nearest vertex
+// and farthest point, and the four Deep Borers on the approach; the hidden
+// Diemetradons and the snake are not on the list.
 TEST(RoomAggroRegistryTest, MaraudonGizlockClearsTheGuardianAndTheBorers)
 {
     RoomAggroBoss const* r = MaraRow(MA::NPC_GIZLOCK, MA::GIZLOCK_ROOM_RADIUS, MA::GIZLOCK_ROOM_PULLOUT);
     ASSERT_NE(r, nullptr);
     EXPECT_EQ(r->memberEntries.size(), 2u);
-    for (MaraUnit const& u : { MaraUnit{ 11784, 153.733f, -376.576f, -175.003f, "Guardian nearest (19.5yd)" },
+    EXPECT_LE(r->pullOutRadius + 2.0f, 15.1f);
+    for (MaraUnit const& u : { MaraUnit{ 11784, 152.269f, -364.361f, -174.919f, "Guardian nearest pass (15.1yd)" },
+                               MaraUnit{ 11784, 153.733f, -376.576f, -175.003f, "Guardian nearest vertex (19.5yd)" },
                                MaraUnit{ 11784, 211.381f, -381.672f, -160.691f, "Guardian farthest (77.1yd)" },
                                MaraUnit{ 11789, 180.165f, -305.196f, -172.459f, "Borer 56495" },
                                MaraUnit{ 11789, 184.538f, -296.787f, -171.501f, "Borer 56500" },

@@ -216,8 +216,9 @@ namespace
         // assistance (NoAssist every tick, S0). Each row is the stock trash its boss
         // report names, by entry: Noxxion's Vile Larvae on the pond rim (D1),
         // Razorlash's Constrictor Vines in the east arm (D2), Vyletongue's four
-        // Shadowstalkers (D3), Meshlok's Cavern Lurkers and Shambler (D4; only while
-        // the rare is up), the Behemoths at Landslide's cave mouth (D7) and Gizlock's
+        // Shadowstalkers (D3), Meshlok's Cavern Lurkers and Shambler plus the Sprite,
+        // Corruptor and Trickster pack on his floor (D4, R-1-BOT; only while the rare
+        // is up), the Behemoths at Landslide's cave mouth (D7) and Gizlock's
         // Guardian patrol and approach Borers (D8). Celebras (his treants come with
         // him), Rotgrip and Theradras have none. The numbers and the units are
         // DcMaraudon::*_ROOM_* (MaraudonData.h); each pull-out sits under the closest
@@ -229,8 +230,9 @@ namespace
         { DcMaraudon::MAP_ID, DcMaraudon::NPC_VYLETONGUE, DcMaraudon::VYLETONGUE_ROOM_RADIUS,
           { DcMaraudon::NPC_PUTRIDUS_SHADOWSTALKER }, false, 0.0f, 0.0f, DcMaraudon::VYLETONGUE_ROOM_PULLOUT },
         { DcMaraudon::MAP_ID, DcMaraudon::NPC_MESHLOK, DcMaraudon::MESHLOK_ROOM_RADIUS,
-          { DcMaraudon::NPC_CAVERN_LURKER, DcMaraudon::NPC_CAVERN_SHAMBLER }, false, 0.0f, 0.0f,
-          DcMaraudon::MESHLOK_ROOM_PULLOUT },
+          { DcMaraudon::NPC_CAVERN_LURKER, DcMaraudon::NPC_CAVERN_SHAMBLER, DcMaraudon::NPC_POISON_SPRITE,
+            DcMaraudon::NPC_CORRUPTOR, DcMaraudon::NPC_PUTRIDUS_TRICKSTER },
+          false, 0.0f, 0.0f, DcMaraudon::MESHLOK_ROOM_PULLOUT },
         { DcMaraudon::MAP_ID, DcMaraudon::NPC_LANDSLIDE, DcMaraudon::LANDSLIDE_ROOM_RADIUS,
           { DcMaraudon::NPC_PRIMORDIAL_BEHEMOTH }, false, 0.0f, 0.0f, DcMaraudon::LANDSLIDE_ROOM_PULLOUT },
         { DcMaraudon::MAP_ID, DcMaraudon::NPC_GIZLOCK, DcMaraudon::GIZLOCK_ROOM_RADIUS,

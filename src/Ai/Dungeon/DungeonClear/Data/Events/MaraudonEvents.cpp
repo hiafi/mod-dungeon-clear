@@ -28,7 +28,8 @@
 //                         it): no slot and no encounter row, so his anchor finishes
 //                         on the roll reading absent or on his kill flag. Absent is
 //                         a finished anchor, never a stall; present, the cavern's
-//                         Lurkers and the Shambler go first (room row).
+//                         Lurkers and the Shambler and the Sprite, Corruptor and
+//                         Trickster pack on his floor go first (room row).
 //     5. Celebras         on his island with his three treants (they come with
 //                         him, no pre-clear). The section ends here (s7 #11 A: the
 //                         Purple credit moved to him).

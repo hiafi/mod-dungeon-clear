@@ -96,6 +96,9 @@ namespace DcMaraudon
     constexpr std::uint32_t NPC_PUTRIDUS_SHADOWSTALKER = 11792;  // Vyletongue's four (D3)
     constexpr std::uint32_t NPC_CAVERN_LURKER = 12223;           // Meshlok's cavern (D4)
     constexpr std::uint32_t NPC_CAVERN_SHAMBLER = 12224;         // Meshlok's cavern (D4, patrol 1605070)
+    constexpr std::uint32_t NPC_POISON_SPRITE = 12216;           // the pack on Meshlok's floor (R-1-BOT Minor 2)
+    constexpr std::uint32_t NPC_CORRUPTOR = 12217;               // the same pack
+    constexpr std::uint32_t NPC_PUTRIDUS_TRICKSTER = 11791;      // the same pack (elites)
     constexpr std::uint32_t NPC_PRIMORDIAL_BEHEMOTH = 12206;     // Landslide's cave mouth (D7)
     constexpr std::uint32_t NPC_THERADRIM_GUARDIAN = 11784;      // Gizlock's ledge patrol 565010 (D8)
     constexpr std::uint32_t NPC_DEEP_BORER = 11789;              // the Borer pack on Gizlock's approach (D8)
@@ -189,22 +192,32 @@ namespace DcMaraudon
     constexpr float VYLETONGUE_ROOM_PULLOUT = 14.0f;
     //   Meshlok (D4): the Cavern Lurker 54641 (16.2 yd, wander 3) and the Shambler
     //     160507 (patrol 1605070, 15.6 to 38.2 yd from his spot); the radius takes
-    //     the whole patrol, so the Lurkers 54645 (27.0) and 54652 (patrol, 37.5)
-    //     come too. The Shambler 160511 at 45.0 stays.
+    //     the Shambler's whole patrol and the Lurker 54645 (27.0). The Lurker 54652
+    //     patrols (546520): it is inside 40 yd only round its first point (37.5 yd),
+    //     about 4% of its 173 yd loop, and walks out to 115 yd, so the gate can read
+    //     the room clear while it is away and it can walk back mid fight (R-1-BOT
+    //     Minor 1; on the clears watch list beside Landslide's 55098). The pack on
+    //     his floor comes too (R-1-BOT Minor 2): Poison Sprites 54643 (29.2) and
+    //     54644 (32.2), Putridus Tricksters 54640 (34.6) and 54636 (37.4, elites) and
+    //     the Corruptor 54642 (35.5). The Shambler 160511 at 45.0, the Corruptors
+    //     54650 (43.3) and 54648 (48.9) and the Creeping Sludges (42.7 and up) stay.
     constexpr float MESHLOK_ROOM_RADIUS = 40.0f;
     constexpr float MESHLOK_ROOM_PULLOUT = 12.0f;
     //   Landslide (D7, ORCH-NOTES): the Primordial Behemoths at the cave's south-west
     //     mouth: 54658 on the lane frame's south edge (54.5 yd), 55098 at its patrol's
-    //     head (61.3 yd; patrol 550980 walks out down the ramp) and 54664 (68.9 yd)
-    //     beside them.
+    //     head (61.3 yd; patrol 550980 walks out down the ramp, inside 70 yd for about
+    //     9% of its 424 yd loop: it can walk back mid fight, on the clears watch list)
+    //     and 54664 (68.9 yd) beside them.
     constexpr float LANDSLIDE_ROOM_RADIUS = 70.0f;
     constexpr float LANDSLIDE_ROOM_PULLOUT = 40.0f;
-    //   Gizlock (D8): the Theradrim Guardian 56501 (patrol 565010, 19.5 to 77.1 yd from
-    //     his spot) and the Deep Borer pack on the approach, 74.6 to 85.1 yd (wander 1
-    //     to 2). The four Diemetradons at his ledge are hidden (S0); the snake 56537
-    //     (faction 190) stays.
+    //   Gizlock (D8): the Theradrim Guardian 56501 (patrol 565010, 15.1 to 77.1 yd from
+    //     his spot: the 15.1 is its leg from point 2 to 3, the nearest vertex is 19.5)
+    //     and the Deep Borer pack on the approach, 74.6 to 85.1 yd (wander 1 to 2).
+    //     The four Diemetradons at his ledge are hidden (S0); the snake 56537 (faction
+    //     190) stays. The pull-out is 12, a 3 yd margin under the Guardian's closest
+    //     pass (R-1-BOT Nit 1: at 15 it had 0.1 yd).
     constexpr float GIZLOCK_ROOM_RADIUS = 88.0f;
-    constexpr float GIZLOCK_ROOM_PULLOUT = 15.0f;
+    constexpr float GIZLOCK_ROOM_PULLOUT = 12.0f;
 }
 
 #endif
