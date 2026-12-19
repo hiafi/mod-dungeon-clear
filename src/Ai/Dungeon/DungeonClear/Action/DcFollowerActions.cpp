@@ -1848,9 +1848,9 @@ bool DungeonClearHealRepositionAction::TrailTankForHeal(Unit* target, float heal
     {
         return p.GetExactDist2d(tx, ty) <= reach &&
                map->isInLineOfSight(p.GetPositionX(), p.GetPositionY(), p.GetPositionZ() + kEyeBump, tx, ty,
-                                    tz + kEyeBump, bot->GetPhaseMask(), LINEOFSIGHT_CHECK_VMAP,
+                                    tz + kEyeBump, bot->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
                                     VMAP::ModelIgnoreFlags::Nothing);
-    };
+    };  // all checks, like the cast: gameobjects block heals too (Maraudon Spewer, CLEAR1)
 
     std::vector<Position> trail;
     if (DcLeaderSignal::GetLeaderScoutTrail(bot, standoff, trail) && trail.size() >= 2)
