@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "AttackersValue.h"
 #include "Creature.h"
 #include "DBCStores.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcFormation.h"
@@ -1306,6 +1307,14 @@ namespace
         uint32 const now = getMSTime();
         Unit* best = nullptr;
         float bestDist = 0.0f;
+        // A holder the bots' own target filter turns away (a boss's ignore list via
+        // mod-boss-mechanics, an immune or unselectable unit) ranks only behind every
+        // possible one. Maraudon CLEAR4 (tr-20261219-122156-1): melee picked the
+        // nearest Vyle image, mod-boss-mechanics dropped it the next tick (about 550
+        // drops a bot) and the boss stood untouched. Still returned when nothing else
+        // holds the party, so the pick never resolves nullptr for a real fight.
+        Unit* fallback = nullptr;
+        float fallbackDist = 0.0f;
         auto consider = [&](Unit* u)
         {
             if (!u || !u->IsAlive() || u->GetMapId() != bot->GetMapId())
@@ -1313,7 +1322,10 @@ namespace
             if (!bot->IsValidAttackTarget(u))
                 return;
             float const d = bot->GetExactDist2d(u);
-            if (best && d >= bestDist)
+            bool const possible = AttackersValue::IsPossibleTarget(u, bot);
+            Unit*& slot = possible ? best : fallback;
+            float& slotDist = possible ? bestDist : fallbackDist;
+            if (slot && d >= slotDist)
                 return;
             // A holder this bot was refused every route to (the assist camp's
             // no-LOS close-in, AssistCloseGivenUp) is no fight it can join.
@@ -1332,8 +1344,8 @@ namespace
             // dozen candidates. The answer cannot change inside one tick.
             if (!DcTickMemoAccess::LevelReachable(bot, context, u))
                 return;
-            best = u;
-            bestDist = d;
+            slot = u;
+            slotDist = d;
         };
         // EVERY HOLDER, NOT JUST THE MELEE ONES. getAttackers() lists units whose
         // CURRENT VICTIM is `src`; a mob that tagged the party from range and then
@@ -1381,7 +1393,7 @@ namespace
                 considerFrom(m);
             }
         }
-        return best;
+        return best ? best : fallback;
     }
 }
 
