@@ -844,6 +844,30 @@ namespace DungeonClearMath
         return isMelee ? dist <= meleeRange : dist <= spellRange + combatReachSum;
     }
 
+    // The camp assist's no-sight walk (CLEAR2, Maraudon Noxxion). It used to close a ranged bot on the target's feet:
+    // the walk crossed the boss's puddles, ended in melee range of a crawling add, and stock `flee` then sent the bot
+    // back behind the Corruption Spewer. A ranged bot now walks to a standoff point at spell range with sight of the
+    // target (FindStandoffPoint, shared with the regroup) and closes on the target only when no ring point validates.
+    // Melee keeps the close-on: rounding the corner onto the target is its job.
+    enum class AssistNoSightMove : std::uint8_t
+    {
+        Standoff,
+        CloseOn,
+    };
+
+    inline AssistNoSightMove ChooseAssistNoSightMove(bool isMelee, bool haveStandoff)
+    {
+        return (!isMelee && haveStandoff) ? AssistNoSightMove::Standoff : AssistNoSightMove::CloseOn;
+    }
+
+    // The camp assist's in-sight branch yields to stock, but a walk it issued earlier keeps going: a ranged bot that
+    // regained sight halfway walked on into melee range (CLEAR2). Stop it once it is in range and in sight, but only
+    // while the walk in flight is the assist's own (never a BM dodge or a stock move).
+    inline bool AssistStopsRangedWalk(bool isMelee, bool inAttackRange, bool onOwnAssistWalk)
+    {
+        return !isMelee && inAttackRange && onOwnAssistWalk;
+    }
+
     // Stuck-combat fire gate (pure, streak clock by reference). Given whether the bot
     // is CURRENTLY in phantom combat (IsPhantomCombat above), arm/hold/reset a streak
     // clock and report when the phantom state has persisted continuously for

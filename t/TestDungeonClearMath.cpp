@@ -2194,6 +2194,27 @@ TEST(DungeonClearAssistRangeTest, MeleeTriggerArmStaysWiderThanTheActionArm)
         /*isMelee*/ true, between, triggerMeleeRange, 28.5f, botReach + targetReach));
 }
 
+TEST(DungeonClearAssistRangeTest, RangedNoSightWalkPrefersTheStandoff)
+{
+    // CLEAR2 (Maraudon Noxxion): a ranged bot out of sight walks to a spell-range standoff with sight, never the
+    // target's feet, when one validates; it closes on the target only when none does. Melee always closes on.
+    using DungeonClearMath::AssistNoSightMove;
+    EXPECT_EQ(DungeonClearMath::ChooseAssistNoSightMove(/*isMelee*/ false, /*haveStandoff*/ true),
+              AssistNoSightMove::Standoff);
+    EXPECT_EQ(DungeonClearMath::ChooseAssistNoSightMove(false, false), AssistNoSightMove::CloseOn);
+    EXPECT_EQ(DungeonClearMath::ChooseAssistNoSightMove(true, true), AssistNoSightMove::CloseOn);
+    EXPECT_EQ(DungeonClearMath::ChooseAssistNoSightMove(true, false), AssistNoSightMove::CloseOn);
+}
+
+TEST(DungeonClearAssistRangeTest, RangedAssistWalkStopsInRangeAndSight)
+{
+    // Only a ranged bot, only in range, and only its own assist walk (a BM dodge or a stock move is never cut).
+    EXPECT_TRUE(DungeonClearMath::AssistStopsRangedWalk(/*isMelee*/ false, /*inRange*/ true, /*ownWalk*/ true));
+    EXPECT_FALSE(DungeonClearMath::AssistStopsRangedWalk(false, true, false));
+    EXPECT_FALSE(DungeonClearMath::AssistStopsRangedWalk(false, false, true));
+    EXPECT_FALSE(DungeonClearMath::AssistStopsRangedWalk(true, true, true));
+}
+
 // --- DecideChase (the chase leash) ---------------------------------------
 // A pull/engage target is latched by GUID and re-aimed at its live position every
 // tick, so a mob that WALKS turns the approach into a pursuit across the room —

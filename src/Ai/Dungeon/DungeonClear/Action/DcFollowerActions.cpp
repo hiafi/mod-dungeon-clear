@@ -25,6 +25,7 @@
 #include "Map.h"
 #include "ModelIgnoreFlags.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "MoveSplineInitArgs.h"
 #include "ObjectAccessor.h"
 #include "PathGenerator.h"
@@ -1464,7 +1465,8 @@ bool DungeonClearAssistCampActionBase::Execute(Event /*event*/)
 
     // --- COMBAT engine ---------------------------------------------------------
     float const dist = bot->GetExactDist(target);
-    float const range = botAI->IsMelee(bot)
+    bool const isMelee = botAI->IsMelee(bot);
+    float const range = isMelee
         ? (bot->GetCombatReach() + target->GetCombatReach() + 1.0f)
         : (botAI->GetRange("spell") - CONTACT_DISTANCE);
 
@@ -1497,13 +1499,36 @@ bool DungeonClearAssistCampActionBase::Execute(Event /*event*/)
     // WIDER than stock reach-melee's stop point (reachSum + MeleeDistance, 0.75), so
     // that side overlaps rather than gapping — which is why only ranged ever hung.
     bool const inAttackRange = DungeonClearMath::IsWithinAssistAttackRange(
-        botAI->IsMelee(bot), dist, /*meleeRange*/ range,
+        isMelee, dist, /*meleeRange*/ range,
         /*spellRange*/ botAI->GetRange("spell"),
         /*combatReachSum*/ bot->GetCombatReach() + target->GetCombatReach());
+
+    // Is the spline in flight still the no-sight walk this action issued? CLEAR2: only that walk may be stopped or
+    // kept below; a BM dodge, a stock reach or a flee ends somewhere else.
+    if (_assistDestValid && !bot->isMoving())
+        _assistDestValid = false;
+
+    bool onOwnAssistWalk = false;
+    if (_assistDestValid && bot->movespline && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        onOwnAssistWalk = _assistDest.GetExactDist2d(end.x, end.y) < 1.5f;
+    }
 
     if (bot->IsWithinLOSInMap(target))
     {
         approach.assistRefusedSince = 0;  // the refusal clock runs on the close-in only
+
+        // CLEAR2 (Maraudon Noxxion): yielding to stock does not end a walk already in flight, so a ranged bot that
+        // regained sight halfway walked on to the target's feet, into the puddles and melee range. Stop it here.
+        if (DungeonClearMath::AssistStopsRangedWalk(isMelee, inAttackRange, onOwnAssistWalk))
+        {
+            DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+            _assistDestValid = false;
+            DC_PULL_TRACE("[DC:{}] assist camp: in range+LOS ({:.1f}yd) -> stopped the assist walk",
+                          bot->GetName(), dist);
+        }
+
         if (inAttackRange)
         {
             if (!bot->HasInArc(CAST_ANGLE_IN_FRONT, target))
@@ -1520,25 +1545,65 @@ bool DungeonClearAssistCampActionBase::Execute(Event /*event*/)
         return false;
     }
 
-    // NO LINE OF SIGHT: close on the MOB (never the tank) to round the corner and
-    // regain sight — the one case stock combat can't handle (its reach is distance-
-    // only). Band the approach exactly as EngageDirect does — COMBAT priority can't be
-    // interrupted by the bot's combat reflexes, so on a LONG assist run an
-    // unconditional COMBAT move plows through every pack it aggros en route. COMBAT
-    // only for the final close approach; past that NORMAL, so the follower stops and
-    // fights what it pulls on the way in.
+    // NO LINE OF SIGHT: regain sight of the MOB (never the tank) — the one case
+    // stock combat can't handle (its reach is distance-only). Band the approach
+    // exactly as EngageDirect does — COMBAT priority can't be interrupted by the
+    // bot's combat reflexes, so on a LONG assist run an unconditional COMBAT move
+    // plows through every pack it aggros en route. COMBAT only for the final close
+    // approach; past that NORMAL, so the follower stops and fights what it pulls on
+    // the way in.
     MovementPriority const prio =
         (dist <= range + DC_COMBAT_APPROACH_RANGE)
             ? MovementPriority::MOVEMENT_COMBAT
             : MovementPriority::MOVEMENT_NORMAL;
 
-    bool const closing =
-        DcMoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(),
-               target->GetPositionZ(), /*idle*/ false, /*react*/ false,
-               /*normal_only*/ false, /*exact_waypoint*/ false, prio);
+    // CLEAR2 (Maraudon Noxxion): a ranged bot walks to a spell-range standoff with sight of the mob (ALL_CHECKS, so a
+    // big gameobject like the Corruption Spewer counts), the ring the regroup uses, instead of the mob's feet. The
+    // feet walk crossed the boss's puddles and ended in melee range of a crawling Spawn, and stock `flee` then put
+    // the bot back behind the Spewer. A standoff walk in flight is kept while its end still sees the mob, so the
+    // ring is not re-sampled every tick. Melee, or no ring point: close on the mob to round the corner, as before.
+    float const spellRange = botAI->GetRange("spell");
+    Position const targetPos = target->GetPosition();
+    Map* map = bot->GetMap();
+    if (map && !isMelee && onOwnAssistWalk && _assistDestStandoff &&
+        _assistDest.GetExactDist(&targetPos) <= spellRange)
+    {
+        constexpr float kEyeBump = 2.0f;  // the FindStandoffPoint ray
+        if (map->isInLineOfSight(_assistDest.GetPositionX(), _assistDest.GetPositionY(),
+                                 _assistDest.GetPositionZ() + kEyeBump, targetPos.GetPositionX(),
+                                 targetPos.GetPositionY(), targetPos.GetPositionZ() + kEyeBump,
+                                 bot->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+        {
+            approach.assistRefusedSince = 0;  // walking, so not refused
+            return true;
+        }
+    }
 
-    DC_PULL_TRACE("[DC:{}] assist camp: no-LOS, closing on mob {} ({:.1f}yd, prio={}, "
-                  "moved={})", bot->GetName(), target->GetGUID().ToString(), dist,
+    float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+    bool const haveStandoff =
+        !isMelee && map && FindStandoffPoint(map, targetPos, spellRange * 0.8f, spellRange, sx, sy, sz);
+    bool const standoff = DungeonClearMath::ChooseAssistNoSightMove(isMelee, haveStandoff) ==
+                          DungeonClearMath::AssistNoSightMove::Standoff;
+    if (!standoff)
+    {
+        sx = targetPos.GetPositionX();
+        sy = targetPos.GetPositionY();
+        sz = targetPos.GetPositionZ();
+    }
+
+    bool const closing =
+        DcMoveTo(target->GetMapId(), sx, sy, sz, /*idle*/ false, /*react*/ false,
+               /*normal_only*/ false, /*exact_waypoint*/ false, prio);
+    if (closing)
+    {
+        _assistDest = Position(sx, sy, sz, 0.0f);
+        _assistDestValid = true;
+        _assistDestStandoff = standoff;
+    }
+
+    DC_PULL_TRACE("[DC:{}] assist camp: no-LOS, {} mob {} ({:.1f}yd, prio={}, "
+                  "moved={})", bot->GetName(), standoff ? "standoff on" : "closing on",
+                  target->GetGUID().ToString(), dist,
                   prio == MovementPriority::MOVEMENT_COMBAT ? "combat" : "normal", closing);
 
     // Refused every route to it for long enough: give it up (see
