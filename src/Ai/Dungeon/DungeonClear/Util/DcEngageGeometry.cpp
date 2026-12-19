@@ -306,7 +306,7 @@ int DcEngageGeometry::FirstViolatedSphere(float botX, float botY,
 }
 
 std::vector<DcEngageGeometry::AvoidSphere> DcEngageGeometry::BystanderSpheres(
-    Player* bot, Position const& legEnd, Unit* exclude)
+    Player* bot, Position const& legEnd, Unit* exclude, bool plainReach)
 {
     std::vector<AvoidSphere> spheres;
     if (!bot)
@@ -318,7 +318,7 @@ std::vector<DcEngageGeometry::AvoidSphere> DcEngageGeometry::BystanderSpheres(
     float const gy = legEnd.GetPositionY();
     float const legLen = std::sqrt((gx - tx) * (gx - tx) + (gy - ty) * (gy - ty));
 
-    float const margin = DcSettings::GetFloat(bot, "PullEnRouteMargin");
+    float const margin = plainReach ? 0.0f : DcSettings::GetFloat(bot, "PullEnRouteMargin");
 
     // Search the corridor the walk actually occupies: from the bot, out past the
     // far end of the leg, wide enough to hold any mob whose own aggro reach could
@@ -367,7 +367,7 @@ std::vector<DcEngageGeometry::AvoidSphere> DcEngageGeometry::BystanderSpheres(
         s.x = c->GetPositionX();
         s.y = c->GetPositionY();
         s.z = c->GetPositionZ();
-        // The unified reach (AggroReach) with PullEnRouteMargin as the party
+        // The unified reach (AggroReach) with PullEnRouteMargin (0 for plainReach) as the party
         // buffer — the same single-source sizing the detection band
         // (AggroRangeOf) uses with buffer 0, so the two can never disagree
         // about what "inside aggro" means.

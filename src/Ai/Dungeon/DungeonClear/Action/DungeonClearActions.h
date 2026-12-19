@@ -801,7 +801,9 @@ private:
 // away from the emitter, past its pulse radius plus that row's retreat slack,
 // snapped to the navmesh, clear of every other hazard's placement keep-out AND of
 // every live danger band, and path-reachable; if the straight-away point is
-// blocked it fans the away-bearing around until one validates. MOVEMENT_COMBAT
+// blocked it fans the away-bearing around until one validates. Fleeing a
+// tankHolds row, the leg must also stay out of every idle pack's plain aggro
+// reach (CLEAR2, R-C2 B). MOVEMENT_COMBAT
 // priority so it overrides the bot's MoveChase / advance. Driven by
 // DungeonClearHazardVacateTrigger.
 class DungeonClearHazardVacateAction : public DcMovementAction

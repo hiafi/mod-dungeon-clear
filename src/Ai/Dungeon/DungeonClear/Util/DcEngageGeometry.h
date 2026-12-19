@@ -247,9 +247,15 @@ public:
     // avoid sphere (it is what the caller is walking to); pass nullptr for
     // Advance, which has no pack it is deliberately walking to. NOT gated on
     // PullEnRouteAvoid — callers gate. One grid search per call.
+    //
+    // `plainReach` (CLEAR2, R-C2 B) drops PullEnRouteMargin, from the search and
+    // from every sphere: plain aggro reach, for the hazard vacate's short flee
+    // legs. The padded heroic reach (~29yd) would reject nearly every 14yd flee
+    // point, and a flee leg is one bot's step, not a party cutting a corner.
     static std::vector<AvoidSphere> BystanderSpheres(Player* bot,
                                                      Position const& legEnd,
-                                                     Unit* exclude);
+                                                     Unit* exclude,
+                                                     bool plainReach = false);
 
     // Pure: first sphere any leg of `polyline` violates, or -1 when the whole
     // polyline is clear. Writes the violating leg's START point index to

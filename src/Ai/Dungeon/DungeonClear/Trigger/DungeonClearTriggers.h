@@ -580,7 +580,9 @@ private:
 // combat gate (both tick after the kill, often out of combat, and the ghoul pool
 // drops mid-pack-fight) and no role exemption (neither can be tanked). Inert on
 // maps with no rows of either kind, while CC'd/rooted (can't move), and when
-// DungeonClear.HazardVacate is off. See DcHazard::NearestVacate.
+// DungeonClear.HazardVacate is off. See DcHazard::NearestVacate. The one role
+// exemption is a tankHolds row (Creeping Sludge): the tank holds it, and melee
+// DPS do too in a party with no ranged DPS (CLEAR2, R-C2 B).
 class DungeonClearHazardVacateTrigger : public Trigger
 {
 public:

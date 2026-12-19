@@ -868,6 +868,21 @@ namespace DungeonClearMath
         return !isMelee && inAttackRange && onOwnAssistWalk;
     }
 
+    // CLEAR2, R-C2 B: does this bot hold a tankHolds hazard row (DcHazardEmitter::tankHolds, Maraudon's Creeping
+    // Sludge) instead of vacating it? The tank always holds: fleeing the pack it tanks made it a kiter. A melee DPS
+    // holds only when no living party member is a ranged DPS, since then nobody else can kill the mob. Healers and
+    // ranged DPS always vacate.
+    inline bool TankHoldsRowSkipsVacate(bool isTank, bool isHealer, bool isRanged, bool partyHasLivingRangedDps)
+    {
+        if (isTank)
+            return true;
+
+        if (isHealer || isRanged)
+            return false;
+
+        return !partyHasLivingRangedDps;
+    }
+
     // Stuck-combat fire gate (pure, streak clock by reference). Given whether the bot
     // is CURRENTLY in phantom combat (IsPhantomCombat above), arm/hold/reset a streak
     // clock and report when the phantom state has persisted continuously for
@@ -2122,6 +2137,34 @@ namespace DungeonClearMath
         if (!campAnchored)
             return setback;
         return std::max(0.0f, std::min(setback, campSpread - 5.0f));
+    }
+
+    // CLEAR2, R-C2 B: does the straight flee leg (bx,by) -> (cx,cy) pull an idle pack? `spheres` holds anything with
+    // float x, y, r (DcEngageGeometry::AvoidSphere): idle packs at plain aggro reach. A leg that crosses a sphere the
+    // bot is outside of pulls it. A sphere the bot already stands in (and has not pulled yet) only counts when the leg
+    // ends deeper in it, so a bot caught on a rim may still step out.
+    template <typename Spheres>
+    inline bool VacateLegEntersIdlePack(float bx, float by, float cx, float cy, Spheres const& spheres)
+    {
+        for (auto const& s : spheres)
+        {
+            if (s.r <= 0.0f)
+                continue;
+
+            float const botToCenter = std::hypot(bx - s.x, by - s.y);
+            if (botToCenter < s.r)
+            {
+                if (std::hypot(cx - s.x, cy - s.y) < botToCenter)
+                    return true;
+
+                continue;
+            }
+
+            if (PointSegmentDist2d(s.x, s.y, bx, by, cx, cy) < s.r)
+                return true;
+        }
+
+        return false;
     }
 }
 

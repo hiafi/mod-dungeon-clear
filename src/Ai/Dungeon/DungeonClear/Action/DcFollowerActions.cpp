@@ -1977,10 +1977,12 @@ bool DungeonClearHazardVacateAction::Execute(Event /*event*/)
     DcHazard::LiveSet const live = DcHazard::Sample(bot);
 
     // The nearest emitter whose pulse the bot is in. Re-read here (trigger/action
-    // gap); bail if it despawned or the bot cleared in between.
+    // gap); bail if it despawned or the bot cleared in between. Same tankHolds
+    // skip as the trigger (CLEAR2, R-C2 B), so a bot that holds the Sludge never
+    // flees one here either.
     DcHazard::VacateEmitter const danger =
         DcHazard::NearestVacate(live, bot->GetPositionX(), bot->GetPositionY(),
-                                bot->GetPositionZ());
+                                bot->GetPositionZ(), DcHazard::SkipsTankHoldsRows(bot));
     if (!danger.ok)
     {
         _fleeToValid = false;
@@ -2040,6 +2042,22 @@ bool DungeonClearHazardVacateAction::Execute(Event /*event*/)
     // is reachable wins.
     static constexpr float kFan[] = { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.6f, -1.6f, 2.4f, -2.4f, 3.14159f };
 
+    // CLEAR2, R-C2 B: fleeing a tankHolds row (the Creeping Sludge), a flee leg
+    // must not pull an idle pack. The kite used to walk the party round the
+    // cavern into every pack on the way (heroic Orange: 41 mobs on one pull).
+    // Spheres at PLAIN aggro reach, not the padded en-route one (~29yd heroic),
+    // which would reject nearly every 14yd point. One grid search per Execute:
+    // the search end only sets the radius, and no flee leg is longer than the
+    // bot's distance to the emitter plus clearDist. Leave-once rows skip this:
+    // for an unattackable pulse, standing still is never the safe answer.
+    std::vector<DcEngageGeometry::AvoidSphere> idlePacks;
+    if (danger.tankHolds)
+    {
+        Position const searchEnd(bot->GetPositionX() + bot->GetExactDist2d(ex, ey) + clearDist,
+                                 bot->GetPositionY(), bot->GetPositionZ());
+        idlePacks = DcEngageGeometry::BystanderSpheres(bot, searchEnd, nullptr, /*plainReach*/ true);
+    }
+
     // Best SECOND-CHOICE: a point that clears this emitter's own pulse and is a
     // short walk, but still sits in something else's band. Not a solution — the
     // trigger will fire again — but strictly better than standing here, and it is
@@ -2065,6 +2083,13 @@ bool DungeonClearHazardVacateAction::Execute(Event /*event*/)
         float const dxp = snap.x - ex, dyp = snap.y - ey;
         float const fromEmitter = std::sqrt(dxp * dxp + dyp * dyp);
         if (fromEmitter < danger.pulseRadius)
+            continue;
+
+        // CLEAR2, R-C2 B: never pull an idle pack, not even with the partial
+        // fallback. When every bearing fails, the ending below yields the tick and
+        // the bot fights where it stands.
+        if (DungeonClearMath::VacateLegEntersIdlePack(bot->GetPositionX(), bot->GetPositionY(),
+                                                      snap.x, snap.y, idlePacks))
             continue;
 
         // Record it as a fallback before the stricter screens below reject it.

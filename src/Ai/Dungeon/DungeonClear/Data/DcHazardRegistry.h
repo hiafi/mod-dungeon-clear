@@ -84,7 +84,8 @@
 //   {Trigger,Action} drive every party bot (all roles) out of `vacateRadius` of a
 //   live emitter that carries it, in BOTH the combat and non-combat engines (the
 //   summon's pulse ticks whether or not the bot is still flagged in combat).
-//   Reads the same cached value.
+//   Reads the same cached value. A row with `tankHolds` exempts the tank, and
+//   melee DPS in a party with no ranged DPS (CLEAR2, R-C2 B).
 //
 // Mirrors RoomAggroRegistry / DcNavPenaltyRegistry: adding an emitter is a
 // single table edit inside DungeonClear/, never a core change.
@@ -129,6 +130,13 @@ struct DcHazardEmitter
     // so it orbits outside the aura instead of oscillating through it.
     float  holdBand{2.0f};
     float  retreatSlack{6.0f};
+
+    // CLEAR2, R-C2 B: the tank holds this mob instead of fleeing it, and melee DPS hold too when the party has no
+    // living ranged DPS (DcHazard::SkipsTankHoldsRows). Without it the vacate turned the tank into a kiter: it fled
+    // every tick it stood in the band, the pack chased, and the flee walked the party through every idle pack in the
+    // cavern (heroic Maraudon Orange, Creeping Sludge). Only for a live mob the party fights; a leave-once row (an
+    // unattackable summon, a pool) must never set it.
+    bool   tankHolds{false};
 };
 
 // A persistent-area-aura ground pool: Scholomance's "Cloud of Disease", left

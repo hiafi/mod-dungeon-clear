@@ -495,6 +495,25 @@ TEST(DcHazardMaraudonTest, CreepingSludgeIsFledAndStayedAwayFrom)
     EXPECT_FLOAT_EQ(sludge->retreatSlack, 9.0f);
 }
 
+TEST(DcHazardMaraudonTest, OnlyTheSludgeIsHeldByTheTank)
+{
+    // CLEAR2, R-C2 B: the tank holds the Creeping Sludge instead of kiting it. Every other row keeps the full vacate:
+    // an unattackable summon, a trigger or a fought row's bands must never grow the flag by copy-paste.
+    DcHazardEmitter const* sludge = DcHazardRegistry::Find(349, 12222);
+    ASSERT_NE(sludge, nullptr);
+    EXPECT_TRUE(sludge->tankHolds);
+
+    for (DcHazardEmitter const* e : { DcHazardRegistry::Find(578, 28166), DcHazardRegistry::Find(668, 36954),
+                                      DcHazardRegistry::Find(650, 35614), DcHazardRegistry::Find(552, 20869),
+                                      DcHazardRegistry::Find(552, 21761), DcHazardRegistry::Find(552, 21303),
+                                      DcHazardRegistry::Find(552, 21304), DcHazardRegistry::Find(574, 23997),
+                                      DcHazardRegistry::Find(599, 28265), DcHazardRegistry::Find(599, 28237) })
+    {
+        ASSERT_NE(e, nullptr);
+        EXPECT_FALSE(e->tankHolds);
+    }
+}
+
 TEST(DcHazardMaraudonTest, SludgeRetreatOvershootsItsOwnHoldBand)
 {
     // The retreat must land somewhere the trigger will NOT re-fire, or the bot
