@@ -2298,9 +2298,10 @@ namespace
     }
 }
 
-// Jammal'an (D4): the lair's five packs (13 units, 23.2 to 73.9 yd), whitelisted by
+// Jammal'an (D4): the lair's five packs (14 units, 23.2 to 73.9 yd), whitelisted by
 // entry, all dragged out (the pull-out under the Priest's 23.2). Ogom, the second
-// body, is not on the whitelist.
+// body, is not on the whitelist. Spawns 39745, 39828, 39833 and 39840 use the map-109
+// copies 302225/302226 (core F-1a, R-1 ruling #3 C), so the row names both.
 TEST(RoomAggroRegistryTest, SunkenTempleJammalanClearsTheLairPacks)
 {
     RoomAggroBoss const* r = RoomAggroRegistry::Find(SU::MAP_ID, SU::NPC_JAMMALAN);
@@ -2311,13 +2312,14 @@ TEST(RoomAggroRegistryTest, SunkenTempleJammalanClearsTheLairPacks)
     EXPECT_FALSE(r->hasYBand);
     EXPECT_FALSE(r->hasCampBox);
     EXPECT_EQ(r->memberEntries,
-              (std::vector<uint32>{ SU::NPC_MUMMIFIED_ATALAI, SU::NPC_ATALAI_PRIEST, SU::NPC_ATALAI_DEATHWALKER }));
-    for (SunkUnit const& u : { SunkUnit{ 5269, -448.423f, -91.5326f, -90.8275f, "Priest 39745 (23.2yd, P030)" },
+              (std::vector<uint32>{ SU::NPC_MUMMIFIED_ATALAI, SU::NPC_ATALAI_PRIEST, SU::NPC_ATALAI_DEATHWALKER,
+                                    SU::NPC_MUMMIFIED_ATALAI_SUNK, SU::NPC_ATALAI_PRIEST_SUNK }));
+    for (SunkUnit const& u : { SunkUnit{ 302226, -448.423f, -91.5326f, -90.8275f, "Priest 39745 (23.2yd, P030)" },
                                SunkUnit{ 5271, -448.944f, -93.9112f, -90.8275f, "Deathwalker 39746 (24.3yd)" },
-                               SunkUnit{ 5263, -447.073f, -52.2468f, -90.8275f, "Mummified 39840 (39.9yd, P038)" },
+                               SunkUnit{ 302225, -447.073f, -52.2468f, -90.8275f, "Mummified 39840 (39.9yd, P038)" },
                                SunkUnit{ 5271, -487.119f, -54.2088f, -90.8281f, "Deathwalker 39829 (69.0yd)" },
                                SunkUnit{ 5271, -491.812f, -61.1224f, -90.8281f, "Deathwalker 39830 (70.5yd)" },
-                               SunkUnit{ 5263, -492.77f, -54.5658f, -90.8275f, "Mummified 39828 (73.9yd, P037)" } })
+                               SunkUnit{ 302225, -492.77f, -54.5658f, -90.8275f, "Mummified 39828 (73.9yd, P037)" } })
         EXPECT_TRUE(SunkKept(*r, SU::JAMMALAN_SPAWN, u)) << u.name;
     EXPECT_FALSE(SunkKept(*r, SU::JAMMALAN_SPAWN, { 5711, -425.694f, -93.5241f, -88.224f, "Ogom 39827" }));
     EXPECT_LT(r->pullOutRadius, 23.2f);
