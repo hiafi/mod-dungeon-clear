@@ -451,7 +451,7 @@ namespace
 
         // --- Sunken Temple (109), the rework -----------------------------------
         //
-        // Class 2: the six statue Defenders (D8) guard the statues of The
+        // Class 4: the six statue Defenders (D8) guard the statues of The
         // Wardens Return, Atal'alarion's hard mode, a human's choice (rule 160:
         // bots never kill a Defender). They stand on their statue ledges, which
         // no anchor or route of the clear visits; a Defender is optional to

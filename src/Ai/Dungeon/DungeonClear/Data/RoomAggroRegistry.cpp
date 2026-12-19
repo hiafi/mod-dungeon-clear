@@ -254,7 +254,8 @@ namespace
         // units come to the boss, so all are dragged out.
         { DcSunkenTemple::MAP_ID, DcSunkenTemple::NPC_JAMMALAN, DcSunkenTemple::JAMMALAN_ROOM_RADIUS,
           { DcSunkenTemple::NPC_MUMMIFIED_ATALAI, DcSunkenTemple::NPC_ATALAI_PRIEST,
-            DcSunkenTemple::NPC_ATALAI_DEATHWALKER },
+            DcSunkenTemple::NPC_ATALAI_DEATHWALKER, DcSunkenTemple::NPC_MUMMIFIED_ATALAI_SUNK,
+            DcSunkenTemple::NPC_ATALAI_PRIEST_SUNK },
           false, 0.0f, 0.0f, DcSunkenTemple::JAMMALAN_ROOM_PULLOUT },
         { DcSunkenTemple::MAP_ID, DcSunkenTemple::NPC_DREAMSCYTHE, DcSunkenTemple::DREAMSCYTHE_ROOM_RADIUS,
           { DcSunkenTemple::NPC_NIGHTMARE_SCALEBANE, DcSunkenTemple::NPC_NIGHTMARE_WYRMKIN }, false, 0.0f, 0.0f,

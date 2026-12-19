@@ -85,6 +85,10 @@ namespace DcSunkenTemple
     constexpr std::uint32_t NPC_MUMMIFIED_ATALAI = 5263;   // the lair (D4)
     constexpr std::uint32_t NPC_ATALAI_PRIEST = 5269;      // the lair (D4)
     constexpr std::uint32_t NPC_ATALAI_DEATHWALKER = 5271; // the lair (D4)
+    // The map-109 copies of 5263 and 5269 (core F-1a, R-1 ruling #3 C): four lair spawns use them (39828, 39833,
+    // 39840, 39745), so the lair row names both.
+    constexpr std::uint32_t NPC_MUMMIFIED_ATALAI_SUNK = 302225;
+    constexpr std::uint32_t NPC_ATALAI_PRIEST_SUNK = 302226;
     constexpr std::uint32_t NPC_NIGHTMARE_SCALEBANE = 5277; // R1 on Dreamscythe's runway (D1)
     constexpr std::uint32_t NPC_NIGHTMARE_WYRMKIN = 5280;  // R1 on Dreamscythe's runway (D1)
     constexpr std::uint32_t NPC_HAKKARI_FROSTWING = 5291;  // P076 / P077 outside the Avatar's south door (s7 #10 A)
@@ -206,7 +210,7 @@ namespace DcSunkenTemple
     // --- The room pre-clears (RoomAggroRegistry rows) ------------------------------------------------------------
     // No Sunken Temple boss calls or answers assistance; each row lists the stock trash its boss report names, by
     // entry. The room distance is 3D.
-    //   Jammal'an (D4): the lair packs P038, P037, P032, P030, P028 (13 units, all standing): the Priest 39745
+    //   Jammal'an (D4): the lair packs P038, P037, P032, P030, P028 (14 units, all standing): the Priest 39745
     //     23.2 yd; Deathwalkers 39746 24.3, 39832 25.0, 39831 26.8, 39835 31.5, 39836 33.5, 39742 36.6, 39743 39.1,
     //     39834 53.2, 39829 69.0, 39830 70.5; Mummified 39840 39.9, 39833 52.6, 39828 73.9. The radius takes the
     //     farthest (P037); nothing else of those entries stands within 92 yd on any floor (Elder Starsong, a

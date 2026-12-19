@@ -26,7 +26,7 @@
 // still fights back normally. All this removes is the clear's decision to go
 // LOOKING for them.
 //
-// Three kinds of mob qualify, and all three are about the same question:
+// Four kinds of mob qualify, and all four are about the same question:
 //
 //   1. IT CANNOT BE KILLED in the window the clear is walking through, so the
 //      pull can never end in a kill and the scan re-picks it every tick (the
@@ -47,6 +47,11 @@
 //      "clear the corridor" unreachable AT ANY DPS. Blackwing Lair's Corrupted
 //      Whelps are the row this class was written for and, so far, the only
 //      content that meets it.
+//   4. KILLING IT ARMS AN OPTIONAL HARD MODE bots must never arm (the Sunken
+//      Temple rework's six statue Defenders, rule 160: their deaths with the
+//      statues lit start The Wardens Return). They are ordinary killable mobs
+//      for a human, never progress for the clear; do not prune these rows as
+//      "killable trash".
 //
 // Keep it small and keep the justification in the table. A mob that merely
 // resists or heals does not belong here, and neither does ordinary trash that is
