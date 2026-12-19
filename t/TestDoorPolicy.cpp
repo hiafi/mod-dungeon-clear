@@ -539,3 +539,19 @@ TEST(DcDoorPolicyTest, BlackrockBarDoorIsScriptOnly)
     EXPECT_FALSE(DcEventDoorRegistry::IsScriptOnly(170558));
     EXPECT_TRUE(DcEventDoorRegistry::IsKeyExempt(170558));
 }
+
+// Sunken Temple's three door-type objects, one cluster: the Avatar of Hakkar's two
+// doors (his script shuts them at the start object's use and opens them at his death
+// or a wipe) and the hidden stock forcefield. Never clicked, never a corridor
+// blocker (a member rezzed outside must not auto-pause the run mid-fight); the
+// start object itself is a goober the event uses, in neither list.
+TEST(DcDoorPolicyTest, SunkenTempleAvatarDoorsAreScriptOnlyAndNavigationIgnored)
+{
+    for (uint32 door : { 149431u, 149432u, 149433u })
+    {
+        EXPECT_TRUE(DcEventDoorRegistry::IsScriptOnly(door)) << door;
+        EXPECT_TRUE(DcEventDoorRegistry::IsNavigationIgnored(door)) << door;
+    }
+    EXPECT_FALSE(DcEventDoorRegistry::IsScriptOnly(301620));
+    EXPECT_FALSE(DcEventDoorRegistry::IsNavigationIgnored(301620));
+}

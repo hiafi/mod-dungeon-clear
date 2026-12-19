@@ -82,33 +82,6 @@ void DungeonClearStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         "dungeon clear at boss",
         { NextAction("dungeon clear engage boss", DcRel::AtBoss) }));
 
-    // Sunken Temple (map 109) Avatar of Hakkar encounter handlers. These live in
-    // BOTH strategies: here for the brief out-of-combat gaps between waves, and
-    // (the important copy) in DungeonClearCombatStrategy so they actually run mid-
-    // fight — the whole encounter is a wave fight, so a bot is almost always in
-    // combat, and the previous non-combat-only registration was why the flames
-    // never got doused (the win path) and the fight just timed out. Inert
-    // everywhere but the live Sanctum (the triggers gate on it).
-    //
-    // Priority: suppressor (36) > flame (35.5) > loot blood (34). Values in DcRel;
-    // flame sits at 35.5 so on the carrier a douse also outranks starting a Pull (35).
-    //  - Suppressor first: a Nightmare Suppressor left channelling RESETS the
-    //    event; merely tagging it (its drain is an OOC channel) silences it.
-    //  - Flame ABOVE loot blood: once a bot HOLDS blood, dousing makes progress
-    //    toward the 4/4 that spawns the Avatar — it must not keep grabbing more
-    //    blood (the old loot>flame order starved the douse, the reported "trouble
-    //    getting priority to extinguish the flames"). The flame trigger only fires
-    //    when the bot already carries blood, so a bot WITHOUT blood still loots.
-    triggers.push_back(new TriggerNode(
-        "dungeon clear hakkar suppressor",
-        { NextAction("dungeon clear hakkar suppressor", DcRel::HakkarSuppressor) }));
-    triggers.push_back(new TriggerNode(
-        "dungeon clear hakkar flame",
-        { NextAction("dungeon clear hakkar flame", DcRel::HakkarFlame) }));
-    triggers.push_back(new TriggerNode(
-        "dungeon clear hakkar loot blood",
-        { NextAction("dungeon clear hakkar loot blood", DcRel::HakkarLootBlood) }));
-
     // Arrived at a travel OBJECTIVE (BossRosterRegistry, non-combat anchor).
     // Peer of at-boss (30) — mutually exclusive via the anchor-kind check in
     // each trigger — so the objective is completed and the clear advances
@@ -681,32 +654,13 @@ void DungeonClearCombatStrategy::InitTriggers(std::vector<TriggerNode*>& trigger
     // Black Morass is why this exists. Its 18 rifts each pump one add every 15s
     // until their KEEPER dies — killing the keeper is the only shutoff — and with
     // two rifts open the party never left combat, so nothing ever walked the tank
-    // to a portal and no rift ever closed. Same failure the Hakkar handlers below
-    // hit, generalised onto the events framework instead of hand-copied per
-    // encounter. See DungeonEvent::drivesInCombat / DcRel::EventDueCombat.
+    // to a portal and no rift ever closed. Same failure the stock Sunken Temple
+    // Hakkar handlers hit (retired with the rework), generalised onto the events
+    // framework instead of hand-copied per encounter. See
+    // DungeonEvent::drivesInCombat / DcRel::EventDueCombat.
     triggers.push_back(new TriggerNode(
         "dungeon clear event due combat",
         { NextAction("dungeon clear run event combat", DcRel::EventDueCombat) }));
-
-    // Sunken Temple Avatar of Hakkar orchestration, COMBAT side — THE place these
-    // run. The encounter is a continuous wave fight, so every member is in combat
-    // almost the whole time; with the handlers only in the non-combat strategy
-    // (their original home) the win path never executed — the flames stayed 0/4
-    // and the WaitForSpawn(Avatar) step just timed out (the "very long fight").
-    // Relevance ABOVE every stock combat mover/attack (MoveChase ~30) and the DC
-    // camp/regroup rungs so the carrier actually peels mid-fight to silence a
-    // resetting suppressor / douse a flame / grab blood. Same suppressor > flame >
-    // loot-blood order as the non-combat copy (flame above loot so a blood carrier
-    // douses instead of hoarding). All inert outside the live Sanctum.
-    triggers.push_back(new TriggerNode(
-        "dungeon clear hakkar suppressor",
-        { NextAction("dungeon clear hakkar suppressor", DcRel::HakkarSuppressorCombat) }));
-    triggers.push_back(new TriggerNode(
-        "dungeon clear hakkar flame",
-        { NextAction("dungeon clear hakkar flame", DcRel::HakkarFlameCombat) }));
-    triggers.push_back(new TriggerNode(
-        "dungeon clear hakkar loot blood",
-        { NextAction("dungeon clear hakkar loot blood", DcRel::HakkarLootBloodCombat) }));
 }
 
 void DungeonClearCombatStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)

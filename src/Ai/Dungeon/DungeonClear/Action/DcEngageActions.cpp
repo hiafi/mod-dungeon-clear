@@ -2273,7 +2273,8 @@ bool DcObjectiveArriveAction::Execute(Event /*event*/)
     // `next` named THEN. A queued action can run a tick or two later, after the
     // previous objective latched and NextDungeonBoss moved on — and without this
     // re-check it drives the NEW objective's event from wherever the tank stands.
-    // Sunken Temple, sk-20261003-174711: one Atal'ai Defender latched, the next
+    // Sunken Temple, sk-20261003-174711 (the stock forcefield gate, retired with
+    // the rework; the shape is general): one Atal'ai Defender latched, the next
     // defender's event started 70-90yd from it, its 60yd KillCreature gate found
     // nothing alive and reported Done, and the objective latched unfought. Only
     // five of six defenders died, the forcefield never dropped, and both runs

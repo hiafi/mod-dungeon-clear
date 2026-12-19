@@ -21,6 +21,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/SunkenTempleData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
@@ -194,7 +195,25 @@ namespace DcTestDungeonRegistry
             { "mara-pw",         "Maraudon: Pristine Waters",     349,  DcMaraudon::START_PRISTINE.x,
               DcMaraudon::START_PRISTINE.y, DcMaraudon::START_PRISTINE.z, DcMaraudon::START_PRISTINE.o,
               DcMaraudon::RUN_LEVEL_PRISTINE, "Pristine Waters", DcMaraudon::HEROIC_LEVEL },
-            { "st",              "The Temple of Atal'Hakkar",     109,  -319.24f,    99.90f, -131.85f, 3.190f, 52, "" },
+            // Sunken Temple: the whole dungeon, then its two Finder sections and the
+            // optional wing, every row from the zone-in (both Finder starts; see
+            // SunkenTempleEvents). The row's token IS the run wing; `sunk` clears all
+            // of it (the ring, back down, the main level, the wing by the ramp). Each
+            // row at its section's top boss level (the ring and the main level 50,
+            // Atal'alarion 49; the whole run 50); heroic (the rework's own, level-60
+            // bosses, Finder 342-343) at the classic cap. `st` aliases `sunk`.
+            { "sunk",            "Sunken Temple",                 109,  DcSunkenTemple::ZONE_IN.x,
+              DcSunkenTemple::ZONE_IN.y, DcSunkenTemple::ZONE_IN.z, DcSunkenTemple::ZONE_IN.o,
+              DcSunkenTemple::RUN_LEVEL_WHOLE, "", DcSunkenTemple::HEROIC_LEVEL },
+            { "sunk-ring",       "Sunken Temple: The Ring",       109,  DcSunkenTemple::ZONE_IN.x,
+              DcSunkenTemple::ZONE_IN.y, DcSunkenTemple::ZONE_IN.z, DcSunkenTemple::ZONE_IN.o,
+              DcSunkenTemple::RUN_LEVEL_RING, "The Ring", DcSunkenTemple::HEROIC_LEVEL },
+            { "sunk-main",       "Sunken Temple: Main Level",     109,  DcSunkenTemple::ZONE_IN.x,
+              DcSunkenTemple::ZONE_IN.y, DcSunkenTemple::ZONE_IN.z, DcSunkenTemple::ZONE_IN.o,
+              DcSunkenTemple::RUN_LEVEL_MAIN, "Main Level", DcSunkenTemple::HEROIC_LEVEL },
+            { "sunk-wing",       "Sunken Temple: Atal'alarion",   109,  DcSunkenTemple::ZONE_IN.x,
+              DcSunkenTemple::ZONE_IN.y, DcSunkenTemple::ZONE_IN.z, DcSunkenTemple::ZONE_IN.o,
+              DcSunkenTemple::RUN_LEVEL_WING, "Atal'alarion", DcSunkenTemple::HEROIC_LEVEL },
             // Blackrock Depths is several dungeons on one map (see
             // BlackrockDepthsEvents), the reworked dungeon's four Finder
             // sections. Each row enters where its Finder entry does and runs at
@@ -416,6 +435,7 @@ namespace DcTestDungeonRegistry
             { "sm-s3", "sm-arm" },  // Scarlet Monastery Finder section 3, the Armory
             { "sm-s4", "sm-cath" }, // Scarlet Monastery Finder section 4, the Cathedral
             { "mara-pristine", "mara-pw" }, // Maraudon's Pristine Waters section, spelled out
+            { "st", "sunk" },       // Sunken Temple before the rework's sections (the whole dungeon)
         };
         return aliases;
     }

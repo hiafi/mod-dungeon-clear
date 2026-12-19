@@ -15,6 +15,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/SunkenTempleData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
@@ -56,8 +57,8 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
     // WotLK rows 80. Classic dungeons have no stock heroic difficulty, so 0,
     // except a rework whose heroic is offered to the bots: the classic cap, 60.
     // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery, The Stockade,
-    // Dire Maul, Wailing Caverns, Razorfen Kraul, Blackfathom Deeps, Razorfen Downs, Maraudon
-    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34, 429, 43, 47, 48, 129, 349};
+    // Dire Maul, Wailing Caverns, Razorfen Kraul, Blackfathom Deeps, Razorfen Downs, Maraudon, Sunken Temple
+    std::set<std::uint32_t> const classicHeroicMaps = {389, 209, 90, 70, 189, 34, 429, 43, 47, 48, 129, 349, 109};
     std::set<std::uint32_t> const tbcMaps =
         {543, 542, 547, 546, 557, 558, 556, 560, 555, 545, 540, 269, 553, 554, 552, 585};
     std::set<std::uint32_t> const wotlkMaps =
@@ -703,6 +704,17 @@ TEST(DcTestDungeonRegistryTest, WingSplitMapsHaveWingTokens)
         if (row.mapId == 349 && *row.wing)
             ++maraRows;
     EXPECT_EQ(maraRows, 3);
+
+    // Sunken Temple: the unlabelled whole-dungeon row plus the ring, the main
+    // level and the wing.
+    ASSERT_NE(Find("sunk"), nullptr);
+    EXPECT_STREQ(Find("sunk")->wing, "");
+    EXPECT_EQ(Find("109"), nullptr);
+    int sunkRows = 0;
+    for (Row const& row : All())
+        if (row.mapId == 109 && *row.wing)
+            ++sunkRows;
+    EXPECT_EQ(sunkRows, 3);
 }
 
 TEST(DcTestDungeonRegistryTest, MaraudonSectionsRunAtTheirLevelsAndHeroicAtSixty)
@@ -740,6 +752,47 @@ TEST(DcTestDungeonRegistryTest, MaraudonSectionsRunAtTheirLevelsAndHeroicAtSixty
     }
     EXPECT_STREQ(DcTestDungeonRegistry::AliasTarget("mara-pristine"), "mara-pw");
     EXPECT_EQ(DcTestDungeonRegistry::AliasTarget("mara-pw"), nullptr);
+}
+
+TEST(DcTestDungeonRegistryTest, SunkenTempleRowsStartAtTheZoneInAndHeroicAtSixty)
+{
+    // Every row from the zone-in (both Finder starts), at its section's top boss
+    // level (the ring and the main level 50, Atal'alarion 49; the whole run 50),
+    // heroic (the rework's own, Finder 342-343) at the classic cap. The tokens are
+    // DC-ST's own (never Stratholme's `strat`); `st` spells out the whole dungeon.
+    namespace S = DcSunkenTemple;
+    struct Want
+    {
+        char const* token;
+        std::uint32_t level;
+        char const* wing;
+    };
+    Want const rows[] = {
+        { "sunk", S::RUN_LEVEL_WHOLE, "" },
+        { "sunk-ring", S::RUN_LEVEL_RING, "The Ring" },
+        { "sunk-main", S::RUN_LEVEL_MAIN, "Main Level" },
+        { "sunk-wing", S::RUN_LEVEL_WING, "Atal'alarion" },
+    };
+    for (Want const& w : rows)
+    {
+        Row const* row = Find(w.token);
+        ASSERT_NE(row, nullptr) << w.token;
+        EXPECT_EQ(row->mapId, S::MAP_ID) << w.token;
+        EXPECT_FLOAT_EQ(row->x, S::ZONE_IN.x) << w.token;
+        EXPECT_FLOAT_EQ(row->y, S::ZONE_IN.y) << w.token;
+        EXPECT_FLOAT_EQ(row->z, S::ZONE_IN.z) << w.token;
+        EXPECT_FLOAT_EQ(row->o, S::ZONE_IN.o) << w.token;
+        EXPECT_EQ(row->recommendedLevel, w.level) << w.token;
+        EXPECT_EQ(row->heroicLevel, S::HEROIC_LEVEL) << w.token;
+        EXPECT_STREQ(row->wing, w.wing) << w.token;
+    }
+    EXPECT_EQ(S::RUN_LEVEL_RING, 50u);
+    EXPECT_EQ(S::RUN_LEVEL_MAIN, 50u);
+    EXPECT_EQ(S::RUN_LEVEL_WING, 49u);
+    EXPECT_EQ(S::RUN_LEVEL_WHOLE, 50u);
+    EXPECT_EQ(S::HEROIC_LEVEL, 60u);
+    EXPECT_STREQ(DcTestDungeonRegistry::AliasTarget("st"), "sunk");
+    EXPECT_EQ(DcTestDungeonRegistry::AliasTarget("sunk"), nullptr);
 }
 
 TEST(DcTestDungeonRegistryTest, UnknownLookupsReturnNull)

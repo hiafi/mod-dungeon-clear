@@ -172,7 +172,9 @@ ObjectGuid DungeonClearBlockingDoorValue::Calculate()
     // target for as long as the party is busy. It says nothing about the
     // corridor to the new target.
     //
-    // Sunken Temple, sk-20261003-174711 (5 runs, all 21/21): the tank walks in
+    // Sunken Temple, sk-20261003-174711 (5 runs, all 21/21; the stock event,
+    // since retired: the rework's start object shuts the same two doors, which
+    // DcEventDoorRegistry now ignores): the tank walks in
     // through the Sanctum's east gate to use the Egg, the event shuts both gates
     // (149432/149433) behind the party, and the target becomes the Avatar
     // objective at the same room centre. Advance yields through the wave fight;

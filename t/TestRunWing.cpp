@@ -19,6 +19,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/SunkenTempleData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBossOrdering.h"
@@ -233,12 +234,103 @@ TEST(DcRunWingTest, MaraudonLfgWingsAndWholeDungeonDefault)
     EXPECT_EQ(DungeonWingRegistry::WingOf(M::MAP_ID, M::NPC_CELEBRAS)->token, "mara-purple");
 }
 
+TEST(DcRunWingTest, SunkenTempleRingMainLevelWingAndWholeDungeonDefault)
+{
+    // The dungeon finder queues the ring (341, heroic 343) and the main level (28,
+    // heroic 342) separately; the wing (Atal'alarion) is optional, in no Finder
+    // section, and run by its own token. Bots never jump, so the ring and the
+    // main level are separate runs (s7 #7 A).
+    namespace S = DcSunkenTemple;
+    using DcRoster::OBJ;
+    DungeonWingLayout const* layout = DungeonWingRegistry::Get(S::MAP_ID);
+    ASSERT_NE(layout, nullptr);
+    EXPECT_TRUE(layout->isolated);
+    EXPECT_EQ(layout->select, WingSelect::Explicit);
+    ASSERT_EQ(layout->wings.size(), 4u);
+
+    struct Want
+    {
+        char const* token;
+        uint32 lfg;
+        uint32 lfgHeroic;
+        uint32 terminal;
+        uint32 mask;
+    };
+    Want const sections[] = {
+        { "sunk-ring", S::LFG_RING, S::LFG_RING_HEROIC, S::NPC_WEAVER, 0x066u },
+        { "sunk-main", S::LFG_MAIN, S::LFG_MAIN_HEROIC, S::NPC_SHADE_OF_ERANIKUS, 0x188u },
+        { "sunk-wing", 0, 0, S::NPC_ATALALARION, 0x001u },
+    };
+    for (Want const& w : sections)
+    {
+        DungeonWing const* wing = DungeonWingRegistry::FindWing(*layout, w.token);
+        ASSERT_NE(wing, nullptr) << w.token;
+        EXPECT_EQ(wing->lfgDungeonId, w.lfg) << w.token;
+        EXPECT_EQ(wing->lfgHeroicDungeonId, w.lfgHeroic) << w.token;
+        EXPECT_EQ(wing->terminalBossEntry, w.terminal) << w.token;
+        EXPECT_EQ(wing->encounterMask, w.mask) << w.token;
+        if (!w.lfg)
+            continue;
+        ASSERT_NE(DungeonWingRegistry::WingForLfgDungeon(S::MAP_ID, w.lfg), nullptr) << w.token;
+        EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(S::MAP_ID, w.lfg)->token, w.token);
+        ASSERT_NE(DungeonWingRegistry::WingForLfgDungeon(S::MAP_ID, w.lfgHeroic), nullptr) << w.token;
+        EXPECT_EQ(DungeonWingRegistry::WingForLfgDungeon(S::MAP_ID, w.lfgHeroic)->token, w.token);
+    }
+    // The three masks split the eight encounter bits (bit 4 has no row) with no overlap.
+    EXPECT_EQ(S::ENCOUNTER_MASK_RING | S::ENCOUNTER_MASK_MAIN | S::ENCOUNTER_MASK_WING, 0x1EFu);
+    EXPECT_EQ(S::ENCOUNTER_MASK_RING & S::ENCOUNTER_MASK_MAIN, 0u);
+    EXPECT_EQ((S::ENCOUNTER_MASK_RING | S::ENCOUNTER_MASK_MAIN) & S::ENCOUNTER_MASK_WING, 0u);
+
+    // The roster after the patch (SunkenTempleEvents), in route order, from the
+    // deployed derivation (Jammal'an is a spell credit, the Avatar a summon).
+    std::vector<DungeonBossInfo> base = {
+        Boss(S::NPC_ATALALARION, 0, 0, 0, 0, S::MAP_ID), Boss(S::NPC_DREAMSCYTHE, 1, 0, 0, 0, S::MAP_ID),
+        Boss(S::NPC_WEAVER, 2, 0, 0, 0, S::MAP_ID),      Boss(S::NPC_MORPHAZ, 5, 0, 0, 0, S::MAP_ID),
+        Boss(S::NPC_HAZZAS, 6, 0, 0, 0, S::MAP_ID),      Boss(S::NPC_SHADE_OF_ERANIKUS, 8, 0, 0, 0, S::MAP_ID),
+    };
+    std::vector<DungeonBossInfo> const roster =
+        BossRosterRegistry::Apply(S::MAP_ID, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
+    ASSERT_EQ(roster.size(), 8u);
+
+    auto entries = [](std::vector<DungeonBossInfo> const& v)
+    {
+        std::vector<uint32> out;
+        for (DungeonBossInfo const& b : v)
+            out.push_back(b.entry);
+        return out;
+    };
+    // The ring: Dreamscythe, the pair (Hazzas), Weaver, who ends it (s7 #6).
+    EXPECT_EQ(entries(DcRunWing::FilterToWing(roster, *DungeonWingRegistry::FindWing(*layout, "sunk-ring"))),
+              (std::vector<uint32>{ S::NPC_DREAMSCYTHE, S::NPC_HAZZAS, S::NPC_WEAVER }));
+    // The main level: Jammal'an, the start object, the Avatar, the Shade.
+    EXPECT_EQ(entries(DcRunWing::FilterToWing(roster, *DungeonWingRegistry::FindWing(*layout, "sunk-main"))),
+              (std::vector<uint32>{ S::NPC_JAMMALAN, OBJ(S::OBJ_AVATAR), S::NPC_AVATAR_OF_HAKKAR,
+                                    S::NPC_SHADE_OF_ERANIKUS }));
+    // The wing: Atal'alarion alone (the ramp; never a statue or a Defender).
+    EXPECT_EQ(entries(DcRunWing::FilterToWing(roster, *DungeonWingRegistry::FindWing(*layout, "sunk-wing"))),
+              (std::vector<uint32>{ S::NPC_ATALALARION }));
+
+    // No choice made: the default wing is the whole dungeon, every anchor kept in
+    // route order (the ring, the main level, the wing).
+    EXPECT_EQ(DcRunWing::ResolveFallback(*layout, nullptr), "sunk");
+    DungeonWing const* whole = DungeonWingRegistry::FindWing(*layout, "sunk");
+    ASSERT_NE(whole, nullptr);
+    EXPECT_EQ(whole->terminalBossEntry, 0u);
+    EXPECT_EQ(entries(DcRunWing::FilterToWing(roster, *whole)), entries(roster));
+
+    // Status labels still name each boss's section, not the whole-dungeon wing.
+    EXPECT_EQ(DungeonWingRegistry::WingOf(S::MAP_ID, S::NPC_HAZZAS)->token, "sunk-ring");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(S::MAP_ID, S::NPC_JAMMALAN)->token, "sunk-main");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(S::MAP_ID, S::NPC_AVATAR_OF_HAKKAR)->token, "sunk-main");
+    EXPECT_EQ(DungeonWingRegistry::WingOf(S::MAP_ID, S::NPC_ATALALARION)->token, "sunk-wing");
+}
+
 TEST(DcRunWingTest, EveryIsolatedWingTokenHasACatalogueRowOnItsMap)
 {
     // Rez recovery regroups a wiped party at the row whose token is the run's
     // wing token, and the test harness picks the run wing by the row's token —
     // so the two vocabularies must be one.
-    for (uint32 map : { 229u, 230u, 349u, 429u, 189u, 90u, 70u })
+    for (uint32 map : { 229u, 230u, 349u, 429u, 189u, 90u, 70u, 109u })
     {
         DungeonWingLayout const* layout = DungeonWingRegistry::Get(map);
         ASSERT_NE(layout, nullptr);

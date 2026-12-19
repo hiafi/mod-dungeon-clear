@@ -261,7 +261,7 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 #    chasm wall-climb. Wired into LongRangePathfinder::BuildCoreFromMesh (now takes
 #    a mapId) and screened in the StridedPathfinder fallback too.)
 # Action/DcHakkar.cpp (Sunken Temple Avatar of Hakkar orchestration split out of
-#   DcEngageActions.cpp — fable2 T2.5)
+#   DcEngageActions.cpp, fable2 T2.5; removed with the Sunken Temple rework)
 # REMOVED Data/EventConditionRegistry.{h,cpp}: conditional-event activation is now
 #   a function pointer on DungeonEvent (.Conditional(&Predicate)), so the global
 #   condition-id registry + id ledger are gone (fable2 T2.3 / events F7)
@@ -1092,3 +1092,10 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 #    dungeon as run wings, Rotgrip back in the clear (Pristine's first), Meshlok
 #    the rare finished by its roll or kill flag, Celebras ending Purple, the room
 #    pre-clears, the heroic rows.)
+
+# New files added: Data/Events/SunkenTempleData.h, t/TestSunkenTemple.cpp
+# Files removed: Action/DcHakkar.cpp
+#   (Sunken Temple, map 109 - the rework's ring, main level and optional wing as
+#    run wings plus the whole dungeon, the Avatar's start object, the room
+#    pre-clears, the heroic rows. The stock event orchestration (the Defenders'
+#    gate, the statue clicks, the egg and the flame handlers) is retired.)

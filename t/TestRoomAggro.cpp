@@ -15,6 +15,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/SunkenTempleData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
@@ -2265,6 +2266,99 @@ TEST(RoomAggroRegistryTest, MaraudonHasSixRowsAndTheGate)
     EXPECT_EQ(RoomAggroRegistry::Find(MA::MAP_ID, MA::NPC_THERADRAS), nullptr);
     EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(MA::MAP_ID));
     DungeonEvent const* gate = DungeonEventRegistry::Find(MA::MAP_ID, MA::EVENT_ROOM_AGGRO);
+    ASSERT_NE(gate, nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
+}
+
+// ===== Sunken Temple (109), the rework =====
+//
+// Spawns from the live world (2026-12-19) with the build's revs applied (the ring's
+// re-homes, the cut trash hidden). No boss calls or answers assistance, so each row
+// lists the units its boss report names, by entry; each pull-out sits under the
+// closest kept unit, so all are dragged out. The stock 90 yd any-hostile row on
+// Jammal'an (the forcefield era) is retired.
+namespace
+{
+    namespace SU = DcSunkenTemple;
+
+    struct SunkUnit
+    {
+        uint32 entry;
+        float x, y, z;
+        char const* name;
+    };
+
+    bool SunkKept(RoomAggroBoss const& r, SU::Point const& boss, SunkUnit const& u)
+    {
+        float const toBoss = std::sqrt((boss.x - u.x) * (boss.x - u.x) + (boss.y - u.y) * (boss.y - u.y) +
+                                       (boss.z - u.z) * (boss.z - u.z));
+        float const toRoom = RoomAggroRegistry::RoomDistance(r, boss.x, boss.y, boss.z, u.x, u.y, u.z);
+        return RoomAggroRegistry::InRoomBand(r, u.y) &&
+               RoomAggroRegistry::IsRoomTrashAt(r, u.entry, toRoom, toBoss, r.pullOutRadius);
+    }
+}
+
+// Jammal'an (D4): the lair's five packs (13 units, 23.2 to 73.9 yd), whitelisted by
+// entry, all dragged out (the pull-out under the Priest's 23.2). Ogom, the second
+// body, is not on the whitelist.
+TEST(RoomAggroRegistryTest, SunkenTempleJammalanClearsTheLairPacks)
+{
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(SU::MAP_ID, SU::NPC_JAMMALAN);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, SU::JAMMALAN_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, SU::JAMMALAN_ROOM_PULLOUT);
+    EXPECT_FALSE(r->hasRoomCenter);
+    EXPECT_FALSE(r->hasYBand);
+    EXPECT_FALSE(r->hasCampBox);
+    EXPECT_EQ(r->memberEntries,
+              (std::vector<uint32>{ SU::NPC_MUMMIFIED_ATALAI, SU::NPC_ATALAI_PRIEST, SU::NPC_ATALAI_DEATHWALKER }));
+    for (SunkUnit const& u : { SunkUnit{ 5269, -448.423f, -91.5326f, -90.8275f, "Priest 39745 (23.2yd, P030)" },
+                               SunkUnit{ 5271, -448.944f, -93.9112f, -90.8275f, "Deathwalker 39746 (24.3yd)" },
+                               SunkUnit{ 5263, -447.073f, -52.2468f, -90.8275f, "Mummified 39840 (39.9yd, P038)" },
+                               SunkUnit{ 5271, -487.119f, -54.2088f, -90.8281f, "Deathwalker 39829 (69.0yd)" },
+                               SunkUnit{ 5271, -491.812f, -61.1224f, -90.8281f, "Deathwalker 39830 (70.5yd)" },
+                               SunkUnit{ 5263, -492.77f, -54.5658f, -90.8275f, "Mummified 39828 (73.9yd, P037)" } })
+        EXPECT_TRUE(SunkKept(*r, SU::JAMMALAN_SPAWN, u)) << u.name;
+    EXPECT_FALSE(SunkKept(*r, SU::JAMMALAN_SPAWN, { 5711, -425.694f, -93.5241f, -88.224f, "Ogom 39827" }));
+    EXPECT_LT(r->pullOutRadius, 23.2f);
+    EXPECT_GT(r->radius, 74.0f);   // 39828 at 74.0 yd 3D
+}
+
+// Dreamscythe (D1): the R1 re-home pack on his runway (48.4 and 48.6 yd from him),
+// measured from its own point; the Scalebanes and Wyrmkin on the main level 37 yd
+// below (43.0 to 49.1 yd 3D from him) and R2's Wanderers behind him stay out.
+TEST(RoomAggroRegistryTest, SunkenTempleDreamscytheClearsTheRunwayPackOnly)
+{
+    RoomAggroBoss const* r = RoomAggroRegistry::Find(SU::MAP_ID, SU::NPC_DREAMSCYTHE);
+    ASSERT_NE(r, nullptr);
+    EXPECT_FLOAT_EQ(r->radius, SU::DREAMSCYTHE_ROOM_RADIUS);
+    EXPECT_FLOAT_EQ(r->pullOutRadius, SU::DREAMSCYTHE_ROOM_PULLOUT);
+    EXPECT_TRUE(r->hasRoomCenter);
+    EXPECT_NEAR(r->roomCenterX, SU::DREAMSCYTHE_ROOM_CENTER.x, 0.01f);
+    EXPECT_NEAR(r->roomCenterY, SU::DREAMSCYTHE_ROOM_CENTER.y, 0.01f);
+    EXPECT_NEAR(r->roomCenterZ, SU::DREAMSCYTHE_ROOM_CENTER.z, 0.01f);
+    EXPECT_EQ(r->memberEntries, (std::vector<uint32>{ SU::NPC_NIGHTMARE_SCALEBANE, SU::NPC_NIGHTMARE_WYRMKIN }));
+    for (SunkUnit const& u : { SunkUnit{ 5277, -457.1f, 6.3f, -53.73f, "Scalebane 33653 (R1)" },
+                               SunkUnit{ 5280, -457.1f, 1.3f, -53.3f, "Wyrmkin 33654 (R1)" } })
+        EXPECT_TRUE(SunkKept(*r, SU::DREAMSCYTHE_SPOT, u)) << u.name;
+    for (SunkUnit const& u : { SunkUnit{ 5277, -529.762f, 10.1713f, -90.8782f, "Scalebane 33712 (below)" },
+                               SunkUnit{ 5280, -524.726f, 16.4706f, -90.8805f, "Wyrmkin 33713 (below)" },
+                               SunkUnit{ 5277, -498.945f, 37.5312f, -90.9851f, "Scalebane 39802 (below)" },
+                               SunkUnit{ 5283, -547.6f, 55.9f, -53.4f, "Wanderer 33655 (R2)" } })
+        EXPECT_FALSE(SunkKept(*r, SU::DREAMSCYTHE_SPOT, u)) << u.name;
+    // The pull-out sits under R1's distance from him, so the pack is kept and dragged.
+    EXPECT_LT(r->pullOutRadius, 48.4f);
+}
+
+// The pair, Weaver, the Avatar (summoned: his event clears his room), the Shade and
+// Atal'alarion have no row; the map has the pre-clear gate.
+TEST(RoomAggroRegistryTest, SunkenTempleHasTwoRowsAndTheGate)
+{
+    for (uint32 entry : { SU::NPC_HAZZAS, SU::NPC_MORPHAZ, SU::NPC_WEAVER, SU::NPC_AVATAR_OF_HAKKAR,
+                          SU::NPC_SHADE_OF_ERANIKUS, SU::NPC_ATALALARION })
+        EXPECT_EQ(RoomAggroRegistry::Find(SU::MAP_ID, entry), nullptr) << entry;
+    EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(SU::MAP_ID));
+    DungeonEvent const* gate = DungeonEventRegistry::Find(SU::MAP_ID, SU::EVENT_ROOM_AGGRO);
     ASSERT_NE(gate, nullptr);
     EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
 }

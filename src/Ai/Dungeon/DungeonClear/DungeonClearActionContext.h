@@ -58,9 +58,6 @@ public:
         creators["dungeon clear razorgore camp"] = &DungeonClearActionContext::razorgore_camp;
         creators["dungeon clear transit pack"] = &DungeonClearActionContext::transit_pack;
         creators["dungeon clear hold fire"] = &DungeonClearActionContext::hold_fire;
-        creators["dungeon clear hakkar suppressor"] = &DungeonClearActionContext::hakkar_suppressor;
-        creators["dungeon clear hakkar flame"] = &DungeonClearActionContext::hakkar_flame;
-        creators["dungeon clear hakkar loot blood"] = &DungeonClearActionContext::hakkar_loot_blood;
 
         creators["dc on"] = &DungeonClearActionContext::dc_on;
         creators["dc off"] = &DungeonClearActionContext::dc_off;
@@ -131,9 +128,6 @@ private:
     static Action* razorgore_camp(PlayerbotAI* ai) { return new DungeonClearRazorgoreCampAction(ai); }
     static Action* transit_pack(PlayerbotAI* ai) { return new DungeonClearTransitPackAction(ai); }
     static Action* hold_fire(PlayerbotAI* ai) { return new DungeonClearHoldFireAction(ai); }
-    static Action* hakkar_suppressor(PlayerbotAI* ai) { return new DungeonClearHakkarSuppressorAction(ai); }
-    static Action* hakkar_flame(PlayerbotAI* ai) { return new DungeonClearHakkarFlameAction(ai); }
-    static Action* hakkar_loot_blood(PlayerbotAI* ai) { return new DungeonClearHakkarLootBloodAction(ai); }
 
     static Action* dc_on(PlayerbotAI* ai) { return new DcOnAction(ai); }
     static Action* dc_off(PlayerbotAI* ai) { return new DcOffAction(ai); }

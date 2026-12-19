@@ -394,8 +394,8 @@ inline constexpr DcSettingDef kDcSettings[] =
     // it back in); too small risks the party clipping aggro.
     { "RoomAggroPartyMargin",  DcType::Float, 10,   0,   40,  true  },
 
-    // Travel-objective anchors (BossRosterRegistry, e.g. Sunken Temple event
-    // waypoints): the default arrival radius at which a non-combat objective is
+    // Travel-objective anchors (BossRosterRegistry, e.g. Uldaman's altars): the
+    // default arrival radius at which a non-combat objective is
     // marked done and the clear advances. A roster row may override per-anchor
     // (DungeonBossInfo::arriveRadius); 0 there falls back to this.
     { "ObjectiveArriveRadius", DcType::Float,  8,   3,   40,  true  },

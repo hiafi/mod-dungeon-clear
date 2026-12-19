@@ -340,8 +340,8 @@ public:
 
     // The nearest reachable, attackable hostile within `radius` (2D) of the point
     // (px,py,pz) and within `zBand` vertically — or nullptr. Backs the ClearRadius
-    // event step (a POINT-anchored room pre-clear, e.g. Sunken Temple's central
-    // circle before Jammal'an): position-based, so by default it clears whatever
+    // event step (a POINT-anchored room pre-clear, e.g. the Sunken Temple
+    // Avatar's room): position-based, so by default it clears whatever
     // patrols the area regardless of entry. Excludes encounter and room-aggro
     // bosses, the unreachable, and door-blocked units. Nearest-to-the-BOT so the
     // tank works inward from where it stands. zBand keeps a multi-level chamber's
