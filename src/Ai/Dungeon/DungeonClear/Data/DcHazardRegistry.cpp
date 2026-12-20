@@ -95,8 +95,8 @@ namespace
     // anchor or a fan-out slot is not planted on the rim, tight enough that 24 of
     // them do not sterilise the corridors the party still has to clear.
     //
-    // MELEE NEVER TRADE WITH THIS MOB. That is how the sludge is meant to be
-    // fought and it is what the vacate bands encode: melee reach is 3D < 4.75yd
+    // MELEE DO NOT TRADE WITH THIS MOB WHILE A RANGED DPS CAN SHOOT IT. That is
+    // how the sludge is meant to be fought and it is what the vacate bands encode: melee reach is 3D < 4.75yd
     // against a 5.0yd pulse, so "in melee" and "in the aura" are the same place —
     // there is no stance from which a melee bot can hit it without eating ~100 dps,
     // and against 4-8 of them at once that is 400-800 dps on the melee cluster. The
@@ -115,6 +115,16 @@ namespace
     // reasoning that melee must be able to swing. tr-20260815-134844-3 and -5 are
     // what that cost: the tank stood in the sphere for the whole fight and died on
     // the first sludge pull of both runs, ending them at 4m24s and 3m41s.
+    //
+    // tankHolds (CLEAR2, R-C2 B): the vacate above sent the TANK away too, every
+    // tick it stood in the band, so it never attacked; the pack chased it at
+    // 2.0 yd/s and the flee walked the party round the cavern into 41 mobs (heroic
+    // Orange, a party with no ranged DPS: nobody ever damaged a sludge). Now the
+    // tank holds the pack at the camp and eats the pulse (that is its job, and the
+    // healer's), and only the melee orbit it. With no living ranged DPS in the
+    // party the melee hold and trade too, since nobody else can kill the sludge.
+    // The run-ending 2026-08 failure above was the whole party in the sphere; this
+    // puts only the tank (and, without ranged, the melee) in it.
     //
     // No DcNavPenaltyRegistry counterpart: every Creeping Sludge spawn has
     // MovementType != 0 with wander_distance 1-5, so there is no author-time
@@ -288,18 +298,18 @@ namespace
     // only keep camps and follower slots off most of a hall that does not burn.
     // (This server never ran mod-individual-progression's 108982 statues.)
     constexpr std::array<DcHazardEmitter, 11> kEmitters = {{
-        //                    radius  zBand  vacate  hold  slack
-        { 578, 28166, /*Unstable Sphere    (leave once)  */  6.0f,  8.0f,  8.0f, 2.0f, 6.0f },
-        { 668, 36954, /*Lich King, Remorseless Winter    */ 12.0f, 10.0f,  0.0f, 2.0f, 6.0f },
-        { 650, 35614, /*Desecration stalker (leave once) */ 11.0f, 12.0f,  8.0f, 2.0f, 6.0f },
-        { 552, 20869, /*Arcatraz Sentinel  (fought)      */ 22.0f, 12.0f,  0.0f, 2.0f, 6.0f },
-        { 552, 21761, /*Destroyed Sentinel (leave once)  */ 15.0f, 12.0f, 15.0f, 2.0f, 6.0f },
-        { 552, 21303, /*Defender Corpse                  */ 12.0f,  8.0f,  0.0f, 2.0f, 6.0f },
-        { 552, 21304, /*Warder Corpse                    */ 12.0f,  8.0f,  0.0f, 2.0f, 6.0f },
-        { 349, 12222, /*Creeping Sludge    (STAY OUT)    */  8.0f,  6.0f,  5.0f, 6.0f, 9.0f },
-        { 574, 23997, /*Ingvar Throw Dummy (leave once)  */  7.0f, 10.0f,  5.0f, 2.0f, 6.0f },
-        { 599, 28265, /*Searing Gaze trig  (leave once)  */  8.0f,  8.0f,  5.0f, 2.0f, 6.0f },
-        { 599, 28237, /*Dark Matter Target (leave once)  */  8.0f, 12.0f,  5.0f, 2.0f, 6.0f },
+        //                    radius  zBand  vacate  hold  slack  tankHolds
+        { 578, 28166, /*Unstable Sphere    (leave once)  */  6.0f,  8.0f,  8.0f, 2.0f, 6.0f, false },
+        { 668, 36954, /*Lich King, Remorseless Winter    */ 12.0f, 10.0f,  0.0f, 2.0f, 6.0f, false },
+        { 650, 35614, /*Desecration stalker (leave once) */ 11.0f, 12.0f,  8.0f, 2.0f, 6.0f, false },
+        { 552, 20869, /*Arcatraz Sentinel  (fought)      */ 22.0f, 12.0f,  0.0f, 2.0f, 6.0f, false },
+        { 552, 21761, /*Destroyed Sentinel (leave once)  */ 15.0f, 12.0f, 15.0f, 2.0f, 6.0f, false },
+        { 552, 21303, /*Defender Corpse                  */ 12.0f,  8.0f,  0.0f, 2.0f, 6.0f, false },
+        { 552, 21304, /*Warder Corpse                    */ 12.0f,  8.0f,  0.0f, 2.0f, 6.0f, false },
+        { 349, 12222, /*Creeping Sludge    (tank holds)  */  8.0f,  6.0f,  5.0f, 6.0f, 9.0f, true  },
+        { 574, 23997, /*Ingvar Throw Dummy (leave once)  */  7.0f, 10.0f,  5.0f, 2.0f, 6.0f, false },
+        { 599, 28265, /*Searing Gaze trig  (leave once)  */  8.0f,  8.0f,  5.0f, 2.0f, 6.0f, false },
+        { 599, 28237, /*Dark Matter Target (leave once)  */  8.0f, 12.0f,  5.0f, 2.0f, 6.0f, false },
     }};
 
     // ---- the ground-pool table ------------------------------------------

@@ -7,9 +7,11 @@
 
 #include "DynamicObject.h"
 #include "GameObject.h"
+#include "Group.h"
 #include "Playerbots.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 #include "Ai/Dungeon/DungeonClear/Data/DcHazardRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
 
 #include <cmath>
 #include <limits>
@@ -88,7 +90,7 @@ DcHazard::LiveSet DcHazard::Sample(Player* bot)
             live.push_back(LiveHazard{ u->GetPositionX(), u->GetPositionY(), u->GetPositionZ(),
                                        e->radius, e->zBand,
                                        e->vacateRadius, e->holdBand, e->retreatSlack,
-                                       u->IsAlive() });
+                                       u->IsAlive(), e->tankHolds });
         }
     }
 
@@ -177,13 +179,17 @@ bool DcHazard::PointIsInVacateBand(LiveSet const& live, float x, float y, float 
     return false;
 }
 
-DcHazard::VacateEmitter DcHazard::NearestVacate(LiveSet const& live, float px, float py, float pz)
+DcHazard::VacateEmitter DcHazard::NearestVacate(LiveSet const& live, float px, float py, float pz,
+                                                bool skipTankHolds)
 {
     VacateEmitter best;
     float bestDistSq = std::numeric_limits<float>::max();
 
     for (LiveHazard const& h : live)
     {
+        if (skipTankHolds && h.tankHolds)
+            continue;
+
         if (!InDangerBand(h, px, py, pz))
             continue;
 
@@ -199,6 +205,7 @@ DcHazard::VacateEmitter DcHazard::NearestVacate(LiveSet const& live, float px, f
         best.z = h.z;
         best.pulseRadius = h.vacateRadius;
         best.retreatSlack = h.retreatSlack;
+        best.tankHolds = h.tankHolds;
     }
 
     return best;
@@ -233,12 +240,40 @@ bool DcHazard::LegIsHot(Player* bot, float x, float y, float z)
                         x, y, z);
 }
 
-DcHazard::VacateEmitter DcHazard::NearestVacate(Player* bot)
+DcHazard::VacateEmitter DcHazard::NearestVacate(Player* bot, bool skipTankHolds)
 {
     if (!bot)
         return VacateEmitter{};
     return NearestVacate(Sample(bot),
-                         bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+                         bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), skipTankHolds);
+}
+
+bool DcHazard::SkipsTankHoldsRows(Player* bot)
+{
+    if (!bot)
+        return false;
+
+    // CLEAR2, R-C2 B. Only a melee DPS needs the party scan: the tank always holds, healers and ranged always flee.
+    bool const isTank = PlayerbotAI::IsTank(bot);
+    bool const isHealer = PlayerbotAI::IsHeal(bot);
+    bool const isRanged = PlayerbotAI::IsRanged(bot);
+    bool partyHasRangedDps = false;
+    if (!isTank && !isHealer && !isRanged)
+    {
+        if (Group* group = bot->GetGroup())
+        {
+            for (GroupReference* ref = group->GetFirstMember(); ref && !partyHasRangedDps; ref = ref->next())
+            {
+                Player* member = ref->GetSource();
+                if (!member || member == bot || !member->IsAlive() || member->GetMap() != bot->GetMap())
+                    continue;
+
+                partyHasRangedDps = PlayerbotAI::IsRangedDps(member);
+            }
+        }
+    }
+
+    return DungeonClearMath::TankHoldsRowSkipsVacate(isTank, isHealer, isRanged, partyHasRangedDps);
 }
 
 bool DcHazard::PointIsInVacateBand(Player* bot, float x, float y, float z)

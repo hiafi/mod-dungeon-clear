@@ -125,7 +125,7 @@ TEST(DcMaraudonTest, RoomPullOutsSitUnderTheClosestUnit)
     Room const rooms[] = {
         { D::NOXXION_ROOM_RADIUS, D::NOXXION_ROOM_PULLOUT, 29.8f - 2.0f, 39.7f },
         { D::RAZORLASH_ROOM_RADIUS, D::RAZORLASH_ROOM_PULLOUT, 44.4f - 1.0f, 58.2f },
-        { D::VYLETONGUE_ROOM_RADIUS, D::VYLETONGUE_ROOM_PULLOUT, 16.7f, 28.6f },
+        { D::VYLETONGUE_ROOM_RADIUS, D::VYLETONGUE_ROOM_PULLOUT, 28.3f, 103.8f + 5.0f },   // his formation pair left
         { D::MESHLOK_ROOM_RADIUS, D::MESHLOK_ROOM_PULLOUT, 16.2f - 3.0f, 38.2f },
         { D::LANDSLIDE_ROOM_RADIUS, D::LANDSLIDE_ROOM_PULLOUT, 54.5f, 68.9f },
         { D::GIZLOCK_ROOM_RADIUS, D::GIZLOCK_ROOM_PULLOUT, 15.1f, 85.1f },   // the Guardian's leg 2-3

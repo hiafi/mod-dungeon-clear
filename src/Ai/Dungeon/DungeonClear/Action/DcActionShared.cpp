@@ -893,9 +893,11 @@ bool DcMovementAction::FindStandoffPoint(Map* map, Position const& center, float
                                             snap.x, snap.y))
             continue;
 
+        // All checks, like the heal cast itself: VMAP alone misses gameobject collision, so a spot behind a
+        // big doodad passed here and the heal still failed `result 47` (Maraudon's Corruption Spewer, CLEAR1).
         if (!map->isInLineOfSight(snap.x, snap.y, snap.z + kEyeBump, cx, cy,
                                   cz + kEyeBump, bot->GetPhaseMask(),
-                                  LINEOFSIGHT_CHECK_VMAP,
+                                  LINEOFSIGHT_ALL_CHECKS,
                                   VMAP::ModelIgnoreFlags::Nothing))
             continue;
 

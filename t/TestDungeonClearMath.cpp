@@ -8,6 +8,7 @@
 #include "DcProgressWatchdog.h"
 
 #include <limits>
+#include <vector>
 
 // Test point directly on the segment (midpoint)
 TEST(DungeonClearMathTest, PointOnSegmentMidpoint)
@@ -2192,6 +2193,79 @@ TEST(DungeonClearAssistRangeTest, MeleeTriggerArmStaysWiderThanTheActionArm)
     float const between = 0.5f * (actionMeleeRange + triggerMeleeRange);
     EXPECT_TRUE(DungeonClearMath::IsWithinAssistAttackRange(
         /*isMelee*/ true, between, triggerMeleeRange, 28.5f, botReach + targetReach));
+}
+
+TEST(DungeonClearAssistRangeTest, RangedNoSightWalkPrefersTheStandoff)
+{
+    // CLEAR2 (Maraudon Noxxion): a ranged bot out of sight walks to a spell-range standoff with sight, never the
+    // target's feet, when one validates; it closes on the target only when none does. Melee always closes on.
+    using DungeonClearMath::AssistNoSightMove;
+    EXPECT_EQ(DungeonClearMath::ChooseAssistNoSightMove(/*isMelee*/ false, /*haveStandoff*/ true),
+              AssistNoSightMove::Standoff);
+    EXPECT_EQ(DungeonClearMath::ChooseAssistNoSightMove(false, false), AssistNoSightMove::CloseOn);
+    EXPECT_EQ(DungeonClearMath::ChooseAssistNoSightMove(true, true), AssistNoSightMove::CloseOn);
+    EXPECT_EQ(DungeonClearMath::ChooseAssistNoSightMove(true, false), AssistNoSightMove::CloseOn);
+}
+
+TEST(DungeonClearAssistRangeTest, RangedAssistWalkStopsInRangeAndSight)
+{
+    // Only a ranged bot, only in range, and only its own assist walk (a BM dodge or a stock move is never cut).
+    EXPECT_TRUE(DungeonClearMath::AssistStopsRangedWalk(/*isMelee*/ false, /*inRange*/ true, /*ownWalk*/ true));
+    EXPECT_FALSE(DungeonClearMath::AssistStopsRangedWalk(false, true, false));
+    EXPECT_FALSE(DungeonClearMath::AssistStopsRangedWalk(false, false, true));
+    EXPECT_FALSE(DungeonClearMath::AssistStopsRangedWalk(true, true, true));
+}
+
+TEST(DungeonClearHazardVacateTest, TankHoldsRowSkipRuleByRoleAndParty)
+{
+    // CLEAR2, R-C2 B (Maraudon Creeping Sludge): the tank always holds, ranged and healers always vacate, and melee
+    // DPS hold only when no living party member is a ranged DPS.
+    using DungeonClearMath::TankHoldsRowSkipsVacate;
+    // isTank, isHealer, isRanged, partyHasLivingRangedDps
+    EXPECT_TRUE(TankHoldsRowSkipsVacate(true, false, false, true));
+    EXPECT_TRUE(TankHoldsRowSkipsVacate(true, false, false, false));
+    EXPECT_FALSE(TankHoldsRowSkipsVacate(false, false, false, true));   // melee, a caster in the party
+    EXPECT_TRUE(TankHoldsRowSkipsVacate(false, false, false, false));   // melee, nobody can shoot it
+    EXPECT_FALSE(TankHoldsRowSkipsVacate(false, true, true, false));    // healer
+    EXPECT_FALSE(TankHoldsRowSkipsVacate(false, false, true, false));   // ranged DPS
+    EXPECT_FALSE(TankHoldsRowSkipsVacate(false, false, true, true));
+}
+
+namespace
+{
+    struct TestIdleSphere
+    {
+        float x;
+        float y;
+        float r;
+    };
+}
+
+TEST(DungeonClearHazardVacateTest, FleeLegRejectsIdlePackSpheres)
+{
+    // CLEAR2, R-C2 B: a flee leg that ends in or crosses an idle pack's aggro sphere is rejected.
+    using DungeonClearMath::VacateLegEntersIdlePack;
+    std::vector<TestIdleSphere> const none;
+    EXPECT_FALSE(VacateLegEntersIdlePack(0.0f, 0.0f, 14.0f, 0.0f, none));
+
+    // A pack 30yd east with 20yd of reach: a 14yd leg east ends in it, a leg west is clear.
+    std::vector<TestIdleSphere> const east{ { 30.0f, 0.0f, 20.0f } };
+    EXPECT_TRUE(VacateLegEntersIdlePack(0.0f, 0.0f, 14.0f, 0.0f, east));
+    EXPECT_FALSE(VacateLegEntersIdlePack(0.0f, 0.0f, -14.0f, 0.0f, east));
+
+    // Both ends clear, the leg straight through the sphere: still rejected.
+    std::vector<TestIdleSphere> const between{ { 0.0f, 10.0f, 5.0f } };
+    EXPECT_TRUE(VacateLegEntersIdlePack(0.0f, 0.0f, 0.0f, 20.0f, between));
+    EXPECT_FALSE(VacateLegEntersIdlePack(0.0f, 0.0f, 14.0f, 0.0f, between));
+
+    // The bot already on a sphere's rim may step out, never deeper.
+    std::vector<TestIdleSphere> const rim{ { 18.0f, 0.0f, 20.0f } };
+    EXPECT_FALSE(VacateLegEntersIdlePack(0.0f, 0.0f, -14.0f, 0.0f, rim));
+    EXPECT_TRUE(VacateLegEntersIdlePack(0.0f, 0.0f, 10.0f, 0.0f, rim));
+
+    // A zero-reach sphere never counts.
+    std::vector<TestIdleSphere> const empty{ { 5.0f, 0.0f, 0.0f } };
+    EXPECT_FALSE(VacateLegEntersIdlePack(0.0f, 0.0f, 14.0f, 0.0f, empty));
 }
 
 // --- DecideChase (the chase leash) ---------------------------------------

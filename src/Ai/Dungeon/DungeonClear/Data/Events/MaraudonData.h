@@ -94,6 +94,8 @@ namespace DcMaraudon
     constexpr std::uint32_t NPC_VILE_LARVA = 12218;              // Noxxion's pond rim (D1)
     constexpr std::uint32_t NPC_CONSTRICTOR_VINE = 12220;        // Razorlash's east arm (D2)
     constexpr std::uint32_t NPC_PUTRIDUS_SHADOWSTALKER = 11792;  // Vyletongue's four (D3)
+    constexpr std::uint32_t NPC_DEEPROT_STOMPER = 13141;         // Vyletongue's cave edges (CLEAR5)
+    constexpr std::uint32_t NPC_DEEPROT_TANGLER = 13142;         // the same
     constexpr std::uint32_t NPC_CAVERN_LURKER = 12223;           // Meshlok's cavern (D4)
     constexpr std::uint32_t NPC_CAVERN_SHAMBLER = 12224;         // Meshlok's cavern (D4, patrol 1605070)
     constexpr std::uint32_t NPC_POISON_SPRITE = 12216;           // the pack on Meshlok's floor (R-1-BOT Minor 2)
@@ -188,8 +190,18 @@ namespace DcMaraudon
     constexpr float RAZORLASH_ROOM_PULLOUT = 40.0f;
     //   Vyletongue (D3): the four Putridus Shadowstalkers, 16.7 to 28.6 yd (standing).
     //     The Noxious Slimes within 40 yd are 10 to 17 yd below on another level.
-    constexpr float VYLETONGUE_ROOM_RADIUS = 32.0f;
-    constexpr float VYLETONGUE_ROOM_PULLOUT = 14.0f;
+    //     CLEAR5 (tr-20261219-223625-2): a hunter's pet chasing an image at the cave's
+    //     north edge pulled the Deeprot Tangler 54635 (81.3 yd) and Stomper 54660
+    //     (103.8 yd) mid fight and killed the tank. The Deeprots out to 105 yd come
+    //     too: those two, the Tangler 54589 (72.9, south edge) and the pair below
+    //     (54672 at 92.2, 54671 at 103.4); 110 takes their wander 5. The next one
+    //     stands at 117.1 (112.1 at its wander's nearest).
+    constexpr float VYLETONGUE_ROOM_RADIUS = 110.0f;
+    //     The pull-out leaves out the pair at 16.7 and 16.9 yd (54676, 54675): a stock
+    //     formation (creature_formations, groupAI 515) has him assist them, so tagging
+    //     either pulled him from the low-floor camp 66 yd off (CLEAR6 tr-20261220-022024-2).
+    //     They come with him; the far pair (28.3, 28.6) is still dragged out.
+    constexpr float VYLETONGUE_ROOM_PULLOUT = 18.0f;
     //   Meshlok (D4): the Cavern Lurker 54641 (16.2 yd, wander 3) and the Shambler
     //     160507 (patrol 1605070, 15.6 to 38.2 yd from his spot); the radius takes
     //     the Shambler's whole patrol and the Lurker 54645 (27.0). The Lurker 54652

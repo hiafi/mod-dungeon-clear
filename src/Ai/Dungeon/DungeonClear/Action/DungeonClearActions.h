@@ -712,6 +712,14 @@ public:
     {
     }
     bool Execute(Event event) override;
+
+private:
+    // The no-sight walk this action issued last (CLEAR2): its end, and whether it was a sight standoff. The in-sight
+    // branch stops a ranged bot only while the spline in flight still ends here, so it never cuts a BM dodge or a
+    // stock move; a standoff walk in flight is kept while its end still sees the target, instead of re-sampling.
+    Position _assistDest;
+    bool     _assistDestValid = false;
+    bool     _assistDestStandoff = false;
 };
 
 // Non-combat engine: a follower that never took a hit, sitting idle while the
@@ -793,7 +801,9 @@ private:
 // away from the emitter, past its pulse radius plus that row's retreat slack,
 // snapped to the navmesh, clear of every other hazard's placement keep-out AND of
 // every live danger band, and path-reachable; if the straight-away point is
-// blocked it fans the away-bearing around until one validates. MOVEMENT_COMBAT
+// blocked it fans the away-bearing around until one validates. Fleeing a
+// tankHolds row, the leg must also stay out of every idle pack's plain aggro
+// reach (CLEAR2, R-C2 B). MOVEMENT_COMBAT
 // priority so it overrides the bot's MoveChase / advance. Driven by
 // DungeonClearHazardVacateTrigger.
 class DungeonClearHazardVacateAction : public DcMovementAction

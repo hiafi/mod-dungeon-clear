@@ -99,8 +99,17 @@ namespace DcHazard
         float x{0.0f}, y{0.0f}, z{0.0f};
         float pulseRadius{0.0f};
         float retreatSlack{VacateRetreatSlack};  // this row's, not the global
+        bool  tankHolds{false};                  // CLEAR2, R-C2 B: the row's DcHazardEmitter::tankHolds
     };
-    VacateEmitter NearestVacate(Player* bot);
+
+    // `skipTankHolds` (CLEAR2, R-C2 B): ignore rows with DcHazardEmitter::tankHolds, so a bot that holds such a mob
+    // (SkipsTankHoldsRows) still flees every other row. Pass the same value in the trigger and the action.
+    VacateEmitter NearestVacate(Player* bot, bool skipTankHolds = false);
+
+    // CLEAR2, R-C2 B: true when `bot` holds tankHolds rows instead of fleeing them. The tank always does; a melee DPS
+    // does when no living party member on its map is a ranged DPS (DungeonClearMath::TankHoldsRowSkipsVacate).
+    // MAP THREAD ONLY.
+    bool SkipsTankHoldsRows(Player* bot);
 
     // True when (x,y,z) lies inside ANY live vacate emitter's DANGER band — the
     // exact condition NearestVacate fires on, asked about a point the bot is not
@@ -162,6 +171,9 @@ namespace DcHazard
         // camp planted on the row). Pools and traps have no liveness flag at all
         // — resolving the guid IS the check — so they sample as alive.
         bool alive{true};
+
+        // CLEAR2, R-C2 B: DcHazardEmitter::tankHolds. Pools and traps never set it.
+        bool tankHolds{false};
     };
 
     using LiveSet = std::vector<LiveHazard>;
@@ -182,7 +194,7 @@ namespace DcHazard
     // Takes the query point explicitly rather than reading it off a Player, so
     // the retreat can ask "which pulse am I in" and "which pulse would I be in
     // there" against the same sample.
-    VacateEmitter NearestVacate(LiveSet const& live, float px, float py, float pz);
+    VacateEmitter NearestVacate(LiveSet const& live, float px, float py, float pz, bool skipTankHolds = false);
 }
 
 #endif

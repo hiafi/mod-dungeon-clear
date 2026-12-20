@@ -2396,9 +2396,14 @@ bool DungeonClearHazardVacateTrigger::IsActive()
 
     // The signal: the bot is standing inside an unfightable emitter's pulse.
     // No combat gate (the Destroyed Sentinel pulses after the kill, often once
-    // combat has dropped) and no role exemption (there is nothing to tank — it is
-    // NOT_SELECTABLE). Every bot in the pulse leaves.
-    return DcHazard::NearestVacate(bot).ok;
+    // combat has dropped) and no role exemption on such a row (there is nothing to
+    // tank: it is NOT_SELECTABLE). Every bot in the pulse leaves.
+    //
+    // CLEAR2, R-C2 B: a tankHolds row (Maraudon's Creeping Sludge) is a mob the
+    // party fights. The tank holds it, and so do the melee DPS when nobody in the
+    // party can shoot it (DcHazard::SkipsTankHoldsRows); those bots see only the
+    // other rows. The action passes the same flag.
+    return DcHazard::NearestVacate(bot, DcHazard::SkipsTankHoldsRows(bot)).ok;
 }
 
 bool DungeonClearFilterLootTrigger::IsActive()

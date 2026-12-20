@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "AttackersValue.h"
 #include "Creature.h"
 #include "DBCStores.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcFormation.h"
@@ -25,6 +26,7 @@
 #include "Map.h"
 #include "ModelIgnoreFlags.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "MoveSplineInitArgs.h"
 #include "ObjectAccessor.h"
 #include "PathGenerator.h"
@@ -1305,6 +1307,14 @@ namespace
         uint32 const now = getMSTime();
         Unit* best = nullptr;
         float bestDist = 0.0f;
+        // A holder the bots' own target filter turns away (a boss's ignore list via
+        // mod-boss-mechanics, an immune or unselectable unit) is never picked: the bot
+        // could not attack it anyway. Maraudon CLEAR4 (tr-20261219-122156-1): melee
+        // picked the nearest Vyle image, mod-boss-mechanics dropped it the next tick
+        // (about 550 drops a bot) and the boss stood untouched. CLEAR5
+        // (tr-20261219-220739-1): ranking such holders last still let one win on the
+        // cave's low floor (no possible holder there), 65 s of drops; with none, the
+        // caller stands down and follow-tank brings the bot back.
         auto consider = [&](Unit* u)
         {
             if (!u || !u->IsAlive() || u->GetMapId() != bot->GetMapId())
@@ -1313,6 +1323,8 @@ namespace
                 return;
             float const d = bot->GetExactDist2d(u);
             if (best && d >= bestDist)
+                return;
+            if (!AttackersValue::IsPossibleTarget(u, bot))
                 return;
             // A holder this bot was refused every route to (the assist camp's
             // no-LOS close-in, AssistCloseGivenUp) is no fight it can join.
@@ -1464,7 +1476,8 @@ bool DungeonClearAssistCampActionBase::Execute(Event /*event*/)
 
     // --- COMBAT engine ---------------------------------------------------------
     float const dist = bot->GetExactDist(target);
-    float const range = botAI->IsMelee(bot)
+    bool const isMelee = botAI->IsMelee(bot);
+    float const range = isMelee
         ? (bot->GetCombatReach() + target->GetCombatReach() + 1.0f)
         : (botAI->GetRange("spell") - CONTACT_DISTANCE);
 
@@ -1497,13 +1510,36 @@ bool DungeonClearAssistCampActionBase::Execute(Event /*event*/)
     // WIDER than stock reach-melee's stop point (reachSum + MeleeDistance, 0.75), so
     // that side overlaps rather than gapping — which is why only ranged ever hung.
     bool const inAttackRange = DungeonClearMath::IsWithinAssistAttackRange(
-        botAI->IsMelee(bot), dist, /*meleeRange*/ range,
+        isMelee, dist, /*meleeRange*/ range,
         /*spellRange*/ botAI->GetRange("spell"),
         /*combatReachSum*/ bot->GetCombatReach() + target->GetCombatReach());
+
+    // Is the spline in flight still the no-sight walk this action issued? CLEAR2: only that walk may be stopped or
+    // kept below; a BM dodge, a stock reach or a flee ends somewhere else.
+    if (_assistDestValid && !bot->isMoving())
+        _assistDestValid = false;
+
+    bool onOwnAssistWalk = false;
+    if (_assistDestValid && bot->movespline && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        onOwnAssistWalk = _assistDest.GetExactDist2d(end.x, end.y) < 1.5f;
+    }
 
     if (bot->IsWithinLOSInMap(target))
     {
         approach.assistRefusedSince = 0;  // the refusal clock runs on the close-in only
+
+        // CLEAR2 (Maraudon Noxxion): yielding to stock does not end a walk already in flight, so a ranged bot that
+        // regained sight halfway walked on to the target's feet, into the puddles and melee range. Stop it here.
+        if (DungeonClearMath::AssistStopsRangedWalk(isMelee, inAttackRange, onOwnAssistWalk))
+        {
+            DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+            _assistDestValid = false;
+            DC_PULL_TRACE("[DC:{}] assist camp: in range+LOS ({:.1f}yd) -> stopped the assist walk",
+                          bot->GetName(), dist);
+        }
+
         if (inAttackRange)
         {
             if (!bot->HasInArc(CAST_ANGLE_IN_FRONT, target))
@@ -1520,25 +1556,65 @@ bool DungeonClearAssistCampActionBase::Execute(Event /*event*/)
         return false;
     }
 
-    // NO LINE OF SIGHT: close on the MOB (never the tank) to round the corner and
-    // regain sight — the one case stock combat can't handle (its reach is distance-
-    // only). Band the approach exactly as EngageDirect does — COMBAT priority can't be
-    // interrupted by the bot's combat reflexes, so on a LONG assist run an
-    // unconditional COMBAT move plows through every pack it aggros en route. COMBAT
-    // only for the final close approach; past that NORMAL, so the follower stops and
-    // fights what it pulls on the way in.
+    // NO LINE OF SIGHT: regain sight of the MOB (never the tank) — the one case
+    // stock combat can't handle (its reach is distance-only). Band the approach
+    // exactly as EngageDirect does — COMBAT priority can't be interrupted by the
+    // bot's combat reflexes, so on a LONG assist run an unconditional COMBAT move
+    // plows through every pack it aggros en route. COMBAT only for the final close
+    // approach; past that NORMAL, so the follower stops and fights what it pulls on
+    // the way in.
     MovementPriority const prio =
         (dist <= range + DC_COMBAT_APPROACH_RANGE)
             ? MovementPriority::MOVEMENT_COMBAT
             : MovementPriority::MOVEMENT_NORMAL;
 
-    bool const closing =
-        DcMoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(),
-               target->GetPositionZ(), /*idle*/ false, /*react*/ false,
-               /*normal_only*/ false, /*exact_waypoint*/ false, prio);
+    // CLEAR2 (Maraudon Noxxion): a ranged bot walks to a spell-range standoff with sight of the mob (ALL_CHECKS, so a
+    // big gameobject like the Corruption Spewer counts), the ring the regroup uses, instead of the mob's feet. The
+    // feet walk crossed the boss's puddles and ended in melee range of a crawling Spawn, and stock `flee` then put
+    // the bot back behind the Spewer. A standoff walk in flight is kept while its end still sees the mob, so the
+    // ring is not re-sampled every tick. Melee, or no ring point: close on the mob to round the corner, as before.
+    float const spellRange = botAI->GetRange("spell");
+    Position const targetPos = target->GetPosition();
+    Map* map = bot->GetMap();
+    if (map && !isMelee && onOwnAssistWalk && _assistDestStandoff &&
+        _assistDest.GetExactDist(&targetPos) <= spellRange)
+    {
+        constexpr float kEyeBump = 2.0f;  // the FindStandoffPoint ray
+        if (map->isInLineOfSight(_assistDest.GetPositionX(), _assistDest.GetPositionY(),
+                                 _assistDest.GetPositionZ() + kEyeBump, targetPos.GetPositionX(),
+                                 targetPos.GetPositionY(), targetPos.GetPositionZ() + kEyeBump,
+                                 bot->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+        {
+            approach.assistRefusedSince = 0;  // walking, so not refused
+            return true;
+        }
+    }
 
-    DC_PULL_TRACE("[DC:{}] assist camp: no-LOS, closing on mob {} ({:.1f}yd, prio={}, "
-                  "moved={})", bot->GetName(), target->GetGUID().ToString(), dist,
+    float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+    bool const haveStandoff =
+        !isMelee && map && FindStandoffPoint(map, targetPos, spellRange * 0.8f, spellRange, sx, sy, sz);
+    bool const standoff = DungeonClearMath::ChooseAssistNoSightMove(isMelee, haveStandoff) ==
+                          DungeonClearMath::AssistNoSightMove::Standoff;
+    if (!standoff)
+    {
+        sx = targetPos.GetPositionX();
+        sy = targetPos.GetPositionY();
+        sz = targetPos.GetPositionZ();
+    }
+
+    bool const closing =
+        DcMoveTo(target->GetMapId(), sx, sy, sz, /*idle*/ false, /*react*/ false,
+               /*normal_only*/ false, /*exact_waypoint*/ false, prio);
+    if (closing)
+    {
+        _assistDest = Position(sx, sy, sz, 0.0f);
+        _assistDestValid = true;
+        _assistDestStandoff = standoff;
+    }
+
+    DC_PULL_TRACE("[DC:{}] assist camp: no-LOS, {} mob {} ({:.1f}yd, prio={}, "
+                  "moved={})", bot->GetName(), standoff ? "standoff on" : "closing on",
+                  target->GetGUID().ToString(), dist,
                   prio == MovementPriority::MOVEMENT_COMBAT ? "combat" : "normal", closing);
 
     // Refused every route to it for long enough: give it up (see
@@ -1848,9 +1924,9 @@ bool DungeonClearHealRepositionAction::TrailTankForHeal(Unit* target, float heal
     {
         return p.GetExactDist2d(tx, ty) <= reach &&
                map->isInLineOfSight(p.GetPositionX(), p.GetPositionY(), p.GetPositionZ() + kEyeBump, tx, ty,
-                                    tz + kEyeBump, bot->GetPhaseMask(), LINEOFSIGHT_CHECK_VMAP,
+                                    tz + kEyeBump, bot->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
                                     VMAP::ModelIgnoreFlags::Nothing);
-    };
+    };  // all checks, like the cast: gameobjects block heals too (Maraudon Spewer, CLEAR1)
 
     std::vector<Position> trail;
     if (DcLeaderSignal::GetLeaderScoutTrail(bot, standoff, trail) && trail.size() >= 2)
@@ -1912,10 +1988,12 @@ bool DungeonClearHazardVacateAction::Execute(Event /*event*/)
     DcHazard::LiveSet const live = DcHazard::Sample(bot);
 
     // The nearest emitter whose pulse the bot is in. Re-read here (trigger/action
-    // gap); bail if it despawned or the bot cleared in between.
+    // gap); bail if it despawned or the bot cleared in between. Same tankHolds
+    // skip as the trigger (CLEAR2, R-C2 B), so a bot that holds the Sludge never
+    // flees one here either.
     DcHazard::VacateEmitter const danger =
         DcHazard::NearestVacate(live, bot->GetPositionX(), bot->GetPositionY(),
-                                bot->GetPositionZ());
+                                bot->GetPositionZ(), DcHazard::SkipsTankHoldsRows(bot));
     if (!danger.ok)
     {
         _fleeToValid = false;
@@ -1975,6 +2053,22 @@ bool DungeonClearHazardVacateAction::Execute(Event /*event*/)
     // is reachable wins.
     static constexpr float kFan[] = { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.6f, -1.6f, 2.4f, -2.4f, 3.14159f };
 
+    // CLEAR2, R-C2 B: fleeing a tankHolds row (the Creeping Sludge), a flee leg
+    // must not pull an idle pack. The kite used to walk the party round the
+    // cavern into every pack on the way (heroic Orange: 41 mobs on one pull).
+    // Spheres at PLAIN aggro reach, not the padded en-route one (~29yd heroic),
+    // which would reject nearly every 14yd point. One grid search per Execute:
+    // the search end only sets the radius, and no flee leg is longer than the
+    // bot's distance to the emitter plus clearDist. Leave-once rows skip this:
+    // for an unattackable pulse, standing still is never the safe answer.
+    std::vector<DcEngageGeometry::AvoidSphere> idlePacks;
+    if (danger.tankHolds)
+    {
+        Position const searchEnd(bot->GetPositionX() + bot->GetExactDist2d(ex, ey) + clearDist,
+                                 bot->GetPositionY(), bot->GetPositionZ());
+        idlePacks = DcEngageGeometry::BystanderSpheres(bot, searchEnd, nullptr, /*plainReach*/ true);
+    }
+
     // Best SECOND-CHOICE: a point that clears this emitter's own pulse and is a
     // short walk, but still sits in something else's band. Not a solution — the
     // trigger will fire again — but strictly better than standing here, and it is
@@ -2000,6 +2094,13 @@ bool DungeonClearHazardVacateAction::Execute(Event /*event*/)
         float const dxp = snap.x - ex, dyp = snap.y - ey;
         float const fromEmitter = std::sqrt(dxp * dxp + dyp * dyp);
         if (fromEmitter < danger.pulseRadius)
+            continue;
+
+        // CLEAR2, R-C2 B: never pull an idle pack, not even with the partial
+        // fallback. When every bearing fails, the ending below yields the tick and
+        // the bot fights where it stands.
+        if (DungeonClearMath::VacateLegEntersIdlePack(bot->GetPositionX(), bot->GetPositionY(),
+                                                      snap.x, snap.y, idlePacks))
             continue;
 
         // Record it as a fallback before the stricter screens below reject it.
@@ -2159,6 +2260,11 @@ bool DungeonClearLeaderAssistAction::Execute(Event /*event*/)
                 continue;
             float const d = bot->GetExactDist2d(a);
             if (target && d >= bestTargetDist)
+                continue;
+            // The bots' target filter (a boss's ignore list via mod-boss-mechanics), as
+            // PickPartyFightTarget: Maraudon CLEAR6 (tr-20261220-022024-2), the tank
+            // took a Vyle image every Vanish, 136 drops.
+            if (!AttackersValue::IsPossibleTarget(a, bot))
                 continue;
             if (!DcTickMemoAccess::LevelReachable(bot, context, a))
                 continue;
