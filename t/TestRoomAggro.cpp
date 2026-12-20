@@ -2169,7 +2169,7 @@ TEST(RoomAggroRegistryTest, MaraudonRazorlashClearsTheFiveVines)
         EXPECT_FALSE(MaraKept(*r, MA::RAZORLASH_SPAWN, u)) << u.name;
 }
 
-// Vyletongue (D3): his four Shadowstalkers and the Deeprots at the cave's edges
+// Vyletongue (D3): his far two Shadowstalkers and the Deeprots at the cave's edges
 // (CLEAR5); the Noxious Slimes on the level below and the Trickster pack beyond are
 // not his room.
 TEST(RoomAggroRegistryTest, MaraudonVyletongueClearsHisFourShadowstalkers)
@@ -2183,11 +2183,13 @@ TEST(RoomAggroRegistryTest, MaraudonVyletongueClearsHisFourShadowstalkers)
     for (MaraUnit const& u : { MaraUnit{ 13142, 688.9f, -164.7f, -48.7f, "Tangler 54635 (81.3yd)" },
                                MaraUnit{ 13141, 669.3f, -153.0f, -50.1f, "Stomper 54660 (103.8yd)" } })
         EXPECT_TRUE(MaraKept(*r, MA::VYLETONGUE_SPAWN, u)) << u.name;
-    for (MaraUnit const& u : { MaraUnit{ 11792, 740.936f, -204.986f, -47.6882f, "Stalker 54676 (16.7yd)" },
-                               MaraUnit{ 11792, 740.682f, -234.436f, -47.7354f, "Stalker 54675" },
-                               MaraUnit{ 11792, 721.642f, -227.507f, -47.166f, "Stalker 54586" },
+    for (MaraUnit const& u : { MaraUnit{ 11792, 721.642f, -227.507f, -47.166f, "Stalker 54586" },
                                MaraUnit{ 11792, 721.573f, -211.075f, -47.166f, "Stalker 54585 (28.6yd)" } })
         EXPECT_TRUE(MaraKept(*r, MA::VYLETONGUE_SPAWN, u)) << u.name;
+    // His formation pair (CLEAR6): inside the pull-out, they come with him.
+    for (MaraUnit const& u : { MaraUnit{ 11792, 740.936f, -204.986f, -47.6882f, "Stalker 54676 (16.7yd)" },
+                               MaraUnit{ 11792, 740.682f, -234.436f, -47.7354f, "Stalker 54675 (16.9yd)" } })
+        EXPECT_FALSE(MaraKept(*r, MA::VYLETONGUE_SPAWN, u)) << u.name;
     for (MaraUnit const& u : { MaraUnit{ 12221, 775.214f, -216.535f, -64.5187f, "Slime 54572 (below)" },
                                MaraUnit{ 11791, 710.02f, -201.638f, -47.166f, "Trickster 54627" } })
         EXPECT_FALSE(MaraKept(*r, MA::VYLETONGUE_SPAWN, u)) << u.name;
