@@ -1308,13 +1308,13 @@ namespace
         Unit* best = nullptr;
         float bestDist = 0.0f;
         // A holder the bots' own target filter turns away (a boss's ignore list via
-        // mod-boss-mechanics, an immune or unselectable unit) ranks only behind every
-        // possible one. Maraudon CLEAR4 (tr-20261219-122156-1): melee picked the
-        // nearest Vyle image, mod-boss-mechanics dropped it the next tick (about 550
-        // drops a bot) and the boss stood untouched. Still returned when nothing else
-        // holds the party, so the pick never resolves nullptr for a real fight.
-        Unit* fallback = nullptr;
-        float fallbackDist = 0.0f;
+        // mod-boss-mechanics, an immune or unselectable unit) is never picked: the bot
+        // could not attack it anyway. Maraudon CLEAR4 (tr-20261219-122156-1): melee
+        // picked the nearest Vyle image, mod-boss-mechanics dropped it the next tick
+        // (about 550 drops a bot) and the boss stood untouched. CLEAR5
+        // (tr-20261219-220739-1): ranking such holders last still let one win on the
+        // cave's low floor (no possible holder there), 65 s of drops; with none, the
+        // caller stands down and follow-tank brings the bot back.
         auto consider = [&](Unit* u)
         {
             if (!u || !u->IsAlive() || u->GetMapId() != bot->GetMapId())
@@ -1322,10 +1322,9 @@ namespace
             if (!bot->IsValidAttackTarget(u))
                 return;
             float const d = bot->GetExactDist2d(u);
-            bool const possible = AttackersValue::IsPossibleTarget(u, bot);
-            Unit*& slot = possible ? best : fallback;
-            float& slotDist = possible ? bestDist : fallbackDist;
-            if (slot && d >= slotDist)
+            if (best && d >= bestDist)
+                return;
+            if (!AttackersValue::IsPossibleTarget(u, bot))
                 return;
             // A holder this bot was refused every route to (the assist camp's
             // no-LOS close-in, AssistCloseGivenUp) is no fight it can join.
@@ -1344,8 +1343,8 @@ namespace
             // dozen candidates. The answer cannot change inside one tick.
             if (!DcTickMemoAccess::LevelReachable(bot, context, u))
                 return;
-            slot = u;
-            slotDist = d;
+            best = u;
+            bestDist = d;
         };
         // EVERY HOLDER, NOT JUST THE MELEE ONES. getAttackers() lists units whose
         // CURRENT VICTIM is `src`; a mob that tagged the party from range and then
@@ -1393,7 +1392,7 @@ namespace
                 considerFrom(m);
             }
         }
-        return best ? best : fallback;
+        return best;
     }
 }
 
