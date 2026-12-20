@@ -2261,6 +2261,11 @@ bool DungeonClearLeaderAssistAction::Execute(Event /*event*/)
             float const d = bot->GetExactDist2d(a);
             if (target && d >= bestTargetDist)
                 continue;
+            // The bots' target filter (a boss's ignore list via mod-boss-mechanics), as
+            // PickPartyFightTarget: Maraudon CLEAR6 (tr-20261220-022024-2), the tank
+            // took a Vyle image every Vanish, 136 drops.
+            if (!AttackersValue::IsPossibleTarget(a, bot))
+                continue;
             if (!DcTickMemoAccess::LevelReachable(bot, context, a))
                 continue;
             target = a;
