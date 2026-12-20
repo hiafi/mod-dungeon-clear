@@ -1135,8 +1135,8 @@ void DcDungeonQueueFillJob::TickFormed()
     // LFG's word, not the dungeon's: FinishDungeon fires on whichever encounter
     // instance_encounters flags lastEncounterDungeon, and that is often not the
     // last boss — the stock BRD Detention Block (LFG 30) finished on Gerstahn,
-    // its FIRST boss; the Sunken Temple (LFG 28) on the Shade of Eranikus with
-    // Jammal'an's floor still standing. Releasing there left the player alone
+    // its FIRST boss; the stock Sunken Temple (LFG 28) on the Shade of Eranikus
+    // with Jammal'an's floor still standing. Releasing there left the player alone
     // mid-dungeon. The bots stay until the player leaves the group.
 
     // Opt-in: run the dungeon for the player instead of with them. Issued once,

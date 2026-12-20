@@ -19,6 +19,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/SunkenTempleData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBossStandDown.h"
@@ -966,73 +967,115 @@ TEST(BossRosterRegistryTest, DireMaulHeroicMatchesNormal)
     }
 }
 
-// Sunken Temple: the DBC bit order is NOT a valid clear order. The roster removes
-// the three phase/puzzle-gated bosses (Weaver 5720, Dreamscythe 5721, Atal'alarion
-// 8580) from their low bits and re-adds them — plus the statue/idol/Avatar pit
-// wing — as event-bearing objective anchors. Weaver & Dreamscythe land on the
-// required spine (after Jammal'an, before Eranikus); the whole pit wing lands at
-// the route tail (after Eranikus).
-TEST(BossRosterRegistryTest, SunkenTempleReordersPhaseGatedBosses)
+// --- Apply: Sunken Temple, the rework (SunkenTempleEvents) ----------------
+
+// The derived roster as BossSpawnIndex emits it: the kill-credit encounters with a
+// static spawn on their DBC bits (Atal'alarion 0, Dreamscythe 1, Weaver 2, Morphaz
+// 5, Hazzas 6, the Shade 8). Jammal'an (bit 3) is in it only before the deploy:
+// encounter 488 / 1197 completes on spell 224500 after it. The Avatar (bit 7) is
+// summoned, never derived. Both shapes give the same route: the ring (Dreamscythe,
+// the pair on Hazzas, Weaver), the main level (Jammal'an, the start object, the
+// Avatar, the Shade), then the wing (Atal'alarion).
+namespace
 {
-    std::vector<DungeonBossInfo> base = {
-        Boss(8580, 0, "Atal'alarion", 109),
-        Boss(5721, 1, "Dreamscythe", 109),
-        Boss(5720, 2, "Weaver", 109),
-        Boss(5710, 3, "Jammal'an the Prophet", 109),
-        Boss(5719, 4, "Morphaz", 109),
-        Boss(5722, 6, "Hazzas", 109),
-        Boss(5709, 8, "Shade of Eranikus", 109),
-    };
-    std::vector<DungeonBossInfo> out = BossRosterRegistry::Apply(109, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
-
-    // The three phase/puzzle-gated bosses are gone as combat bosses.
-    EXPECT_EQ(Find(out, 8580), nullptr);
-    EXPECT_EQ(Find(out, 5721), nullptr);
-    EXPECT_EQ(Find(out, 5720), nullptr);
-
-    // Kept auto bosses survive with their real bits.
-    ASSERT_NE(Find(out, 5710), nullptr);
-    EXPECT_EQ(Find(out, 5710)->encounterIndex, 3u);
-    ASSERT_NE(Find(out, 5709), nullptr);
-
-    auto pos = [&](uint32 entry)
+    std::vector<DungeonBossInfo> SunkRoster(bool jammalanDerived, Difficulty difficulty = DUNGEON_DIFFICULTY_NORMAL)
     {
-        for (int i = 0; i < (int)out.size(); ++i)
-            if (out[i].entry == entry)
-                return i;
-        return -1;
-    };
-    // Locate the re-added objectives by their event ids: a forcefield ring anchor
-    // (1), Weaver & Dreamscythe (10), statue 1 (2), and the Avatar (9).
-    int ffPos = -1, wdPos = -1, statuePos = -1, avatarPos = -1;
-    for (int i = 0; i < (int)out.size(); ++i)
-    {
-        if (out[i].kind != DungeonAnchorKind::Objective)
-            continue;
-        if (out[i].eventId == 1)
-            ffPos = i;
-        if (out[i].eventId == 10)
-            wdPos = i;
-        if (out[i].eventId == 2)
-            statuePos = i;
-        if (out[i].eventId == 9)
-            avatarPos = i;
+        std::vector<DungeonBossInfo> base = {
+            Boss(8580, 0, "Atal'alarion", 109),
+            Boss(5721, 1, "Dreamscythe", 109),
+            Boss(5720, 2, "Weaver", 109),
+            Boss(5719, 5, "Morphaz", 109),
+            Boss(5722, 6, "Hazzas", 109),
+            Boss(5709, 8, "Shade of Eranikus", 109),
+        };
+        if (jammalanDerived)
+            base.push_back(Boss(5710, 3, "Jammal'an the Prophet", 109));
+        return BossRosterRegistry::Apply(109, DcDiffKey::Dungeon(difficulty), base);
     }
-    ASSERT_GE(ffPos, 0) << "forcefield ring anchor missing";
-    ASSERT_GE(wdPos, 0) << "Weaver & Dreamscythe objective missing";
-    ASSERT_GE(statuePos, 0) << "statue objective missing";
-    ASSERT_GE(avatarPos, 0) << "Avatar objective missing";
+}
 
-    // Forcefield ring anchors come first, before Jammal'an (the gate to him).
-    EXPECT_LT(ffPos, pos(5710));
+TEST(BossRosterRegistryTest, SunkenTempleRosterRunsTheRingThenTheMainLevelThenTheWing)
+{
+    namespace S = DcSunkenTemple;
+    EXPECT_TRUE(BossRosterRegistry::HasPatch(S::MAP_ID));
+    uint32 const avatarStart = BossRosterRegistry::ObjectiveEntry(S::OBJ_AVATAR);
+    std::vector<uint32> const route = { S::NPC_DREAMSCYTHE, S::NPC_HAZZAS, S::NPC_WEAVER, S::NPC_JAMMALAN,
+                                        avatarStart, S::NPC_AVATAR_OF_HAKKAR, S::NPC_SHADE_OF_ERANIKUS,
+                                        S::NPC_ATALALARION };
+    std::vector<uint32> const keys = { 1, 2, 3, 4, 5, 5, 6, 7 };
+    for (bool const derived : { true, false })
+        for (Difficulty const difficulty : { DUNGEON_DIFFICULTY_NORMAL, DUNGEON_DIFFICULTY_HEROIC })
+        {
+            std::vector<DungeonBossInfo> const out = SunkRoster(derived, difficulty);
+            std::vector<uint32> got;
+            for (DungeonBossInfo const& b : out)
+                got.push_back(b.entry);
+            EXPECT_EQ(got, route) << "jammalanDerived " << derived << " difficulty " << difficulty;
+            for (std::size_t i = 0; i < out.size() && i < keys.size(); ++i)
+            {
+                EXPECT_EQ(BossOrderKey(out[i]), keys[i]) << out[i].name;
+                EXPECT_FALSE(out[i].skipByDesign) << out[i].name;
+                EXPECT_FALSE(out[i].optionalByDesign) << out[i].name;
+            }
+            // Morphaz is never an anchor (passive in phase 2, D3): the pair is Hazzas.
+            EXPECT_EQ(Find(out, S::NPC_MORPHAZ), nullptr);
+            EXPECT_TRUE(BossRosterRegistry::OptionalEntries(S::MAP_ID).empty());
+        }
 
-    // Required spine: Weaver & Dreamscythe after Jammal'an, before Eranikus.
-    EXPECT_LT(pos(5710), wdPos);
-    EXPECT_LT(wdPos, pos(5709));
+    // Every boss row finishes on its own DBC bit (slot = bit; heroic 1193-1200 copy
+    // the bits). The pair's row is Hazzas's bit 6 (bit 5 lands in the same tick).
+    std::vector<DungeonBossInfo> const out = SunkRoster(false);
+    std::pair<uint32, uint32> const bits[] = { { S::NPC_DREAMSCYTHE, S::SLOT_DREAMSCYTHE },
+                                               { S::NPC_HAZZAS, S::SLOT_HAZZAS },
+                                               { S::NPC_WEAVER, S::SLOT_WEAVER },
+                                               { S::NPC_JAMMALAN, S::SLOT_JAMMALAN },
+                                               { S::NPC_AVATAR_OF_HAKKAR, S::SLOT_AVATAR },
+                                               { S::NPC_SHADE_OF_ERANIKUS, S::SLOT_SHADE },
+                                               { S::NPC_ATALALARION, S::SLOT_ATALALARION } };
+    for (auto const& [entry, bit] : bits)
+    {
+        DungeonBossInfo const* b = Find(out, entry);
+        ASSERT_NE(b, nullptr) << entry;
+        EXPECT_EQ(b->kind, DungeonAnchorKind::Boss) << entry;
+        EXPECT_EQ(b->encounterIndex, bit) << entry;
+        EXPECT_EQ(b->doneBossStateIndex, -1) << entry;
+    }
 
-    // Optional pit wing (statues..Avatar) at the tail, after Eranikus.
-    EXPECT_LT(pos(5709), statuePos);
-    EXPECT_LT(statuePos, avatarPos);
+    // The re-anchored rows stand at S0's spots, whatever the spawn rows read.
+    struct Spot
+    {
+        uint32 entry;
+        DcSunkenTemple::Point at;
+    };
+    for (Spot const& sp : { Spot{ S::NPC_DREAMSCYTHE, S::DREAMSCYTHE_SPOT }, Spot{ S::NPC_HAZZAS, S::HAZZAS_SPAWN },
+                            Spot{ S::NPC_WEAVER, S::WEAVER_SPOT }, Spot{ S::NPC_JAMMALAN, S::JAMMALAN_SPAWN },
+                            Spot{ S::NPC_AVATAR_OF_HAKKAR, S::AVATAR_FOCUS } })
+    {
+        DungeonBossInfo const* b = Find(out, sp.entry);
+        ASSERT_NE(b, nullptr) << sp.entry;
+        EXPECT_NEAR(b->x, sp.at.x, 0.01f) << sp.entry;
+        EXPECT_NEAR(b->y, sp.at.y, 0.01f) << sp.entry;
+        EXPECT_NEAR(b->z, sp.at.z, 0.01f) << sp.entry;
+    }
+}
+
+// The Avatar's start object: an objective at the focus driving event 2, finished
+// on slot 7 reading DONE (read live), sorted before his boss row at the same key.
+TEST(BossRosterRegistryTest, SunkenTempleAvatarStartIsAnObjectiveOnSlotSeven)
+{
+    namespace S = DcSunkenTemple;
+    std::vector<DungeonBossInfo> const out = SunkRoster(false);
+    DungeonBossInfo const* start = Find(out, BossRosterRegistry::ObjectiveEntry(S::OBJ_AVATAR));
+    ASSERT_NE(start, nullptr);
+    EXPECT_EQ(start->kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(start->eventId, S::EVENT_AVATAR);
+    EXPECT_EQ(start->encounterIndex, S::SLOT_AVATAR);
+    EXPECT_EQ(start->doneBossStateIndex, static_cast<int32>(S::SLOT_AVATAR));
+    EXPECT_NEAR(start->x, S::AVATAR_FOCUS.x, 0.01f);
+    EXPECT_NEAR(start->y, S::AVATAR_FOCUS.y, 0.01f);
+    EXPECT_NEAR(start->z, S::AVATAR_FOCUS.z, 0.01f);
+    EXPECT_EQ(BossOrderKey(*start), BossOrderKey(*Find(out, S::NPC_AVATAR_OF_HAKKAR)));
+    EXPECT_LT(start - out.data(), Find(out, S::NPC_AVATAR_OF_HAKKAR) - out.data());
 }
 
 // --- Apply: pass-through for unpatched maps -------------------------------

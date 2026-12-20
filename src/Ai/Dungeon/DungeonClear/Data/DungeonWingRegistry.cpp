@@ -37,6 +37,7 @@ namespace
             RegisterBlackrockDepthsWings(s);
             RegisterGnomereganWings(s);
             RegisterUldamanWings(s);
+            RegisterSunkenTempleWings(s);
             RegisterWailingCavernsWings(s);
             RegisterRazorfenKraulWings(s);
             return s;

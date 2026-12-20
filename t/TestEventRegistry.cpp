@@ -19,6 +19,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/SunkenTempleData.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/ObjectiveHookRegistry.h"
@@ -2744,5 +2745,86 @@ TEST(DungeonEventIntegrityTest, MaraudonHasOnlyTheRoomGateAndNeverTheHardMode)
             EXPECT_EQ(step.spellId, 0u) << ev->name;
             EXPECT_EQ(step.itemId, 0u) << ev->name;
             EXPECT_EQ(step.goEntry, 0u) << ev->name;
+        }
+}
+
+// Sunken Temple (109): two events. 1, the room pre-clear gate (Dreamscythe's runway
+// pack, Jammal'an's lair). 2, the Avatar's start object, anchored and persistent:
+// stack, clear the room, use 301620, wait out the 5 s countdown, then hold through
+// the fight on slot 7 (a NOT_STARTED or FAIL read rewinds and uses it again). Never
+// arm (rules 127 and 160): no step uses, targets or talks to the Essence Font, its
+// twin, the statues, the Altar, the Idol, the flames or the Defenders, and no step
+// jumps, casts a spell or uses an item; 301620 is the map's only object step.
+TEST(DungeonEventIntegrityTest, SunkenTempleHasTheRoomGateAndTheAvatarStartOnly)
+{
+    namespace S = DcSunkenTemple;
+    std::vector<DungeonEvent const*> mine;
+    for (DungeonEvent const& ev : DungeonEventRegistry::AllEvents())
+        if (ev.mapId == S::MAP_ID)
+            mine.push_back(&ev);
+    ASSERT_EQ(mine.size(), 2u);
+
+    DungeonEvent const* gate = DungeonEventRegistry::Find(S::MAP_ID, S::EVENT_ROOM_AGGRO);
+    ASSERT_NE(gate, nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*gate));
+    EXPECT_FALSE(gate->persistent);
+
+    DungeonEvent const* avatar = DungeonEventRegistry::Find(S::MAP_ID, S::EVENT_AVATAR);
+    ASSERT_NE(avatar, nullptr);
+    EXPECT_EQ(avatar->activation, EventActivation::Anchored);
+    EXPECT_EQ(avatar->orderIndex, static_cast<uint32>(S::ORDER_AVATAR));
+    EXPECT_TRUE(avatar->persistent);
+    EXPECT_FLOAT_EQ(avatar->packLeash, S::AVATAR_STACK_RADIUS);
+    EXPECT_EQ(avatar->gate, DcDifficultyGate::Any);
+    std::vector<EventStepKind> const kinds = { EventStepKind::MoveTo, EventStepKind::ClearRadius,
+                                               EventStepKind::MoveTo, EventStepKind::UseGameObject,
+                                               EventStepKind::Wait,   EventStepKind::MoveTo,
+                                               EventStepKind::MoveTo };
+    ASSERT_EQ(avatar->steps.size(), kinds.size());
+    for (size_t i = 0; i < kinds.size(); ++i)
+        EXPECT_EQ(avatar->steps[i].kind, kinds[i]) << i;
+
+    EventStep const& clear = avatar->steps[1];
+    EXPECT_FLOAT_EQ(clear.radius, S::AVATAR_CLEAR_RADIUS);
+    EXPECT_FLOAT_EQ(clear.zBand, S::AVATAR_CLEAR_ZBAND);
+    EXPECT_EQ(clear.timeoutMs, S::AVATAR_CLEAR_TIMEOUT_MS);
+    EXPECT_EQ(avatar->steps[3].goEntry, S::GO_AVATAR_FOCUS);
+    EXPECT_EQ(avatar->steps[4].durationMs, S::AVATAR_LAND_WAIT_MS);
+    EXPECT_GT(S::AVATAR_LAND_WAIT_MS, 5000u);  // the object's countdown
+
+    uint32 const reset = DcBossStateBit(S::STATE_NOT_STARTED) | DcBossStateBit(S::STATE_FAIL);
+    EventStep const& took = avatar->steps[5];
+    EXPECT_EQ(took.bossStateId, static_cast<int32>(S::SLOT_AVATAR));
+    EXPECT_EQ(took.bossStateClearMask, DcBossStateBit(S::STATE_IN_PROGRESS) | DcBossStateBit(S::STATE_DONE));
+    EXPECT_EQ(took.restartOnBossStateMask, reset);
+    EXPECT_EQ(took.timeoutMs, S::AVATAR_START_TIMEOUT_MS);
+    EventStep const& fight = avatar->steps[6];
+    EXPECT_EQ(fight.bossStateId, static_cast<int32>(S::SLOT_AVATAR));
+    EXPECT_EQ(fight.bossStateClearMask, DcBossStateBit(S::STATE_DONE));
+    EXPECT_EQ(fight.restartOnBossStateMask, reset);
+    EXPECT_EQ(fight.timeoutMs, S::AVATAR_FIGHT_TIMEOUT_MS);
+    for (size_t i : { size_t(0), size_t(2), size_t(5), size_t(6) })
+    {
+        EXPECT_FLOAT_EQ(avatar->steps[i].x, S::AVATAR_FOCUS.x) << i;
+        EXPECT_FLOAT_EQ(avatar->steps[i].y, S::AVATAR_FOCUS.y) << i;
+    }
+
+    std::vector<uint32> neverCreatures(std::begin(S::NPC_DEFENDERS), std::end(S::NPC_DEFENDERS));
+    for (uint32 e = S::NPC_PIT_DEFENDER_FIRST; e <= S::NPC_PIT_DEFENDER_LAST; ++e)
+        neverCreatures.push_back(e);
+    neverCreatures.push_back(S::NPC_SHADE_OF_ERANIKUS);
+    neverCreatures.push_back(S::NPC_MORPHAZ);
+    for (DungeonEvent const* ev : mine)
+        for (EventStep const& step : ev->steps)
+        {
+            EXPECT_NE(step.kind, EventStepKind::Jump) << ev->name;
+            EXPECT_NE(step.kind, EventStepKind::Gossip) << ev->name;
+            EXPECT_NE(step.kind, EventStepKind::CastSpell) << ev->name;
+            EXPECT_NE(step.kind, EventStepKind::UseItem) << ev->name;
+            EXPECT_EQ(step.spellId, 0u) << ev->name;
+            EXPECT_EQ(step.itemId, 0u) << ev->name;
+            EXPECT_TRUE(step.goEntry == 0u || step.goEntry == S::GO_AVATAR_FOCUS) << ev->name << " " << step.goEntry;
+            for (uint32 entry : neverCreatures)
+                EXPECT_NE(step.creatureEntry, entry) << ev->name;
         }
 }

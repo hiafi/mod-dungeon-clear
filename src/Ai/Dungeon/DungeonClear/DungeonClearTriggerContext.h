@@ -58,9 +58,6 @@ public:
         creators["dungeon clear razorgore camp"] = &DungeonClearTriggerContext::razorgore_camp;
         creators["dungeon clear transit pack"] = &DungeonClearTriggerContext::transit_pack;
         creators["dungeon clear hold fire"] = &DungeonClearTriggerContext::hold_fire;
-        creators["dungeon clear hakkar suppressor"] = &DungeonClearTriggerContext::hakkar_suppressor;
-        creators["dungeon clear hakkar flame"] = &DungeonClearTriggerContext::hakkar_flame;
-        creators["dungeon clear hakkar loot blood"] = &DungeonClearTriggerContext::hakkar_loot_blood;
         creators["dungeon clear loot roll pending"] = &DungeonClearTriggerContext::loot_roll_pending;
 
         // Chat-command triggers (one per keyword/alias).
@@ -121,9 +118,6 @@ private:
     static Trigger* razorgore_camp(PlayerbotAI* ai) { return new DungeonClearRazorgoreCampTrigger(ai); }
     static Trigger* transit_pack(PlayerbotAI* ai) { return new DungeonClearTransitPackTrigger(ai); }
     static Trigger* hold_fire(PlayerbotAI* ai) { return new DungeonClearHoldFireTrigger(ai); }
-    static Trigger* hakkar_suppressor(PlayerbotAI* ai) { return new DungeonClearHakkarSuppressorTrigger(ai); }
-    static Trigger* hakkar_flame(PlayerbotAI* ai) { return new DungeonClearHakkarFlameTrigger(ai); }
-    static Trigger* hakkar_loot_blood(PlayerbotAI* ai) { return new DungeonClearHakkarLootBloodTrigger(ai); }
     static Trigger* loot_roll_pending(PlayerbotAI* ai) { return new DungeonClearLootRollPendingTrigger(ai); }
 
     static Trigger* dc_on(PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "dc on"); }

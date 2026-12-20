@@ -411,54 +411,6 @@ public:
     bool Execute(Event event) override;
 };
 
-// --- Sunken Temple (map 109) Avatar of Hakkar encounter ------------------
-// Two in-combat behaviours for the Sanctum of the Fallen, gated to the live
-// encounter (see the Hakkar triggers). Inert everywhere else.
-//
-// SUPPRESSOR: the Nightmare Suppressors (8497) channel a counter on the Shade
-// that RESETS the event at 25. Their channel is an OUT-OF-COMBAT SmartAI event,
-// so merely AGGROing one silences it — we just need to tag them. Top relevance
-// so the party peels onto a suppressor the instant one spawns.
-class DungeonClearHakkarSuppressorAction : public DungeonClearEngageActionBase
-{
-public:
-    DungeonClearHakkarSuppressorAction(PlayerbotAI* botAI)
-        : DungeonClearEngageActionBase(botAI, "dungeon clear hakkar suppressor")
-    {
-    }
-    bool Execute(Event event) override;
-};
-
-// FLAME: whoever is carrying Hakkari Blood (item 10460, looted from Bloodkeepers
-// 8438) walks to the nearest un-doused Eternal Flame (148418-148421) and USES it
-// — the flame's lock consumes the blood and bumps the Shade's douse counter. Four
-// distinct flames -> the Shade summons the Avatar. Any member, not just the tank.
-class DungeonClearHakkarFlameAction : public DcMovementAction
-{
-public:
-    DungeonClearHakkarFlameAction(PlayerbotAI* botAI)
-        : DcMovementAction(botAI, "dungeon clear hakkar flame")
-    {
-    }
-    bool Execute(Event event) override;
-};
-
-// LOOT: take Hakkari Blood (10460) from a freshly-killed Bloodkeeper (8438)
-// corpse, driving the loot DIRECTLY (fill + StoreLootItem) so it lands mid-wave
-// — the normal DC loot pipeline only runs out of combat and may quality-filter a
-// white item. Feeds the flame douse; per-corpse latch so each Bloodkeeper yields
-// its blood once. Falls back to a grant if the direct loot can't complete, so a
-// hard-to-reach encounter never stalls for want of blood.
-class DungeonClearHakkarLootBloodAction : public DcMovementAction
-{
-public:
-    DungeonClearHakkarLootBloodAction(PlayerbotAI* botAI)
-        : DcMovementAction(botAI, "dungeon clear hakkar loot blood")
-    {
-    }
-    bool Execute(Event event) override;
-};
-
 // Run on non-tank party bots while their tank is in DC mode. Redirects follow
 // from the player master to the tank so the party stays with whoever is
 // leading the clear.

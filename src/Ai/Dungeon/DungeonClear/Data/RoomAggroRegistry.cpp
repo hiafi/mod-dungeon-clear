@@ -14,6 +14,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/SunkenTempleData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 
@@ -241,6 +242,29 @@ namespace
           { DcMaraudon::NPC_THERADRIM_GUARDIAN, DcMaraudon::NPC_DEEP_BORER }, false, 0.0f, 0.0f,
           DcMaraudon::GIZLOCK_ROOM_PULLOUT },
 
+        // Sunken Temple (109), the rework. Not script radii: no boss calls or
+        // answers assistance. Jammal'an's row is his lair's five packs (D4: P028,
+        // P030, P032, P037, P038; the stock 90yd any-hostile row retired with the
+        // forcefield); Dreamscythe's is the R1 re-home pack on his runway (D1),
+        // measured from its own point, because a radius round him would reach the
+        // drakes on the main level 37yd below. The pair, Weaver, the Avatar
+        // (summoned: his event clears his room), the Shade and Atal'alarion have
+        // none. The numbers and the units are DcSunkenTemple::*_ROOM_*
+        // (SunkenTempleData.h); each pull-out sits under the closest its room's
+        // units come to the boss, so all are dragged out.
+        { DcSunkenTemple::MAP_ID, DcSunkenTemple::NPC_JAMMALAN, DcSunkenTemple::JAMMALAN_ROOM_RADIUS,
+          { DcSunkenTemple::NPC_MUMMIFIED_ATALAI, DcSunkenTemple::NPC_ATALAI_PRIEST,
+            DcSunkenTemple::NPC_ATALAI_DEATHWALKER, DcSunkenTemple::NPC_MUMMIFIED_ATALAI_SUNK,
+            DcSunkenTemple::NPC_ATALAI_PRIEST_SUNK },
+          false, 0.0f, 0.0f, DcSunkenTemple::JAMMALAN_ROOM_PULLOUT },
+        { DcSunkenTemple::MAP_ID, DcSunkenTemple::NPC_DREAMSCYTHE, DcSunkenTemple::DREAMSCYTHE_ROOM_RADIUS,
+          { DcSunkenTemple::NPC_NIGHTMARE_SCALEBANE, DcSunkenTemple::NPC_NIGHTMARE_WYRMKIN }, false, 0.0f, 0.0f,
+          DcSunkenTemple::DREAMSCYTHE_ROOM_PULLOUT, /*skirtRadius*/ 0.0f,
+          /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
+          /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
+          /*hasRoomCenter*/ true, DcSunkenTemple::DREAMSCYTHE_ROOM_CENTER.x,
+          DcSunkenTemple::DREAMSCYTHE_ROOM_CENTER.y, DcSunkenTemple::DREAMSCYTHE_ROOM_CENTER.z },
+
         // Zul'Farrak (209), the rework. Not script radii: no boss calls or
         // answers assistance; the rows clear Theka's escorts, Zum'rah's bowl
         // patrols and Ukorz's mesa guards before each pull (HANDOFF section 3.12).
@@ -347,7 +371,6 @@ namespace
         // ScholomanceEvents.cpp).
 
         { 555, 18667, 100.0f, {} }, // Shadow Labyrinth — Blackheart the Inciter
-        { 109, 5710,   90.0f, {} }, // Sunken Temple — Jammal'an the Prophet
         // Mana-Tombs — Pandemonius. boss_pandemonius::PullRoom() gathers the three
         // room adds within ROOM_PULL_RANGE(70) but force-pulls ONLY those with
         // ROOM_EXIT(-145) < Y < ROOM_ENTERANCE(-50): the Scavengers/Crypt

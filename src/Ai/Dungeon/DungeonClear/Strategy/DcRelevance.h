@@ -83,6 +83,10 @@ namespace DcRel
     // TIES HakkarSuppressor (36, non-combat, Sunken Temple). Map-partitioned: map
     // 109 and map 469 cannot both be under a bot's feet. Asserted in
     // t/TestRelevanceLadder.cpp with the rest of the legitimate ties.
+    // The six Hakkar rungs (here and the combat copies below) are RESERVED: the
+    // stock Sunken Temple flame handlers that used them retired with the rework,
+    // and the ladder tests still pin their neighbors against them. No trigger
+    // registers on them.
     inline constexpr float TransitPack      = 36.0f; // raid: hold the transit pack together
     inline constexpr float HakkarSuppressor = 36.0f; // ST Hakkar: silence a resetting suppressor
     inline constexpr float HakkarFlame      = 35.5f; // ST Hakkar: douse (tie-broken above Pull)

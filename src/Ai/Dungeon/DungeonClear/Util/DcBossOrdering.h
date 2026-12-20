@@ -52,8 +52,9 @@ namespace DcBossOrdering
     //
     // SAME-INDEX SIBLINGS. Before advancing past the index we just left, finish
     // any remaining anchors that SHARE it — a single gate can be expressed as
-    // several same-index objectives (Sunken Temple's six forcefield defenders all
-    // sit at index 0, each on its own balcony needing its own boss-nav anchor).
+    // several same-index objectives (the stock Sunken Temple's six forcefield
+    // defenders all sat at index 0, each on its own balcony needing its own
+    // boss-nav anchor; that gate is retired, the rule is general).
     // The old strict-greater advance picked the next HIGHER index and stranded the
     // siblings. `cands` is in clear order, so the first equal-index match is the
     // next sibling to clear.

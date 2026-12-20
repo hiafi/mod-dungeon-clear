@@ -7,6 +7,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/DcNeverTargetRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/SunkenTempleData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 
 // The Nexus's Crystalline Frayer is the row this registry exists for. It cannot
@@ -286,4 +287,21 @@ TEST(DcNeverTargetRegistryTest, WailingCavernsNeverTouchesAFragment)
                            W::NPC_SERPENTIS, W::NPC_VERDAN, W::NPC_MUTANUS, W::NPC_FAERIE_DRAGON })
         EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(W::MAP_ID, target)) << target;
     EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(0, W::NPC_FRAGMENT));
+}
+
+// Sunken Temple: the six statue Defenders guard Atal'alarion's hard mode, a human's
+// choice (rule 160); bots never pick one. The bosses, the Shade and the Spawn of
+// Hakkar are ordinary targets; the rows are scoped to map 109.
+TEST(DcNeverTargetRegistryTest, SunkenTempleNeverTouchesADefender)
+{
+    namespace S = DcSunkenTemple;
+    for (uint32 defender : S::NPC_DEFENDERS)
+    {
+        EXPECT_TRUE(DcNeverTargetRegistry::IsNeverTarget(S::MAP_ID, defender)) << defender;
+        EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(0, defender)) << defender;
+    }
+    for (uint32 target : { S::NPC_ATALALARION, S::NPC_DREAMSCYTHE, S::NPC_WEAVER, S::NPC_JAMMALAN, S::NPC_OGOM,
+                           S::NPC_HAZZAS, S::NPC_MORPHAZ, S::NPC_AVATAR_OF_HAKKAR, S::NPC_SHADE_OF_ERANIKUS,
+                           S::NPC_SPAWN_OF_HAKKAR, S::NPC_HAKKARI_FROSTWING })
+        EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(S::MAP_ID, target)) << target;
 }

@@ -106,7 +106,7 @@ TEST(DcBossOrderingTest, WrapAroundWhenNothingAheadMopsUpLowerIndex)
     EXPECT_EQ(pick->entry, 10u);
 }
 
-// --- same-index siblings (Sunken Temple forcefields) ----------------------
+// --- same-index siblings (a gate as several anchors) ----------------------
 
 TEST(DcBossOrderingTest, SameIndexSiblingFinishedBeforeAdvancing)
 {

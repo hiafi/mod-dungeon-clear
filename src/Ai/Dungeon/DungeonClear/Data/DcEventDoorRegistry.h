@@ -494,6 +494,18 @@ namespace DcEventDoorRegistry
             // ignored too (below).
             case 21099:   // Razorfen Kraul: the ward door (Agathelos's pen)
                 return true;
+            // Sunken Temple (109), the rework: the Avatar of Hakkar's two doors
+            // (DOOR1 149432 south at x -518.23, DOOR2 149433 north at x -416.01).
+            // Lock-free and spawned open (the D5 rev); his script shuts both at the
+            // start object's use and opens them at his death or a wipe, so only this
+            // list keeps a bot left outside (a late rez) from fighting the script
+            // for their state. The stock forcefield (149431, lock 85) is hidden by
+            // the S0 rev and opened by nothing; listed so no bot ever tries it.
+            // Navigation-ignored too (below).
+            case 149431:  // Sunken Temple: the forcefield (hidden)
+            case 149432:  // Sunken Temple: DOOR1 (the Avatar's south door)
+            case 149433:  // Sunken Temple: DOOR2 (the Avatar's north door)
+                return true;
             default:
                 return false;
         }
@@ -606,6 +618,22 @@ namespace DcEventDoorRegistry
             // and Tablet are goobers, chests and quest givers, never doors).
             case 180497:  // Zul'Gurub: Forcefield (Arlokk's room)
             case 180323:  // Zul'Gurub: Gates of Zul'Gurub (behind the entrance)
+                return true;
+            // Sunken Temple (109), the rework: the map's three door-type GOs, ignored
+            // as one cluster (IsScriptOnly above).
+            //   * The Avatar's doors (149432, 149433) shut only while he fights,
+            //     with the party inside his room (the start object's event stacks
+            //     the party at the focus before the use). A member left outside (a
+            //     rez at the zone-in) must not read one as a corridor blocker and
+            //     auto-pause the run mid-fight; they open at his death or a wipe.
+            //     The stock clear hit exactly that (sk-20261003-174711, the comment
+            //     in DungeonClearBlockingDoorValue).
+            //   * The forcefield (149431) is hidden (spawnMask 0) and on no route.
+            // No other door GO is spawned on the map (the statues, the Altar, the
+            // flames and the start object are goobers).
+            case 149431:  // Sunken Temple: the forcefield (hidden)
+            case 149432:  // Sunken Temple: DOOR1 (the Avatar's south door)
+            case 149433:  // Sunken Temple: DOOR2 (the Avatar's north door)
                 return true;
             // Blackrock Depths — the Black Vault's other shut door GOs. With the
             // Dark Coffer ignored, the blocking-door value flagged the next shut

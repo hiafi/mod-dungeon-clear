@@ -323,11 +323,11 @@ TEST(DungeonEventAdvance, FailedRequiredStallsOptionalSkips)
 
 TEST(DungeonEventRegistryTest, FindAndHasEvents)
 {
-    EXPECT_NE(DungeonEventRegistry::Find(109, 1), nullptr);  // Sunken Temple forcefield
+    EXPECT_NE(DungeonEventRegistry::Find(109, 1), nullptr);  // Sunken Temple room gate
     EXPECT_NE(DungeonEventRegistry::Find(209, 1), nullptr);  // ZulFarrak Pyramid
     EXPECT_NE(DungeonEventRegistry::Find(209, 2), nullptr);  // ZulFarrak pool
     EXPECT_NE(DungeonEventRegistry::Find(230, 1), nullptr);  // BRD Ring of Law
-    EXPECT_NE(DungeonEventRegistry::Find(109, 11), nullptr);  // ST Atal'alarion
+    EXPECT_NE(DungeonEventRegistry::Find(109, 2), nullptr);  // ST the Avatar's start object
     EXPECT_EQ(DungeonEventRegistry::Find(109, 99), nullptr);  // no such event
     EXPECT_EQ(DungeonEventRegistry::Find(0, 1), nullptr);    // no such map
     EXPECT_EQ(DungeonEventRegistry::Find(109, 0), nullptr);  // id 0 is "none"
@@ -337,129 +337,6 @@ TEST(DungeonEventRegistryTest, FindAndHasEvents)
     EXPECT_TRUE(DungeonEventRegistry::HasEvents(90));   // Gnomeregan
     EXPECT_TRUE(DungeonEventRegistry::HasEvents(34));   // The Stockade: room gate, Bazil's arrival
     EXPECT_FALSE(DungeonEventRegistry::HasEvents(1));   // a map with no dungeon
-}
-
-// Sunken Temple GATE 1: the forcefield is dropped via SIX Anchored ring-anchor
-// events (ids 1/12/13/14/15/16), one per Atal'ai defender, each engage-killing
-// exactly ONE defender. Anchored (not conditional) because each defender sits on
-// its own balcony only boss-nav's LongRangePathfinder can reach — a raw MoveTo
-// walks the tank to the wrong floor-level room. Pairing two per anchor skipped
-// the second (far) defender, the reported bug. The kill step has a generous
-// per-step timeout (mini-boss walk + fight).
-TEST(DungeonEventRegistryTest, SunkenTempleForcefieldRingAnchors)
-{
-    struct Anchor { uint32 id; uint32 defender; };
-    for (Anchor const& a : { Anchor{1, 5717},    // Mijan
-                             Anchor{12, 5716},   // Zul'Lor
-                             Anchor{13, 5712},   // Zolo
-                             Anchor{14, 5713},   // Gasher
-                             Anchor{15, 5714},   // Loro
-                             Anchor{16, 5715} }) // Hukku
-    {
-        DungeonEvent const* e = DungeonEventRegistry::Find(109, a.id);
-        ASSERT_NE(e, nullptr);
-        EXPECT_EQ(e->activation, EventActivation::Anchored);
-        EXPECT_TRUE(e->required);
-        ASSERT_EQ(e->steps.size(), 1u);
-        EXPECT_EQ(e->steps[0].kind, EventStepKind::KillCreature);
-        EXPECT_TRUE(e->steps[0].engage);
-        EXPECT_EQ(e->steps[0].creatureEntry, a.defender);
-        EXPECT_EQ(e->steps[0].timeoutMs, 120000u);
-    }
-}
-
-// Sunken Temple GATE 2: events 2-7 are the six statue clicks, one Anchored
-// (Optional) UseGO each, in entry/click order 148830..148835.
-TEST(DungeonEventRegistryTest, SunkenTempleStatueClicks)
-{
-    uint32 const statues[6] = {148830, 148831, 148832, 148833, 148834, 148835};
-    for (uint32 i = 0; i < 6; ++i)
-    {
-        DungeonEvent const* e = DungeonEventRegistry::Find(109, 2 + i);
-        ASSERT_NE(e, nullptr);
-        EXPECT_EQ(e->activation, EventActivation::Anchored);
-        EXPECT_FALSE(e->required);  // optional pit wing
-        ASSERT_EQ(e->steps.size(), 1u);
-        EXPECT_EQ(e->steps[0].kind, EventStepKind::UseGameObject);
-        EXPECT_EQ(e->steps[0].goEntry, statues[i]);
-    }
-}
-
-// Sunken Temple GATE 3 + reordered bosses: the summon (8), Avatar (9),
-// Weaver & Dreamscythe (10), and Atal'alarion (11) events.
-TEST(DungeonEventRegistryTest, SunkenTempleIdolAvatarAndReorderedBosses)
-{
-    // Event 8 — Awaken the Soulflayer (optional pit-wing beat 1). The encounter
-    // starts only by USING the Egg of Hakkar (10465) at the Sanctum centre — the
-    // idol click is a QUESTGIVER no-op and a bare spell cast is rejected. The egg
-    // summon FAILS unless used from dead centre and the objective arrive radius
-    // lets boss-nav park the tank short, so a tight MoveTo precedes the UseItem to
-    // walk the tank precisely to centre first (egg-positioning fix 2026-06-15).
-    DungeonEvent const* idol = DungeonEventRegistry::Find(109, 8);
-    ASSERT_NE(idol, nullptr);
-    EXPECT_EQ(idol->activation, EventActivation::Anchored);
-    EXPECT_FALSE(idol->required);
-    ASSERT_EQ(idol->steps.size(), 2u);
-    EXPECT_EQ(idol->steps[0].kind, EventStepKind::MoveTo);
-    EXPECT_EQ(idol->steps[1].kind, EventStepKind::UseItem);
-    EXPECT_EQ(idol->steps[1].itemId, 10465u);
-
-    // Event 9 — the Avatar fight: Persistent + Optional. The summon cast spawns
-    // the Shade of Hakkar, which transforms into the Avatar (8443) ON ITS OWN
-    // once the Nightmare Suppressors drive its counter to 25 (~79s). The bots
-    // must NOT engage the suppressors (combat stops their counter tick), so the
-    // event has NO channeler pre-kill steps — it only waits for the Avatar to
-    // manifest, then kills it.
-    DungeonEvent const* avatar = DungeonEventRegistry::Find(109, 9);
-    ASSERT_NE(avatar, nullptr);
-    EXPECT_EQ(avatar->activation, EventActivation::Anchored);
-    EXPECT_TRUE(avatar->persistent);
-    EXPECT_FALSE(avatar->required);
-    ASSERT_EQ(avatar->steps.size(), 2u);
-    EXPECT_EQ(avatar->steps[0].kind, EventStepKind::WaitForSpawn);
-    EXPECT_EQ(avatar->steps[0].creatureEntry, 8443u);  // Avatar of Hakkar
-    EXPECT_GE(avatar->steps[0].timeoutMs, 120000u);    // long enough to manifest
-    EXPECT_EQ(avatar->steps[1].kind, EventStepKind::KillCreature);
-    EXPECT_EQ(avatar->steps[1].creatureEntry, 8443u);  // Avatar
-    EXPECT_TRUE(avatar->steps[1].engage);
-
-    // Event 10 — Weaver & Dreamscythe (required spine, Persistent), both engaged.
-    DungeonEvent const* wd = DungeonEventRegistry::Find(109, 10);
-    ASSERT_NE(wd, nullptr);
-    EXPECT_TRUE(wd->persistent);
-    EXPECT_TRUE(wd->required);
-    ASSERT_EQ(wd->steps.size(), 2u);
-    EXPECT_EQ(wd->steps[0].creatureEntry, 5720u);  // Weaver
-    EXPECT_TRUE(wd->steps[0].engage);
-    EXPECT_EQ(wd->steps[1].creatureEntry, 5721u);  // Dreamscythe
-    EXPECT_TRUE(wd->steps[1].engage);
-
-    // Event 11 — Atal'alarion (optional pit wing, Persistent), engaged.
-    DungeonEvent const* atal = DungeonEventRegistry::Find(109, 11);
-    ASSERT_NE(atal, nullptr);
-    EXPECT_TRUE(atal->persistent);
-    EXPECT_FALSE(atal->required);
-    ASSERT_EQ(atal->steps.size(), 1u);
-    EXPECT_EQ(atal->steps[0].kind, EventStepKind::KillCreature);
-    EXPECT_EQ(atal->steps[0].creatureEntry, 8580u);
-    EXPECT_TRUE(atal->steps[0].engage);
-}
-
-// Event 17 — central-circle PRE-CLEAR (before Jammal'an): a ClearRadius step, a
-// position-based area sweep, on a Persistent + Optional objective. Cleared
-// before Weaver/Dreamscythe un-phase and circle the floor.
-TEST(DungeonEventRegistryTest, SunkenTempleCentralCirclePreClear)
-{
-    DungeonEvent const* circle = DungeonEventRegistry::Find(109, 17);
-    ASSERT_NE(circle, nullptr);
-    EXPECT_EQ(circle->activation, EventActivation::Anchored);
-    EXPECT_TRUE(circle->persistent);
-    EXPECT_FALSE(circle->required);
-    ASSERT_EQ(circle->steps.size(), 1u);
-    EXPECT_EQ(circle->steps[0].kind, EventStepKind::ClearRadius);
-    EXPECT_TRUE(circle->steps[0].engage);          // driving action seeks & fights
-    EXPECT_GT(circle->steps[0].radius, 0.0f);
-    EXPECT_GT(circle->steps[0].zBand, 0.0f);       // floor band set
 }
 
 // The ClearRadius builder packs the centre, radius and floor z-band, and marks
@@ -2336,13 +2213,15 @@ TEST(DungeonEventBuilderTest, SkipIfTargetMissing)
 // --- Milestone 2: conditional activation ----------------------------------
 
 // Conditional() returns only EventActivation::Conditional events for the map.
-// Sunken Temple (109) is anchored-only (forcefield ring anchors + statues etc.);
+// Sunken Temple (109) has one (the room gate) beside its anchored Avatar event;
 // Shadowfang Keep (33) has the conditional courtyard-door event; ZulFarrak (209)
 // has three conditionals (the Zum'rah wake-up, the room pre-clears, the Antu'sul
 // wake-up) alongside its five anchored.
 TEST(DungeonEventConditional, ConditionalListFiltersByActivation)
 {
-    EXPECT_TRUE(DungeonEventRegistry::Conditional(109).empty());  // anchored only
+    std::vector<DungeonEvent const*> st = DungeonEventRegistry::Conditional(109);
+    ASSERT_EQ(st.size(), 1u);
+    EXPECT_EQ(st[0]->id, 1u);  // Clear the room (room-aggro pre-clear); event 2 is anchored
 
     std::vector<DungeonEvent const*> zf = DungeonEventRegistry::Conditional(209);
     ASSERT_EQ(zf.size(), 3u);
@@ -2684,20 +2563,22 @@ TEST(DungeonEventRoomAggro, PredicateAndHasRoomAggroEvent)
 {
     DungeonEvent const* cath = DungeonEventRegistry::Find(189, 1);
     DungeonEvent const* sfk = DungeonEventRegistry::Find(33, 1);   // gossip event
-    DungeonEvent const* st = DungeonEventRegistry::Find(109, 1);   // forcefield anchor
+    DungeonEvent const* st = DungeonEventRegistry::Find(109, 2);   // the Avatar's anchored event
     ASSERT_NE(cath, nullptr);
     ASSERT_NE(sfk, nullptr);
     ASSERT_NE(st, nullptr);
 
     EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*cath));
     EXPECT_FALSE(DungeonEventRegistry::IsRoomAggroPreClear(*sfk));
-    // ST's forcefield is an Anchored ring-anchor event, not the lone
-    // Conditional KillCreature(0) room-trash shape.
+    // ST's Avatar event is Anchored with a ClearRadius, not the lone
+    // Conditional KillCreature(0) room-trash shape; its event 1 is that shape.
     EXPECT_FALSE(DungeonEventRegistry::IsRoomAggroPreClear(*st));
+    ASSERT_NE(DungeonEventRegistry::Find(109, 1), nullptr);
+    EXPECT_TRUE(DungeonEventRegistry::IsRoomAggroPreClear(*DungeonEventRegistry::Find(109, 1)));
 
     EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(189));
     EXPECT_FALSE(DungeonEventRegistry::HasRoomAggroEvent(33));   // gossip only
-    EXPECT_FALSE(DungeonEventRegistry::HasRoomAggroEvent(109));  // anchored only
+    EXPECT_TRUE(DungeonEventRegistry::HasRoomAggroEvent(109));   // the room gate
     EXPECT_FALSE(DungeonEventRegistry::HasRoomAggroEvent(0));
 
     // A non-Conditional KillCreature(0) (e.g. a hypothetical anchored row) is NOT

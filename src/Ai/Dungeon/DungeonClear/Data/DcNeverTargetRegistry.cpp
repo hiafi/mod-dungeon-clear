@@ -6,6 +6,7 @@
 #include "DcNeverTargetRegistry.h"
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/SunkenTempleData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/WailingCavernsData.h"
 
 namespace
@@ -447,6 +448,21 @@ namespace
         // bots never touch one (s7 #12 A). A dreaming bot that picked one would
         // spend the group's Fragment on a pull nobody armed.
         { DcWailingCaverns::MAP_ID, DcWailingCaverns::NPC_FRAGMENT },  // Wailing Caverns: the Fragment of Nightmare
+
+        // --- Sunken Temple (109), the rework -----------------------------------
+        //
+        // Class 4: the six statue Defenders (D8) guard the statues of The
+        // Wardens Return, Atal'alarion's hard mode, a human's choice (rule 160:
+        // bots never kill a Defender). They stand on their statue ledges, which
+        // no anchor or route of the clear visits; a Defender is optional to
+        // every section (rule 161). A human's pull or a guard pack that brings
+        // one still gets fought: the combat engine is untouched.
+        { DcSunkenTemple::MAP_ID, DcSunkenTemple::NPC_DEFENDERS[0] },  // Sunken Temple: Gasher (statue 1)
+        { DcSunkenTemple::MAP_ID, DcSunkenTemple::NPC_DEFENDERS[1] },  // Sunken Temple: Zul'Lor (statue 2)
+        { DcSunkenTemple::MAP_ID, DcSunkenTemple::NPC_DEFENDERS[2] },  // Sunken Temple: Zolo (statue 3)
+        { DcSunkenTemple::MAP_ID, DcSunkenTemple::NPC_DEFENDERS[3] },  // Sunken Temple: Loro (statue 4)
+        { DcSunkenTemple::MAP_ID, DcSunkenTemple::NPC_DEFENDERS[4] },  // Sunken Temple: Hukku (statue 5)
+        { DcSunkenTemple::MAP_ID, DcSunkenTemple::NPC_DEFENDERS[5] },  // Sunken Temple: Mijan (statue 6)
     };
 }
 
