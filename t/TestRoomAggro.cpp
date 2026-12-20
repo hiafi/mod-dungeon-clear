@@ -2169,14 +2169,20 @@ TEST(RoomAggroRegistryTest, MaraudonRazorlashClearsTheFiveVines)
         EXPECT_FALSE(MaraKept(*r, MA::RAZORLASH_SPAWN, u)) << u.name;
 }
 
-// Vyletongue (D3): his four Shadowstalkers; the Noxious Slimes on the level below
-// and the Trickster pack beyond are not his room.
+// Vyletongue (D3): his four Shadowstalkers and the Deeprots at the cave's edges
+// (CLEAR5); the Noxious Slimes on the level below and the Trickster pack beyond are
+// not his room.
 TEST(RoomAggroRegistryTest, MaraudonVyletongueClearsHisFourShadowstalkers)
 {
     RoomAggroBoss const* r = MaraRow(MA::NPC_VYLETONGUE, MA::VYLETONGUE_ROOM_RADIUS, MA::VYLETONGUE_ROOM_PULLOUT);
     ASSERT_NE(r, nullptr);
-    ASSERT_EQ(r->memberEntries.size(), 1u);
+    ASSERT_EQ(r->memberEntries.size(), 3u);
     EXPECT_EQ(r->memberEntries[0], MA::NPC_PUTRIDUS_SHADOWSTALKER);
+    EXPECT_EQ(r->memberEntries[1], MA::NPC_DEEPROT_STOMPER);
+    EXPECT_EQ(r->memberEntries[2], MA::NPC_DEEPROT_TANGLER);
+    for (MaraUnit const& u : { MaraUnit{ 13142, 688.9f, -164.7f, -48.7f, "Tangler 54635 (81.3yd)" },
+                               MaraUnit{ 13141, 669.3f, -153.0f, -50.1f, "Stomper 54660 (103.8yd)" } })
+        EXPECT_TRUE(MaraKept(*r, MA::VYLETONGUE_SPAWN, u)) << u.name;
     for (MaraUnit const& u : { MaraUnit{ 11792, 740.936f, -204.986f, -47.6882f, "Stalker 54676 (16.7yd)" },
                                MaraUnit{ 11792, 740.682f, -234.436f, -47.7354f, "Stalker 54675" },
                                MaraUnit{ 11792, 721.642f, -227.507f, -47.166f, "Stalker 54586" },

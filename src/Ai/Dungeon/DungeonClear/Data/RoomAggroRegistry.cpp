@@ -217,7 +217,8 @@ namespace
         // assistance (NoAssist every tick, S0). Each row is the stock trash its boss
         // report names, by entry: Noxxion's Vile Larvae on the pond rim (D1),
         // Razorlash's Constrictor Vines in the east arm (D2), Vyletongue's four
-        // Shadowstalkers (D3), Meshlok's Cavern Lurkers and Shambler plus the Sprite,
+        // Shadowstalkers and the Deeprots at his cave's edges (D3, CLEAR5),
+        // Meshlok's Cavern Lurkers and Shambler plus the Sprite,
         // Corruptor and Trickster pack on his floor (D4, R-1-BOT; only while the rare
         // is up), the Behemoths at Landslide's cave mouth and the Guardian patrol
         // up his ramp (D7, RF-1), and Gizlock's Guardian patrol and approach Borers
@@ -230,7 +231,8 @@ namespace
         { DcMaraudon::MAP_ID, DcMaraudon::NPC_RAZORLASH, DcMaraudon::RAZORLASH_ROOM_RADIUS,
           { DcMaraudon::NPC_CONSTRICTOR_VINE }, false, 0.0f, 0.0f, DcMaraudon::RAZORLASH_ROOM_PULLOUT },
         { DcMaraudon::MAP_ID, DcMaraudon::NPC_VYLETONGUE, DcMaraudon::VYLETONGUE_ROOM_RADIUS,
-          { DcMaraudon::NPC_PUTRIDUS_SHADOWSTALKER }, false, 0.0f, 0.0f, DcMaraudon::VYLETONGUE_ROOM_PULLOUT },
+          { DcMaraudon::NPC_PUTRIDUS_SHADOWSTALKER, DcMaraudon::NPC_DEEPROT_STOMPER, DcMaraudon::NPC_DEEPROT_TANGLER },
+          false, 0.0f, 0.0f, DcMaraudon::VYLETONGUE_ROOM_PULLOUT },
         { DcMaraudon::MAP_ID, DcMaraudon::NPC_MESHLOK, DcMaraudon::MESHLOK_ROOM_RADIUS,
           { DcMaraudon::NPC_CAVERN_LURKER, DcMaraudon::NPC_CAVERN_SHAMBLER, DcMaraudon::NPC_POISON_SPRITE,
             DcMaraudon::NPC_CORRUPTOR, DcMaraudon::NPC_PUTRIDUS_TRICKSTER },
