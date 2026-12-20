@@ -179,15 +179,38 @@ namespace DcBossStandDown
         {
             Map* const map = bot->GetMap();
 
-            // The holder's victim, as the player it belongs to (a pet's owner): a
-            // member of the party; the asker's own body only when `askerCounts`.
-            auto const victimHolds = [&](Unit* victim)
+            // Another party member (or a member's pet) in the creature's combat: the
+            // asker being its victim is then no "boss holds only this bot" case.
+            // Maraudon CLEAR6 (tr-20261220-022024-2): Vyletongue (never moves) held the
+            // tank from 49-77 yd out of sight while the party fought him, and the
+            // breaker wiped the tank's combat and threat mid-boss.
+            auto const holdsOtherMember = [&](Creature* creature)
             {
+                if (!group)
+                    return false;
+                for (auto const& kv : creature->GetCombatManager().GetPvECombatRefs())
+                {
+                    Unit* const other = kv.second->GetOther(creature);
+                    Player* const player = other ? other->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+                    if (player && player != bot && group->IsMember(player->GetGUID()))
+                        return true;
+                }
+                return false;
+            };
+
+            // The holder's victim, as the player it belongs to (a pet's owner): a
+            // member of the party; the asker's own body only when `askerCounts`, or
+            // when the creature also holds another member (holdsOtherMember).
+            auto const victimHolds = [&](Creature* creature)
+            {
+                Unit* const victim = creature->GetVictim();
                 Player* const player = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
                 if (!player)
                     return false;
                 bool const inParty = player == bot || (group && group->IsMember(player->GetGUID()));
-                return VictimHoldsPartyInFight(inParty, victim == bot, askerCounts);
+                bool const isAsker = victim == bot;
+                bool const counts = askerCounts || (isAsker && holdsOtherMember(creature));
+                return VictimHoldsPartyInFight(inParty, isAsker, counts);
             };
 
             auto const holder = [&](Unit* member) -> Creature*
@@ -200,7 +223,7 @@ namespace DcBossStandDown
                     Creature* const creature = other ? other->ToCreature() : nullptr;
                     // The cheap reads first; the boss test (a roster scan) last.
                     if (!creature || !creature->IsAlive() || !creature->IsInCombat() ||
-                        creature->GetCombatManager().IsInEvadeMode() || !victimHolds(creature->GetVictim()))
+                        creature->GetCombatManager().IsInEvadeMode() || !victimHolds(creature))
                         continue;
                     if (HoldsFiveManBossFight(IsFiveManBoss(creature, roster), true, true, false, true))
                         return creature;
