@@ -43,7 +43,7 @@ namespace DcMoltenCore
     constexpr std::uint32_t NPC_GOLEMAGG  = 11988;
     constexpr std::uint32_t NPC_MAJORDOMO = 12018;  // summoned (no DB spawn), never killed
     constexpr std::uint32_t NPC_RAGNAROS  = 11502;  // summoned (no DB spawn)
-    constexpr std::uint32_t NPC_FLAMEWAKER_HEALER = 11663;  // Majordomo's guards, four of each
+    constexpr std::uint32_t NPC_FLAMEWAKER_HEALER = 11663;  // Majordomo's guards: two of each of four kinds
     constexpr std::uint32_t NPC_FLAMEWAKER_ELITE  = 11664;
 
     // The trash the room pre-clears take. A whitelist: the bosses' own adds (Protectors, Flamewakers, Firesworn,
@@ -57,8 +57,8 @@ namespace DcMoltenCore
     constexpr std::uint32_t DATA_DOUSE_RUNE    = 108;  // Set: a boss slot 1 to 7, douses its rune
     constexpr std::uint32_t DATA_LAST_DOUSE    = 109;  // Get: the verdict of the last one (0 = doused)
     constexpr std::uint32_t DATA_GM_SLOT       = 190;  // Set: (slot << 8) | state (a scenario row's setup)
-    // The test health knob, the ids Zul'Gurub's instance uses. The Molten Core instance does not forward them yet
-    // (STAGE-DC-MC shared-file request 1): until it does the harness logs the knob as not taken, once a run.
+    // The test health knob, the ids Zul'Gurub's instance uses: 94 here, 95 beside it. The Molten Core instance forwards
+    // both to its bosses' next pull.
     constexpr std::uint32_t DATA_TEST_HEALTH   = 94;
 
     // Brand bits (enum Brand): bit = the rune boss's slot - 1.
