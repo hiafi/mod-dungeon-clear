@@ -15,6 +15,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/MoltenCoreData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/SunkenTempleData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
@@ -68,10 +69,10 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
         if (DcTestDungeonRegistry::IsScenario(row))
         {
             // A scenario inherits no heroic mode (zf-pool), except the slices of a
-            // raid heroic, at the parent's level (the zg-<boss> rows).
+            // raid heroic, at the parent's level (the zg-<boss> and mc-<boss> rows).
             Row const* parent = Find(row.scenarioOf);
             ASSERT_NE(parent, nullptr) << row.token;
-            if (row.mapId == 309u)
+            if (row.mapId == 309u || row.mapId == 409u)
                 EXPECT_EQ(row.heroicLevel, parent->heroicLevel) << row.token;
             else
                 EXPECT_EQ(row.heroicLevel, 0u) << row.token;
@@ -80,7 +81,7 @@ TEST(DcTestDungeonRegistryTest, HeroicLevelMatchesTheExpansionCap)
             EXPECT_EQ(row.heroicLevel, 70u) << row.token;
         else if (wotlkMaps.count(row.mapId))
             EXPECT_EQ(row.heroicLevel, 80u) << row.token;
-        else if (classicHeroicMaps.count(row.mapId) || row.mapId == 309u)   // 309: Zul'Gurub's raid heroic
+        else if (classicHeroicMaps.count(row.mapId) || row.mapId == 309u || row.mapId == 409u)   // the raid heroics
             EXPECT_EQ(row.heroicLevel, 60u) << row.token;
         else
             EXPECT_EQ(row.heroicLevel, 0u) << row.token;
@@ -386,6 +387,59 @@ TEST(DcTestDungeonRegistryTest, ZulGurubOffersTheRaidHeroicAndOneRowPerEncounter
         EXPECT_FLOAT_EQ(row->y, w.spot.y) << w.token;
         EXPECT_FLOAT_EQ(row->z, w.spot.z) << w.token;
         EXPECT_FALSE(row->success.IsSet()) << w.token;   // all-cleared on the focus = the kill
+        EXPECT_EQ(row->overallTimeoutS, 2700u) << w.token;
+        EXPECT_EQ(DcTestDungeonRegistry::ValidateScenario(*row, All()), "") << w.token;
+    }
+}
+
+TEST(DcTestDungeonRegistryTest, MoltenCoreOffersTheRaidHeroicAndOneRowPerBoss)
+{
+    Row const* mc = Find("mc");
+    ASSERT_NE(mc, nullptr);
+    EXPECT_EQ(mc->mapId, 409u);
+    EXPECT_EQ(mc->recommendedLevel, 60u);
+    EXPECT_EQ(mc->heroicLevel, 60u);
+    EXPECT_EQ(mc->overallTimeoutS, 10800u);
+    EXPECT_FALSE(DcTestDungeonRegistry::IsScenario(*mc));
+    EXPECT_EQ(Find("409"), mc);
+
+    namespace M = DcMoltenCore;
+    struct Want
+    {
+        char const* token;
+        std::vector<std::uint32_t> focus;
+        M::Spot spot;
+    };
+    Want const wants[] = {
+        { "mc-lucifron", { M::NPC_LUCIFRON }, M::GATHER_LUCIFRON },
+        { "mc-magmadar", { M::NPC_MAGMADAR }, M::DROP_MAGMADAR },
+        { "mc-gehennas", { M::NPC_GEHENNAS }, M::GATHER_GEHENNAS },
+        { "mc-garr", { M::NPC_GARR }, M::DROP_GARR },
+        { "mc-shazzrah", { M::NPC_SHAZZRAH }, M::GATHER_SHAZZRAH },
+        { "mc-geddon", { M::NPC_SHAZZRAH, M::NPC_GEDDON }, M::GATHER_SHAZZRAH },
+        { "mc-sulfuron", { M::NPC_SULFURON }, M::GATHER_SULFURON },
+        { "mc-golemagg", { M::NPC_GOLEMAGG }, M::DROP_GOLEMAGG },
+        { "mc-majordomo", { 0x4F000000u | M::OBJ_MAJORDOMO_MUSTER, M::NPC_MAJORDOMO }, M::GATHER_MAJORDOMO },
+        { "mc-ragnaros", { 0x4F000000u | M::OBJ_SUMMON_RAGNAROS, M::NPC_RAGNAROS }, M::DROP_RAGNAROS },
+    };
+    std::size_t scenarios = 0;
+    for (Row const& row : All())
+        if (DcTestDungeonRegistry::IsScenario(row) && row.mapId == 409u)
+            ++scenarios;
+    EXPECT_EQ(scenarios, std::size(wants));
+    for (Want const& w : wants)
+    {
+        Row const* row = Find(w.token);
+        ASSERT_NE(row, nullptr) << w.token;
+        EXPECT_STREQ(row->scenarioOf, "mc") << w.token;
+        EXPECT_EQ(row->mapId, 409u) << w.token;
+        EXPECT_EQ(row->recommendedLevel, 60u) << w.token;
+        EXPECT_EQ(row->heroicLevel, 60u) << w.token;
+        EXPECT_EQ(row->focusEntries, w.focus) << w.token;
+        EXPECT_FLOAT_EQ(row->x, w.spot.x) << w.token;
+        EXPECT_FLOAT_EQ(row->y, w.spot.y) << w.token;
+        EXPECT_FLOAT_EQ(row->z, w.spot.z) << w.token;
+        EXPECT_FALSE(row->success.IsSet()) << w.token;
         EXPECT_EQ(row->overallTimeoutS, 2700u) << w.token;
         EXPECT_EQ(DcTestDungeonRegistry::ValidateScenario(*row, All()), "") << w.token;
     }

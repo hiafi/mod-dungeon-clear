@@ -10,17 +10,21 @@
 #include <cctype>
 #include <cstdlib>
 
+#include "Ai/Dungeon/DungeonClear/Data/Events/MoltenCoreData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
+
 namespace DcRaidTestProfile
 {
     namespace
     {
+        namespace M = DcMoltenCore;
         namespace Z = DcZulGurub;
 
         // BossRosterRegistry::ObjectiveEntry, spelled here so this file stays engine-free (pinned equal by the
         // roster test).
         constexpr std::uint32_t Objective(std::uint32_t seq) { return 0x4F000000u | seq; }
 
-        constexpr std::array<Z::Encounter, 10> kZulGurubEncounters{ {
+        constexpr std::array<Encounter, 10> kZulGurubEncounters{ {
             { "jeklik",    Z::SLOT_JEKLIK,    Z::NPC_JEKLIK,   0, { Z::NPC_JEKLIK, 0, 0, 0 } },
             { "venoxis",   Z::SLOT_VENOXIS,   Z::NPC_VENOXIS,  0, { Z::NPC_VENOXIS, 0, 0, 0 } },
             { "marli",     Z::SLOT_MARLI,     Z::NPC_MARLI,    0, { Z::NPC_MARLI, 0, 0, 0 } },
@@ -58,22 +62,74 @@ namespace DcRaidTestProfile
             return p;
         }();
 
+        // Molten Core's ten, in kill order. Majordomo is summoned once the eight before him are won; Ragnaros by the
+        // gossip after Majordomo. Geddon walks into Shazzrah's room only when Shazzrah is dead.
+        constexpr std::uint32_t Slot(std::uint32_t slot) { return 1u << slot; }
+        constexpr std::uint32_t kFirstEight = Slot(M::SLOT_MAJORDOMO) - 1;
+
+        constexpr std::array<Encounter, 10> kMoltenCoreEncounters{ {
+            { "lucifron",  M::SLOT_LUCIFRON,  M::NPC_LUCIFRON,  0, { M::NPC_LUCIFRON, 0, 0, 0 } },
+            { "magmadar",  M::SLOT_MAGMADAR,  M::NPC_MAGMADAR,  0, { M::NPC_MAGMADAR, 0, 0, 0 } },
+            { "gehennas",  M::SLOT_GEHENNAS,  M::NPC_GEHENNAS,  0, { M::NPC_GEHENNAS, 0, 0, 0 } },
+            { "garr",      M::SLOT_GARR,      M::NPC_GARR,      0, { M::NPC_GARR, 0, 0, 0 } },
+            { "shazzrah",  M::SLOT_SHAZZRAH,  M::NPC_SHAZZRAH,  0, { M::NPC_SHAZZRAH, 0, 0, 0 } },
+            { "geddon",    M::SLOT_GEDDON,    M::NPC_GEDDON,    0, { M::NPC_GEDDON, 0, 0, 0 },
+              Slot(M::SLOT_SHAZZRAH) },
+            { "sulfuron",  M::SLOT_SULFURON,  M::NPC_SULFURON,  0, { M::NPC_SULFURON, 0, 0, 0 } },
+            { "golemagg",  M::SLOT_GOLEMAGG,  M::NPC_GOLEMAGG,  0, { M::NPC_GOLEMAGG, 0, 0, 0 } },
+            { "majordomo", M::SLOT_MAJORDOMO, M::NPC_MAJORDOMO, 0, { M::NPC_MAJORDOMO, 0, 0, 0 },
+              kFirstEight, Objective(M::OBJ_MAJORDOMO_MUSTER) },
+            { "ragnaros",  M::SLOT_RAGNAROS,  M::NPC_RAGNAROS,  0, { M::NPC_RAGNAROS, 0, 0, 0 },
+              Slot(M::SLOT_MAJORDOMO), Objective(M::OBJ_SUMMON_RAGNAROS) },
+        } };
+
+        Profile const kMoltenCore = [] {
+            Profile p;
+            p.mapId = M::MAP_ID;
+            p.defaultSize = 20;
+            p.gearIlvlNormal = 66;
+            p.gearIlvlHeroic = 76;
+            p.gearQuality = 4;
+            p.resetHourUtc = 4;
+            p.wipeCap = 0;
+            p.deferOnWipe = true;
+            p.attemptsPerBoss = 2;
+            p.finalBossEntry = M::NPC_RAGNAROS;
+            p.killTailMs = 3000;
+            p.testHealthDataId = M::DATA_TEST_HEALTH;
+            p.healthConfKey = "DungeonClear.TestRun.MoltenCore.TestHealth";
+            p.runes.heldDataId = M::DATA_HELD_BRANDS;
+            p.runes.douseDataId = M::DATA_DOUSE_RUNE;
+            p.runes.verdictDataId = M::DATA_LAST_DOUSE;
+            p.runes.firstSlot = M::BRAND_FIRST_SLOT;
+            p.runes.count = M::BRAND_COUNT;
+            p.runes.keepMask = M::BRAND_MASK_KEEP;
+            p.slotWriteDataId = M::DATA_GM_SLOT;
+            p.regroupAtDrop = true;
+            p.encounters = kMoltenCoreEncounters.data();
+            p.encounterCount = kMoltenCoreEncounters.size();
+            return p;
+        }();
+
         constexpr std::uint64_t kDay = 24 * 3600;
     }
 
     Profile const* Find(std::uint32_t mapId)
     {
-        return mapId == kZulGurub.mapId ? &kZulGurub : nullptr;
+        for (Profile const* p : { &kZulGurub, &kMoltenCore })
+            if (p->mapId == mapId)
+                return p;
+        return nullptr;
     }
 
-    DcZulGurub::Encounter const* EncounterOf(Profile const& p, std::uint32_t entry)
+    Encounter const* EncounterOf(Profile const& p, std::uint32_t entry)
     {
         if (entry == 0)
             return nullptr;
         for (std::size_t i = 0; i < p.encounterCount; ++i)
         {
-            DcZulGurub::Encounter const& e = p.encounters[i];
-            if (e.entry == entry)
+            Encounter const& e = p.encounters[i];
+            if (e.entry == entry || e.lead == entry)
                 return &e;
             for (std::uint32_t body : e.bodies)
                 if (body && body == entry)
@@ -82,7 +138,7 @@ namespace DcRaidTestProfile
         return nullptr;
     }
 
-    DcZulGurub::Encounter const* EncounterByKey(Profile const& p, std::string_view key)
+    Encounter const* EncounterByKey(Profile const& p, std::string_view key)
     {
         for (std::size_t i = 0; i < p.encounterCount; ++i)
             if (p.encounters[i].key == key)
@@ -206,7 +262,7 @@ namespace DcRaidTestProfile
 
     std::uint32_t ArmValue(std::uint32_t want, std::uint32_t slotState, bool anyFightLive, std::uint32_t armedNow)
     {
-        if (anyFightLive || slotState == DcZulGurub::STATE_IN_PROGRESS || slotState == DcZulGurub::STATE_DONE)
+        if (anyFightLive || slotState == STATE_IN_PROGRESS || slotState == STATE_DONE)
             return 0;
         if (want >= 1 && want <= 99)
             return armedNow == want ? 0 : want;
@@ -216,14 +272,14 @@ namespace DcRaidTestProfile
 
     bool SummonDue(std::uint32_t slotState, bool bodyAlive, bool tankNear, bool groundClear)
     {
-        bool const idle = slotState == DcZulGurub::STATE_NOT_STARTED || slotState == DcZulGurub::STATE_FAIL;
+        bool const idle = slotState == STATE_NOT_STARTED || slotState == STATE_FAIL;
         return idle && !bodyAlive && tankNear && groundClear;
     }
 
     bool AttemptEnded(std::uint32_t before, std::uint32_t after)
     {
-        return before == DcZulGurub::STATE_IN_PROGRESS &&
-               (after == DcZulGurub::STATE_NOT_STARTED || after == DcZulGurub::STATE_FAIL);
+        return before == STATE_IN_PROGRESS &&
+               (after == STATE_NOT_STARTED || after == STATE_FAIL);
     }
 
     bool WipeCapHit(std::uint32_t wipes, std::uint32_t cap)
@@ -236,6 +292,32 @@ namespace DcRaidTestProfile
         return p.finalBossEntry != 0 && i < p.encounterCount && p.encounters[i].entry == p.finalBossEntry;
     }
 
+    namespace
+    {
+        bool OutOfAttempts(Profile const& p, BossProgress const& b)
+        {
+            return p.attemptsPerBoss != 0 && b.wipes >= p.attemptsPerBoss;
+        }
+    }
+
+    Needs NeedsOf(Profile const& p, std::vector<BossProgress> const& prog, std::size_t i)
+    {
+        if (i >= p.encounterCount || p.encounters[i].needs == 0)
+            return Needs::Met;
+        Needs out = Needs::Met;
+        for (std::size_t j = 0; j < prog.size() && j < p.encounterCount; ++j)
+        {
+            // Only an earlier slot counts, so a wrong table can never recurse without end.
+            if (p.encounters[j].slot >= p.encounters[i].slot || prog[j].killed || prog[j].skipped ||
+                (p.encounters[i].needs & (1u << p.encounters[j].slot)) == 0)
+                continue;
+            if (OutOfAttempts(p, prog[j]) || NeedsOf(p, prog, j) == Needs::Lost)
+                return Needs::Lost;
+            out = Needs::Waiting;
+        }
+        return out;
+    }
+
     Disposition DispositionOf(Profile const& p, std::vector<BossProgress> const& prog, std::size_t i)
     {
         if (i >= prog.size())
@@ -245,13 +327,24 @@ namespace DcRaidTestProfile
             return Disposition::Killed;
         if (me.skipped)
             return Disposition::Skipped;
-        std::uint32_t const cap = p.attemptsPerBoss;
-        if (cap != 0 && me.wipes >= cap)
+        if (OutOfAttempts(p, me))
             return Disposition::GivenUp;
+        switch (NeedsOf(p, prog, i))
+        {
+            case Needs::Lost:
+                return Disposition::Blocked;
+            case Needs::Waiting:
+                return Disposition::Held;
+            case Needs::Met:
+                break;
+        }
         bool const isFinal = IsFinal(p, i);
         for (std::size_t j = 0; j < prog.size(); ++j)
         {
-            if (j == i || IsFinal(p, j) || prog[j].killed || prog[j].skipped || (cap != 0 && prog[j].wipes >= cap))
+            if (j == i || IsFinal(p, j) || prog[j].killed || prog[j].skipped || OutOfAttempts(p, prog[j]))
+                continue;
+            // One that cannot start yet waits for the others, never the others for it.
+            if (NeedsOf(p, prog, j) != Needs::Met)
                 continue;
             // j is a non-final boss with an attempt left.
             if (isFinal)
@@ -265,7 +358,7 @@ namespace DcRaidTestProfile
     bool SkipNow(Disposition d)
     {
         return d == Disposition::Deferred || d == Disposition::Held || d == Disposition::GivenUp ||
-               d == Disposition::Skipped;
+               d == Disposition::Skipped || d == Disposition::Blocked;
     }
 
     bool DeferRunOver(Profile const& p, std::vector<BossProgress> const& prog)
@@ -276,7 +369,8 @@ namespace DcRaidTestProfile
             Disposition const d = DispositionOf(p, prog, i);
             if (IsFinal(p, i) && d == Disposition::GivenUp)
                 return true;
-            if (d != Disposition::Killed && d != Disposition::GivenUp && d != Disposition::Skipped)
+            if (d != Disposition::Killed && d != Disposition::GivenUp && d != Disposition::Skipped &&
+                d != Disposition::Blocked)
                 everyResolved = false;
         }
         return everyResolved;
@@ -348,6 +442,7 @@ namespace DcRaidTestProfile
             case Disposition::GivenUp:  return "given up";
             case Disposition::Killed:   return "killed";
             case Disposition::Skipped:  return "skipped";
+            case Disposition::Blocked:  return "blocked";
         }
         return "?";
     }
@@ -404,7 +499,8 @@ namespace DcRaidTestProfile
         return out;
     }
 
-    bool ParseSkipList(Profile const& p, std::string_view text, std::vector<std::size_t>* out, std::string* err)
+    bool ParseSkipList(Profile const& p, std::string_view text, std::vector<std::size_t>* out, std::string* err,
+                       std::string* added)
     {
         std::vector<bool> picked(p.encounterCount, false);
         std::size_t i = 0;
@@ -429,6 +525,20 @@ namespace DcRaidTestProfile
             picked[idx] = true;
             i = comma == std::string_view::npos ? text.size() + 1 : comma + 1;
         } while (i <= text.size());
+        // What a skipped boss would have to open never starts: it is out of the run too. The table's needs point at
+        // earlier rows, so one pass in order is enough.
+        std::uint32_t skippedSlots = 0;
+        for (std::size_t e = 0; e < p.encounterCount; ++e)
+        {
+            if (!picked[e] && (p.encounters[e].needs & skippedSlots) != 0)
+            {
+                picked[e] = true;
+                if (added)
+                    *added += (added->empty() ? "" : ",") + std::string(p.encounters[e].key);
+            }
+            if (picked[e])
+                skippedSlots |= 1u << p.encounters[e].slot;
+        }
         if (p.encounterCount && std::find(picked.begin(), picked.end(), false) == picked.end())
         {
             if (err)
@@ -443,5 +553,66 @@ namespace DcRaidTestProfile
                     out->push_back(e);
         }
         return true;
+    }
+
+    bool InFocus(Encounter const& e, std::vector<std::uint32_t> const& focus)
+    {
+        return std::find(focus.begin(), focus.end(), e.entry) != focus.end();
+    }
+
+    std::vector<std::uint32_t> ScenarioSlotWrites(Profile const& p, std::vector<std::uint32_t> const& focus)
+    {
+        std::vector<std::uint32_t> out;
+        if (p.slotWriteDataId == 0)
+            return out;
+        std::uint32_t needed = 0;
+        std::uint32_t fought = 0;
+        for (std::size_t i = p.encounterCount; i-- > 0;)
+        {
+            Encounter const& e = p.encounters[i];
+            std::uint32_t const bit = 1u << e.slot;
+            bool const focused = InFocus(e, focus);
+            if (focused)
+                fought |= bit;
+            if (focused || (needed & bit) != 0)
+                needed |= e.needs;
+            if ((needed & ~fought & bit) != 0)
+                out.push_back((e.slot << 8) | STATE_DONE);
+        }
+        return out;
+    }
+
+    bool ParseBrands(std::string_view text, Brands* out)
+    {
+        std::string word(text);
+        for (char& c : word)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (Brands const b : { Brands::Douse, Brands::Keep, Brands::All })
+            if (word == BrandsName(b))
+            {
+                if (out)
+                    *out = b;
+                return true;
+            }
+        return false;
+    }
+
+    char const* BrandsName(Brands b)
+    {
+        switch (b)
+        {
+            case Brands::Douse: return "douse";
+            case Brands::Keep:  return "keep";
+            case Brands::All:   return "all";
+        }
+        return "?";
+    }
+
+    std::uint32_t RunesToDouse(Runes const& r, Brands policy, std::uint32_t held)
+    {
+        if (r.heldDataId == 0 || policy == Brands::All)
+            return 0;
+        held &= (1u << r.count) - 1;
+        return policy == Brands::Keep ? held & ~r.keepMask : held;
     }
 }

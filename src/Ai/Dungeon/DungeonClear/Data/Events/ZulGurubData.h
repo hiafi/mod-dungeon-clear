@@ -288,18 +288,6 @@ namespace DcZulGurub
     constexpr float HAKKAR_Z = 54.10f;
     constexpr float HAKKAR_ROOM_RADIUS = 34.0f;
     constexpr float HAKKAR_ROOM_PULLOUT = 20.0f;
-
-    // The raid test profile's per-encounter table: boss key (`.dbtest zg` keys and the
-    // DungeonClear.TestRun.ZulGurub.TestHealth conf), the slot, the anchor entry DC's roster uses,
-    // the summon kind (0 = none) and the entries a live body may carry.
-    struct Encounter
-    {
-        std::string_view key;
-        std::uint32_t slot;
-        std::uint32_t entry;           // the roster's anchor entry (an objective entry for Gahz'ranka and the Edge)
-        std::uint32_t summon;          // SUMMON_EDGE / SUMMON_GAHZRANKA, 0 when the boss is not summoned
-        std::array<std::uint32_t, 4> bodies;  // live creature entries (0 = unused)
-    };
 }
 
 #endif  // _PLAYERBOT_ZULGURUBDATA_H

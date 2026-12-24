@@ -22,6 +22,7 @@
 #include "Ai/Dungeon/DungeonClear/DcApproachState.h"
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
 #include "TestRun/DcTestDungeonRegistry.h"
+#include "TestRun/DcTestRunManager.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
 #include "Util/DcSpellCooldownCompat.h"
 
@@ -935,12 +936,19 @@ namespace DcRezRecovery
             destY = DcOculus::PORTAL_LAND_Y;
             destZ = DcOculus::PORTAL_LAND_Z;
         }
+        // A Molten Core scenario drops the raid behind a dozen living packs: back at
+        // the entrance it would have to fight through all of them. It regroups where
+        // its row dropped it (DcRaidTestProfile's regroupAtDrop, no other map).
+        bool const atDrop =
+            DcTestRunManager::Instance().ScenarioRegroupPoint(owner->GetGUID(), destX, destY, destZ, destO);
 
         LOG_INFO("playerbots.dungeonclear",
-                 "[DC:{}] raid wipe -> reviving the raid at the {} entrance and "
-                 "continuing the run", owner->GetName(), row->name);
+                 "[DC:{}] raid wipe -> reviving the raid at the {} {} and "
+                 "continuing the run", owner->GetName(), row->name, atDrop ? "drop point" : "entrance");
         if (spot)
-            *spot = std::string(row->name) + (map->GetId() == DcOculus::MAP_ID ? " portal landing" : " entrance");
+            *spot = std::string(row->name) + (atDrop ? " drop point"
+                                              : map->GetId() == DcOculus::MAP_ID ? " portal landing"
+                                                                                 : " entrance");
 
         Group* group = owner->GetGroup();
         auto const regroupMember = [&](Player* member)

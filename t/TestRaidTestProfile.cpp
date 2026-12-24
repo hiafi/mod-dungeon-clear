@@ -41,10 +41,12 @@ namespace
     constexpr std::uint64_t kFri0100 = 1796346000;   // 2026-12-04 01:00 UTC
 }
 
-TEST(DcRaidTestProfileTest, OnlyZulGurubHasAProfile)
+TEST(DcRaidTestProfileTest, OnlyTheTwoReworkedRaidsHaveAProfile)
 {
     EXPECT_NE(P::Find(309), nullptr);
-    EXPECT_EQ(P::Find(409), nullptr);   // Molten Core: an ordinary raid row
+    EXPECT_NE(P::Find(409), nullptr);   // Molten Core (t/TestMoltenCore.cpp)
+    EXPECT_NE(P::Find(309), P::Find(409));
+    EXPECT_EQ(P::Find(469), nullptr);   // Blackwing Lair: an ordinary raid row
     EXPECT_EQ(P::Find(209), nullptr);   // Zul'Farrak
     EXPECT_EQ(P::Find(0), nullptr);
 }
@@ -67,6 +69,26 @@ TEST(DcRaidTestProfileTest, ZulGurubProfileMatchesTheRulings)
     EXPECT_EQ(p.summonByGm, 0x100u);        // logged as a test (Df-36)
     EXPECT_STREQ(p.healthConfKey, "DungeonClear.TestRun.ZulGurub.TestHealth");
     EXPECT_EQ(p.encounterCount, 10u);
+    // None of what Molten Core adds: no runes, no slot writes, a wiped scenario back at the entrance, no needs.
+    EXPECT_EQ(p.runes.heldDataId, 0u);
+    EXPECT_EQ(p.slotWriteDataId, 0u);
+    EXPECT_FALSE(p.regroupAtDrop);
+    for (std::size_t i = 0; i < p.encounterCount; ++i)
+    {
+        EXPECT_EQ(p.encounters[i].needs, 0u) << p.encounters[i].key;
+        EXPECT_EQ(p.encounters[i].lead, 0u) << p.encounters[i].key;
+        EXPECT_TRUE(P::ScenarioSlotWrites(p, { p.encounters[i].entry }).empty()) << p.encounters[i].key;
+    }
+}
+
+// The kernel's states are the ones Zul'Gurub's contract names.
+TEST(DcRaidTestProfileTest, StatesMatchTheZulGurubContract)
+{
+    EXPECT_EQ(P::STATE_NOT_STARTED, Z::STATE_NOT_STARTED);
+    EXPECT_EQ(P::STATE_IN_PROGRESS, Z::STATE_IN_PROGRESS);
+    EXPECT_EQ(P::STATE_FAIL, Z::STATE_FAIL);
+    EXPECT_EQ(P::STATE_DONE, Z::STATE_DONE);
+    EXPECT_EQ(P::STATE_SPECIAL, Z::STATE_SPECIAL);
 }
 
 TEST(DcRaidTestProfileTest, EncountersCoverTheTenSlotsOnce)
@@ -75,7 +97,7 @@ TEST(DcRaidTestProfileTest, EncountersCoverTheTenSlotsOnce)
     std::map<std::uint32_t, std::string> slots;
     for (std::size_t i = 0; i < p.encounterCount; ++i)
     {
-        Z::Encounter const& e = p.encounters[i];
+        P::Encounter const& e = p.encounters[i];
         EXPECT_LT(e.slot, Z::ENCOUNTER_SLOTS) << e.key;
         EXPECT_TRUE(slots.emplace(e.slot, std::string(e.key)).second) << e.key;
         EXPECT_EQ(P::EncounterByKey(p, e.key), &e) << e.key;
@@ -90,8 +112,8 @@ TEST(DcRaidTestProfileTest, EncountersCoverTheTenSlotsOnce)
 TEST(DcRaidTestProfileTest, OnlyTheTwoItemEncountersAreSummoned)
 {
     P::Profile const& p = Zg();
-    Z::Encounter const* gahz = P::EncounterByKey(p, "gahzranka");
-    Z::Encounter const* edge = P::EncounterByKey(p, "edge");
+    P::Encounter const* gahz = P::EncounterByKey(p, "gahzranka");
+    P::Encounter const* edge = P::EncounterByKey(p, "edge");
     ASSERT_NE(gahz, nullptr);
     ASSERT_NE(edge, nullptr);
     EXPECT_EQ(gahz->summon, Z::SUMMON_GAHZRANKA);
@@ -243,10 +265,10 @@ TEST(DcRaidTestProfileTest, HealthForPrefersTheRunOverride)
 
 TEST(DcRaidTestProfileTest, ArmValueArmsOnlyAnIdleBossBetweenFights)
 {
-    using Z::STATE_DONE;
-    using Z::STATE_FAIL;
-    using Z::STATE_IN_PROGRESS;
-    using Z::STATE_NOT_STARTED;
+    using P::STATE_DONE;
+    using P::STATE_FAIL;
+    using P::STATE_IN_PROGRESS;
+    using P::STATE_NOT_STARTED;
     EXPECT_EQ(P::ArmValue(45, STATE_NOT_STARTED, false, 0), 45u);   // arm
     EXPECT_EQ(P::ArmValue(45, STATE_FAIL, false, 0), 45u);          // the retry after a wipe
     EXPECT_EQ(P::ArmValue(45, STATE_NOT_STARTED, false, 45), 0u);   // already armed
@@ -261,13 +283,13 @@ TEST(DcRaidTestProfileTest, ArmValueArmsOnlyAnIdleBossBetweenFights)
 
 TEST(DcRaidTestProfileTest, SummonOnlyAnIdleAbsentEncounterWithTheTankNear)
 {
-    EXPECT_TRUE(P::SummonDue(Z::STATE_NOT_STARTED, false, true, true));
-    EXPECT_TRUE(P::SummonDue(Z::STATE_FAIL, false, true, true));
-    EXPECT_FALSE(P::SummonDue(Z::STATE_NOT_STARTED, true, true, true));    // its body stands: it waits at home
-    EXPECT_FALSE(P::SummonDue(Z::STATE_NOT_STARTED, false, false, true));  // the tank is not there yet
-    EXPECT_FALSE(P::SummonDue(Z::STATE_NOT_STARTED, false, true, false));  // the staging ground still holds trash
-    EXPECT_FALSE(P::SummonDue(Z::STATE_IN_PROGRESS, false, true, true));
-    EXPECT_FALSE(P::SummonDue(Z::STATE_DONE, false, true, true));
+    EXPECT_TRUE(P::SummonDue(P::STATE_NOT_STARTED, false, true, true));
+    EXPECT_TRUE(P::SummonDue(P::STATE_FAIL, false, true, true));
+    EXPECT_FALSE(P::SummonDue(P::STATE_NOT_STARTED, true, true, true));    // its body stands: it waits at home
+    EXPECT_FALSE(P::SummonDue(P::STATE_NOT_STARTED, false, false, true));  // the tank is not there yet
+    EXPECT_FALSE(P::SummonDue(P::STATE_NOT_STARTED, false, true, false));  // the staging ground still holds trash
+    EXPECT_FALSE(P::SummonDue(P::STATE_IN_PROGRESS, false, true, true));
+    EXPECT_FALSE(P::SummonDue(P::STATE_DONE, false, true, true));
 }
 
 // DC-12: each summoned encounter waits for its own staging ground's clear, centered where the event holds the raid.
@@ -288,12 +310,12 @@ TEST(DcRaidTestProfileTest, SummonedEncountersWaitForTheirOwnPreClear)
 
 TEST(DcRaidTestProfileTest, WipesCountAttemptsThatEndedWithoutAKill)
 {
-    EXPECT_TRUE(P::AttemptEnded(Z::STATE_IN_PROGRESS, Z::STATE_NOT_STARTED));
-    EXPECT_TRUE(P::AttemptEnded(Z::STATE_IN_PROGRESS, Z::STATE_FAIL));
-    EXPECT_FALSE(P::AttemptEnded(Z::STATE_IN_PROGRESS, Z::STATE_DONE));
-    EXPECT_FALSE(P::AttemptEnded(Z::STATE_IN_PROGRESS, Z::STATE_IN_PROGRESS));
-    EXPECT_FALSE(P::AttemptEnded(Z::STATE_NOT_STARTED, Z::STATE_NOT_STARTED));
-    EXPECT_FALSE(P::AttemptEnded(Z::STATE_SPECIAL, Z::STATE_NOT_STARTED));   // Mandokir's Speaker reset
+    EXPECT_TRUE(P::AttemptEnded(P::STATE_IN_PROGRESS, P::STATE_NOT_STARTED));
+    EXPECT_TRUE(P::AttemptEnded(P::STATE_IN_PROGRESS, P::STATE_FAIL));
+    EXPECT_FALSE(P::AttemptEnded(P::STATE_IN_PROGRESS, P::STATE_DONE));
+    EXPECT_FALSE(P::AttemptEnded(P::STATE_IN_PROGRESS, P::STATE_IN_PROGRESS));
+    EXPECT_FALSE(P::AttemptEnded(P::STATE_NOT_STARTED, P::STATE_NOT_STARTED));
+    EXPECT_FALSE(P::AttemptEnded(P::STATE_SPECIAL, P::STATE_NOT_STARTED));   // Mandokir's Speaker reset
     EXPECT_FALSE(P::WipeCapHit(1, 2));   // one wipe is allowed
     EXPECT_TRUE(P::WipeCapHit(2, 2));
     EXPECT_FALSE(P::WipeCapHit(9, 0));   // no cap
@@ -575,6 +597,33 @@ TEST(DcRaidTestProfileTest, SkippingHakkarEndsOnTheOtherBosses)
     r.Wipe("thekal");                            // given up
     EXPECT_TRUE(P::DeferEndNow(r.p, r.prog));    // nothing left to try, Thekal not down: failed at once
     EXPECT_EQ(P::NotKilledReason(r.p, r.prog), "not killed: thekal (2 wipes)");
+}
+
+// A scenario row takes everything but its focus out of the run (DcTestRunJob::InitRaidProfile): the focus dying is
+// the whole run, and a wipe on it is retried at once instead of being deferred behind bosses nobody will fight.
+TEST(DcRaidTestProfileTest, ScenarioFocusIsTheWholeRun)
+{
+    Run r;
+    std::vector<std::uint32_t> const focus{ Z::NPC_THEKAL };
+    for (std::size_t i = 0; i < r.p.encounterCount; ++i)
+        r.prog[i].skipped = !P::InFocus(r.p.encounters[i], focus);
+    EXPECT_EQ(r.Of("thekal"), D::Open);
+    EXPECT_EQ(r.Of("jeklik"), D::Skipped);
+    EXPECT_EQ(r.Of("hakkar"), D::Skipped);
+    r.Wipe("thekal");
+    EXPECT_EQ(r.Of("thekal"), D::Open);
+    EXPECT_FALSE(P::DeferEndNow(r.p, r.prog));
+    std::vector<P::BossProgress> const wiped = r.prog;
+    r.Kill("thekal");
+    EXPECT_TRUE(P::AllKilled(r.prog));
+    EXPECT_FALSE(P::DeferEndNow(r.p, r.prog));
+    r.prog = wiped;
+    r.Wipe("thekal");
+    EXPECT_TRUE(P::DeferEndNow(r.p, r.prog));
+    EXPECT_EQ(P::NotKilledReason(r.p, r.prog), "not killed: thekal (2 wipes)");
+    // The summoned encounters are focused by their objective entry.
+    EXPECT_TRUE(P::InFocus(*P::EncounterByKey(r.p, "edge"), { 0x4F000000u | Z::OBJ_EDGE }));
+    EXPECT_FALSE(P::InFocus(*P::EncounterByKey(r.p, "edge"), { 0x4F000000u | Z::OBJ_GAHZRANKA }));
 }
 
 // ---- Moving the raid off a deferred boss, full wipe recovery ------------------------------------------------------

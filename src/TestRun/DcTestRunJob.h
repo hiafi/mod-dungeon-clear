@@ -28,6 +28,7 @@
 #include "TestRun/DcWipeContext.h"
 
 class AiObjectContext;
+class InstanceScript;
 class DcLabRecorder;
 class Player;
 
@@ -172,6 +173,11 @@ public:
     // `.dc test start ... skip=<keys>` (DcTestRunManager::SetSkipBosses): the profile encounters (indexes, from
     // DcRaidTestProfile::ParseSkipList) skipped for the whole run. False on a map whose profile does not defer.
     bool SetSkipBosses(std::vector<std::size_t> const& encounters);
+    // `.dc test start ... brands=douse|keep|all` (DcTestRunManager::SetBrands): what this run does with the runes
+    // its heroic kills leave burning. False on a map whose profile has none.
+    bool SetBrands(DcRaidTestProfile::Brands policy);
+    // Where a wiped raid regroups instead of the entrance: the drop point of a scenario whose profile asks for it.
+    bool RegroupsAtDrop() const { return _isScenario && _raidProfile && _raidProfile->regroupAtDrop; }
     bool IsMonitoring() const { return _stage.load() == Stage::Monitoring; }
     bool IsLab() const { return _lab != nullptr; }
     bool InLabStage() const { return _stage.load() == Stage::Lab; }
@@ -202,6 +208,7 @@ public:
         y = _y;
         z = _z;
     }
+    float StartOrientation() const { return _o; }
     ObjectGuid GmGuid() const { return _gmGuid; }
     std::string const& RunId() const { return _record.runId; }
     std::string const& PlanId() const { return _record.planId; }
@@ -427,7 +434,7 @@ private:
     bool _isRaidMap = false;
     bool IsRaidMap() const { return _isRaidMap; }
 
-    // --- raid test profile (DcRaidTestProfile; Zul'Gurub) --------------------
+    // --- raid test profile (DcRaidTestProfile; Zul'Gurub, Molten Core) -------
     // nullptr on every other map. The knobs a profile run drives from the
     // monitor tick (TickRaidProfile): the test health scale before each boss
     // pull, the test summon of a summoned encounter, the wipe cap and the kill
@@ -456,6 +463,13 @@ private:
     bool _fullWipeWaitLogged = false;                      // "waiting for the fight to reset", once per full wipe
     std::string _profileLiveKey;                           // the first encounter read IN_PROGRESS on the last scan
     DcRaidTestProfile::PendingMove _pendingMove;           // a move off a deferred boss held while a fight is live
+    DcRaidTestProfile::Brands _brands = DcRaidTestProfile::Brands::Douse;  // brands=
+    uint32 _runesRefused = 0;                              // runes whose refused douse was logged (cleared by a take)
+    uint32 _setupSlots = 0;                                // slots a scenario's setup wrote DONE: not this run's kills
+    // A scenario's setup: writes the slots its focus needs won (DcRaidTestProfile::ScenarioSlotWrites), once.
+    void WriteScenarioSlots(Player* tank);
+    // The rune step (once a second, heroic, no fight live): douses what `brands=` does not keep.
+    void DouseRunes(InstanceScript* inst);
     // InitIdentity's part: find the map's profile, read its test health table, reset the knobs' state.
     void InitRaidProfile();
     // A full profile clear (not a scenario) opts the summoned encounters in: they

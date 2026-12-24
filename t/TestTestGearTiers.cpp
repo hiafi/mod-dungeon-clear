@@ -51,7 +51,7 @@ TEST(DcTestGearTiersTest, EveryRegistryRowIsClassified)
         {
             EXPECT_EQ(row.heroicLevel, cap) << row.token;
             // Classic heroics are the reworks' own; each is a decision.
-            if (exp == Expansion::Classic && row.mapId != 309u)   // 309: Zul'Gurub's raid heroic, also a decision
+            if (exp == Expansion::Classic && row.mapId != 309u && row.mapId != 409u)   // the two raid heroics too
             {
                 // Ragefire Chasm, Zul'Farrak, Gnomeregan, Uldaman, Scarlet Monastery, The Stockade,
                 // Dire Maul, Wailing Caverns, Razorfen Kraul, Blackfathom Deeps, Razorfen Downs, Maraudon,

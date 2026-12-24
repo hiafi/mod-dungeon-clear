@@ -152,6 +152,10 @@ public:
     // raid test profile.
     bool SetSkipBosses(std::string const& runId, std::vector<std::size_t> const& encounters);
 
+    // `.dc test start ... brands=douse|keep|all`: what the run just started does with the runes its heroic kills
+    // leave burning. False when no live run has that id or its map has no such runes.
+    bool SetBrands(std::string const& runId, DcRaidTestProfile::Brands policy);
+
     std::string StatusText() const;
     bool IsActive() const { return !_runs.empty(); }
 
@@ -174,6 +178,10 @@ public:
     // OnRunDisabled makes), and where was it dropped in? Map-thread safe. A Pull Lab
     // party is not one.
     bool TestRunStart(ObjectGuid leader, float& x, float& y, float& z) const;
+
+    // The same for a wiped raid's regroup: only a scenario whose raid test profile regroups at its drop point.
+    // Every other run regroups at the entrance.
+    bool ScenarioRegroupPoint(ObjectGuid leader, float& x, float& y, float& z, float& o) const;
 
     // Observer: every DisableDungeonClear lands here; routed to the monitoring
     // job whose leader tank matches (no-op otherwise).
