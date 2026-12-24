@@ -93,7 +93,7 @@ namespace DcTestDungeonRegistry
         // A classic dungeon whose rework ships a heroic difficulty carries 60
         // once its bot clear is offered (Ragefire Chasm, Zul'Farrak, Gnomeregan,
         // Uldaman). A raid row with a heroic level runs the raid heroic
-        // (RunDifficulty: Zul'Gurub's difficulty 2), its scenarios too.
+        // (RunDifficulty: difficulty 2, Molten Core and Zul'Gurub), its scenarios too.
         std::uint32_t heroicLevel = 0;
 
         // --- SCENARIO fields (Karazhan chess plan, T1) ---------------------
@@ -107,7 +107,7 @@ namespace DcTestDungeonRegistry
         // it must name an existing non-scenario row on the SAME map, it is
         // never returned by the numeric map lookup (".dc test start 532" still
         // means the whole of Karazhan), and it inherits no heroic mode (it may
-        // carry its parent's heroicLevel: the Zul'Gurub encounter rows).
+        // carry its parent's heroicLevel: the raid reworks' encounter rows).
         char const* scenarioOf = nullptr;
 
         // Roster entries the run is scoped to. At start the harness fills the

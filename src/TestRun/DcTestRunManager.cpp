@@ -508,6 +508,14 @@ bool DcTestRunManager::SetSkipBosses(std::string const& runId, std::vector<std::
     return false;
 }
 
+bool DcTestRunManager::SetBrands(std::string const& runId, DcRaidTestProfile::Brands policy)
+{
+    for (std::unique_ptr<DcTestRunJob> const& job : _runs)
+        if (job->RunId() == runId)
+            return job->SetBrands(policy);
+    return false;
+}
+
 std::string DcTestRunManager::StatusText() const
 {
     if (_runs.empty())
@@ -637,6 +645,19 @@ bool DcTestRunManager::TestRunStart(ObjectGuid leader, float& x, float& y, float
         if (job->TankGuid() == leader && job->IsMonitoring())
         {
             job->GetStart(x, y, z);
+            return true;
+        }
+    return false;
+}
+
+bool DcTestRunManager::ScenarioRegroupPoint(ObjectGuid leader, float& x, float& y, float& z, float& o) const
+{
+    std::lock_guard<std::mutex> lock(_runsMutex);
+    for (auto const& job : _runs)
+        if (job->TankGuid() == leader && job->IsMonitoring() && job->RegroupsAtDrop())
+        {
+            job->GetStart(x, y, z);
+            o = job->StartOrientation();
             return true;
         }
     return false;

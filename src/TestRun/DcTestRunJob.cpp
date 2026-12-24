@@ -50,6 +50,7 @@
 #include "Ai/Dungeon/DungeonClear/Action/DcActionShared.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/ZulGurubData.h"
 #include "Ai/Dungeon/DungeonClear/DcPullContext.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
@@ -323,7 +324,7 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
 
 void DcTestRunJob::InitRaidProfile()
 {
-    // Raid test profile (Zul'Gurub): the per-boss test health table is read once,
+    // Raid test profile (Zul'Gurub, Molten Core): the per-boss test health table is read once,
     // here, so the run is reproducible from its own log whatever the conf says
     // later. testhealth=N (SetTestHealthOverride) beats it for every boss.
     _raidProfile = _isRaidMap ? DcRaidTestProfile::Find(_mapId) : nullptr;
@@ -348,11 +349,19 @@ void DcTestRunJob::InitRaidProfile()
     _fullWipeWaitLogged = false;
     _profileLiveKey.clear();
     _pendingMove = DcRaidTestProfile::PendingMove{};
+    _brands = DcRaidTestProfile::Brands::Douse;
+    _runesRefused = 0;
+    _setupSlots = 0;
     if (_raidProfile && _raidProfile->deferOnWipe)
     {
         _deferProgress.assign(_raidProfile->encounterCount, DcRaidTestProfile::BossProgress{});
         _deferShown.assign(_raidProfile->encounterCount, DcRaidTestProfile::Disposition::Open);
         _deferShownWipes.assign(_raidProfile->encounterCount, 0);
+        // A scenario fights its focus only. Left open, the other encounters would keep the run from ever counting
+        // as all killed, and one wipe would defer the focus behind bosses the scope skips.
+        if (_isScenario)
+            for (std::size_t i = 0; i < _raidProfile->encounterCount; ++i)
+                _deferProgress[i].skipped = !DcRaidTestProfile::InFocus(_raidProfile->encounters[i], _focus);
     }
     if (_raidProfile && _raidProfile->healthConfKey[0])
     {
@@ -400,6 +409,65 @@ bool DcTestRunJob::SetSkipBosses(std::vector<std::size_t> const& encounters)
     return true;
 }
 
+bool DcTestRunJob::SetBrands(DcRaidTestProfile::Brands policy)
+{
+    if (!_raidProfile || !_raidProfile->runes.heldDataId)
+        return false;
+    _brands = policy;
+    LOG_INFO("playerbots.dungeonclear", "TESTRUN {} brands={}{}", _record.runId,
+             DcRaidTestProfile::BrandsName(policy),
+             policy == DcRaidTestProfile::Brands::All ? ": no rune is doused, the final boss starts his hard mode"
+                                                      : "");
+    return true;
+}
+
+void DcTestRunJob::WriteScenarioSlots(Player* tank)
+{
+    if (!_isScenario || !_raidProfile)
+        return;
+    std::vector<uint32> const writes = DcRaidTestProfile::ScenarioSlotWrites(*_raidProfile, _focus);
+    InstanceScript* inst = DcTargeting::GetInstanceScript(tank);
+    if (writes.empty() || !inst)
+        return;
+    std::string slots;
+    for (uint32 const write : writes)
+    {
+        uint32 const slot = write >> 8;
+        inst->SetData(_raidProfile->slotWriteDataId, write);
+        _setupSlots |= 1u << slot;
+        bool const took = static_cast<uint32>(inst->GetBossState(slot)) == DcRaidTestProfile::STATE_DONE;
+        slots += (slots.empty() ? "" : " ") + std::to_string(slot) + (took ? "" : "(refused)");
+    }
+    LOG_INFO("playerbots.dungeonclear", "TESTRUN {} scenario setup: boss slots written DONE, not fought: {}",
+             _record.runId, slots);
+}
+
+void DcTestRunJob::DouseRunes(InstanceScript* inst)
+{
+    DcRaidTestProfile::Runes const& r = _raidProfile->runes;
+    if (!r.heldDataId)
+        return;
+    uint32 const held = inst->GetData(r.heldDataId);
+    uint32 const douse = DcRaidTestProfile::RunesToDouse(r, _brands, held);
+    for (uint32 bit = 0; bit < r.count; ++bit)
+    {
+        if (!(douse & (1u << bit)))
+            continue;
+        uint32 const slot = r.firstSlot + bit;
+        inst->SetData(r.douseDataId, slot);
+        uint32 const verdict = inst->GetData(r.verdictDataId);
+        // A refusal is retried every second and logged once.
+        if (verdict == 0)
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} rune of boss slot {} doused (brands={}, held {:#x} -> {:#x})", _record.runId,
+                     slot, DcRaidTestProfile::BrandsName(_brands), held, inst->GetData(r.heldDataId));
+        else if (!(_runesRefused & (1u << bit)))
+            LOG_WARN("playerbots.dungeonclear", "TESTRUN {} rune of boss slot {} not doused: verdict {}",
+                     _record.runId, slot, verdict);
+        _runesRefused = verdict == 0 ? _runesRefused & ~(1u << bit) : _runesRefused | (1u << bit);
+    }
+}
+
 void DcTestRunJob::ApplyProfileOptIns(AiObjectContext* ctx)
 {
     if (!_raidProfile || _isScenario || !ctx)
@@ -436,11 +504,11 @@ std::string DcTestRunJob::TickRaidProfile(Player* tank, AiObjectContext* ctx, ui
     _profileLiveKey.clear();
     for (std::size_t i = 0; i < p.encounterCount; ++i)
     {
-        DcZulGurub::Encounter const& e = p.encounters[i];
+        DcRaidTestProfile::Encounter const& e = p.encounters[i];
         if (e.slot >= _profileSlotStates.size())
             continue;
         uint32 const state = static_cast<uint32>(inst->GetBossState(e.slot));
-        if (state == DcZulGurub::STATE_IN_PROGRESS && !anyFightLive)
+        if (state == DcRaidTestProfile::STATE_IN_PROGRESS && !anyFightLive)
         {
             anyFightLive = true;
             _profileLiveKey = std::string(e.key);
@@ -458,7 +526,7 @@ std::string DcTestRunJob::TickRaidProfile(Player* tank, AiObjectContext* ctx, ui
                                  std::to_string(p.attemptsPerBoss)
                            : std::string());
         }
-        if (defer && state == DcZulGurub::STATE_DONE)
+        if (defer && state == DcRaidTestProfile::STATE_DONE && !(_setupSlots & (1u << e.slot)))
             _deferProgress[i].killed = true;
         _profileSlotStates[e.slot] = state;
     }
@@ -476,11 +544,14 @@ std::string DcTestRunJob::TickRaidProfile(Player* tank, AiObjectContext* ctx, ui
         return "";
     _profileTickMs = 0;
 
+    if (_heroic && !anyFightLive)
+        DouseRunes(inst);
+
     std::optional<DungeonBossInfo> const next =
         ctx->GetValue<std::optional<DungeonBossInfo>>(DcKey::NextDungeonBoss)->Get();
     if (!next.has_value())
         return "";
-    DcZulGurub::Encounter const* enc = DcRaidTestProfile::EncounterOf(p, next->entry);
+    DcRaidTestProfile::Encounter const* enc = DcRaidTestProfile::EncounterOf(p, next->entry);
     if (!enc)
         return "";
     uint32 const slotState = static_cast<uint32>(inst->GetBossState(enc->slot));
@@ -562,17 +633,22 @@ std::string DcTestRunJob::ApplyDeferral(Player* tank, AiObjectContext* ctx)
     char const* moveWhy = "";
     for (std::size_t i = 0; i < p.encounterCount; ++i)
     {
-        DcZulGurub::Encounter const& e = p.encounters[i];
+        DcRaidTestProfile::Encounter const& e = p.encounters[i];
         Disposition const now = DcRaidTestProfile::DispositionOf(p, _deferProgress, i);
         Disposition const was = _deferShown[i];
         uint32 const wipes = _deferProgress[i].wipes;
         // Re-asserted every tick, like a scenario's scope: a run-instance
         // change or `dc on` clears the set, and ApplyProfileOptIns takes the
         // summoned encounters off it once per run instance.
-        if (DcRaidTestProfile::SkipNow(now))
-            skipped.insert(e.entry);
-        else if (DcRaidTestProfile::SkipNow(was))
-            skipped.erase(e.entry);
+        for (uint32 const anchor : { e.entry, e.lead })
+        {
+            if (!anchor)
+                continue;
+            if (DcRaidTestProfile::SkipNow(now))
+                skipped.insert(anchor);
+            else if (DcRaidTestProfile::SkipNow(was))
+                skipped.erase(anchor);
+        }
 
         std::string const key(e.key);
         std::string const attempt = std::to_string(wipes + 1) + " of " + std::to_string(p.attemptsPerBoss);
@@ -584,6 +660,16 @@ std::string DcTestRunJob::ApplyDeferral(Player* tank, AiObjectContext* ctx)
             LOG_INFO("playerbots.dungeonclear",
                      "TESTRUN {} give up {}: {} wipes of {} attempts, skipped for the rest of the run", _record.runId,
                      key, wipes, p.attemptsPerBoss);
+        else if (now == Disposition::Blocked && was != Disposition::Blocked)
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} block {}: a boss it needs was given up, skipped for the rest of the run",
+                     _record.runId, key);
+        else if (now == Disposition::Held && was != Disposition::Held && e.needs)
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} hold {} until the bosses it needs are dead",
+                     _record.runId, key);
+        else if (now == Disposition::Open && was == Disposition::Held && e.needs)
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} release {}: the bosses it needs are dead (attempt {})", _record.runId, key, attempt);
         else if (now == Disposition::Held && was != Disposition::Held)
             LOG_INFO("playerbots.dungeonclear",
                      "TESTRUN {} hold {} (final boss) until every other boss is killed or out of attempts",
@@ -601,8 +687,8 @@ std::string DcTestRunJob::ApplyDeferral(Player* tank, AiObjectContext* ctx)
                      "TESTRUN {} retry {} at once: every other boss is already killed or tried (attempt {})",
                      _record.runId, key, attempt);
         else if (now == Disposition::Skipped && was != Disposition::Skipped)
-            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} skip {} (start option skip=): out of the run",
-                     _record.runId, key);
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} skip {} ({}): out of the run", _record.runId, key,
+                     _isScenario ? "outside the scenario" : "start option skip=");
         // ZG run 2: Venoxis, deferred with 11 bots still standing in his arena,
         // was pulled again 5 s later and spent his retry. A boss the run walks
         // away from has the raid moved off him before it can re-engage.
@@ -2005,6 +2091,9 @@ void DcTestRunJob::TickStarting()
             _record.bossesTotal = focused;
         }
 
+        // What the focus needs won before it exists (Majordomo, Ragnaros).
+        WriteScenarioSlots(tank);
+
         // The event-telemetry block on the leader survives DcRunState::Reset()
         // (see DcRunState) — so it has to be cleared HERE, before `dc on`, or a
         // previous run's extras and progress count would leak into this one.
@@ -2498,8 +2587,8 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
         AiObjectContext* ctx = tankAI->GetAiObjectContext();
         DcRunState const& rs = DcRun::Of(ctx);
 
-        // Raid test profile knobs (Zul'Gurub): the test health scale, the test
-        // summon and the wipe cap.
+        // Raid test profile knobs (Zul'Gurub, Molten Core): the test health
+        // scale, the test summon, the rune step and the wipe cap.
         if (_raidProfile)
         {
             ApplyProfileOptIns(ctx);

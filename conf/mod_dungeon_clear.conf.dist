@@ -1694,6 +1694,18 @@ DungeonClear.TestRun.OverallTimeoutS = 7200
 DungeonClear.TestRun.ZulGurub.TestHealth = ""
 
 #
+#    DungeonClear.TestRun.MoltenCore.TestHealth
+#        The same table for the Molten Core raid test profile (keys lucifron,
+#        magmadar, gehennas, garr, shazzrah, geddon, sulfuron, golemagg,
+#        majordomo, ragnaros). The scale is taken by the next pull of any
+#        kind, so the trash on the way to a boss is scaled with it.
+#
+#        Default: "" (every boss at full health)
+#
+
+DungeonClear.TestRun.MoltenCore.TestHealth = ""
+
+#
 #    DungeonClear.TestRun.MaxConcurrent
 #        How many `.dc test` runs may be active at once. Each run fields its own
 #        5-bot party (its own instance, watchdog and dashboard card), drawn from

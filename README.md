@@ -224,6 +224,32 @@ Map 309 carries a raid test profile (`src/TestRun/DcRaidTestProfile.h`):
   one) is refused.
 - The run never touches the altars, so it never arms a hard mode.
 
+### Molten Core (the raid rework's acceptance runs)
+
+Map 409 carries the same raid test profile: size, comp, gear, test health, deferral, reset
+rule and `skip=` work as in Zul'Gurub. What differs:
+
+- `.dc test start mc [heroic] [size=N] [testhealth=N] [skip=boss,...] [brands=douse|keep|all]`
+  is the full clear (three hours). `mc-lucifron`, `mc-magmadar`, `mc-gehennas`, `mc-garr`,
+  `mc-shazzrah`, `mc-geddon`, `mc-sulfuron`, `mc-golemagg`, `mc-majordomo` and `mc-ragnaros`
+  run one boss each (45 minutes); a wiped raid regroups where the row dropped it.
+- The raid must be open to players (mod-content-gate): a closed map refuses the bots.
+- Baron Geddon walks into Shazzrah's room after Shazzrah dies. The raid holds there until he
+  has settled, then pulls him; `mc-geddon` runs both bosses.
+- Majordomo exists only once the eight bosses before him are dead, and Ragnaros only after
+  Majordomo. Until then they are held; if one of those bosses is given up they are blocked,
+  and skipping one skips them too. `mc-majordomo` and `mc-ragnaros` write the earlier boss
+  slots DONE instead of fighting them.
+- Majordomo is never killed: the raid pulls one of his guards, and his slot ends the fight.
+  The raid then walks to Ragnaros's pool, rests, and starts Ragnaros through his gossip.
+- On heroic a dead boss's rune keeps burning. `brands=douse` (the default) douses every rune
+  as soon as its boss is dead. `brands=keep` leaves five and douses Mohn and Blaz.
+  `brands=all` douses none, which starts Ragnaros's hard mode (`mc-ragnaros heroic
+  brands=all` is that fight alone). No bot walks to a rune: the run writes the instance, and
+  only a test run does.
+- `DungeonClear.TestRun.MoltenCore.TestHealth` is the health table. The next pull of any kind
+  takes the scale, so trash is scaled too.
+
 ## License
 
 AGPL-3.0-or-later (inherited from mod-playerbots). See `LICENSE`.

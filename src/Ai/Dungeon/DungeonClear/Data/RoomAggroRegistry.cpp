@@ -11,6 +11,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/MoltenCoreData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/StockadeData.h"
@@ -20,6 +21,9 @@
 
 namespace
 {
+    // Molten Core's rooms clear trash entries only (MoltenCoreData.h).
+    std::vector<uint32> const kMoltenCoreTrash(DcMoltenCore::TRASH.begin(), DcMoltenCore::TRASH.end());
+
     // Tier-1 MVP scope (deployment-files/docs/mod-dungeon-clear_room-aggro-bosses
     // _plan.md). Radii are read straight from the script that force-pulls the
     // room, verified against the live source: Pandemonius ROOM_PULL_RANGE 70,
@@ -367,6 +371,32 @@ namespace
           DcZulGurub::JINDO_ROOM_PULLOUT },
         { DcZulGurub::MAP_ID, DcZulGurub::NPC_HAKKAR, DcZulGurub::HAKKAR_ROOM_RADIUS, {}, false, 0.0f, 0.0f,
           DcZulGurub::HAKKAR_ROOM_PULLOUT },
+
+        // Molten Core (409), the rework (MoltenCoreData.h has the numbers and the pulls each row covers). Not script
+        // radii: no boss calls the room; the rows clear what the fights would run into, patrols included. Trash
+        // entries only: a boss's own adds come with his pull. Geddon's room is measured round the spot he settles
+        // on, because he is still walking when he becomes the next boss. Majordomo and Ragnaros have no row: what
+        // stands near their fights is dead by then or patrols past on the walk, which the trash pull handles.
+        { DcMoltenCore::MAP_ID, DcMoltenCore::NPC_LUCIFRON, DcMoltenCore::LUCIFRON_ROOM_RADIUS, kMoltenCoreTrash,
+          false, 0.0f, 0.0f, DcMoltenCore::LUCIFRON_ROOM_PULLOUT },
+        { DcMoltenCore::MAP_ID, DcMoltenCore::NPC_MAGMADAR, DcMoltenCore::MAGMADAR_ROOM_RADIUS, kMoltenCoreTrash,
+          false, 0.0f, 0.0f, DcMoltenCore::MAGMADAR_ROOM_PULLOUT },
+        { DcMoltenCore::MAP_ID, DcMoltenCore::NPC_GEHENNAS, DcMoltenCore::GEHENNAS_ROOM_RADIUS, kMoltenCoreTrash,
+          false, 0.0f, 0.0f, DcMoltenCore::GEHENNAS_ROOM_PULLOUT },
+        { DcMoltenCore::MAP_ID, DcMoltenCore::NPC_GARR, DcMoltenCore::GARR_ROOM_RADIUS, kMoltenCoreTrash,
+          false, 0.0f, 0.0f, DcMoltenCore::GARR_ROOM_PULLOUT },
+        { DcMoltenCore::MAP_ID, DcMoltenCore::NPC_SHAZZRAH, DcMoltenCore::SHAZZRAH_ROOM_RADIUS, kMoltenCoreTrash,
+          false, 0.0f, 0.0f, DcMoltenCore::SHAZZRAH_ROOM_PULLOUT },
+        { DcMoltenCore::MAP_ID, DcMoltenCore::NPC_GEDDON, DcMoltenCore::GEDDON_ROOM_RADIUS, kMoltenCoreTrash,
+          false, 0.0f, 0.0f, DcMoltenCore::GEDDON_ROOM_PULLOUT, /*skirtRadius*/ 0.0f,
+          /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
+          /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
+          /*hasRoomCenter*/ true, DcMoltenCore::GEDDON_SETTLED.x, DcMoltenCore::GEDDON_SETTLED.y,
+          DcMoltenCore::GEDDON_SETTLED.z },
+        { DcMoltenCore::MAP_ID, DcMoltenCore::NPC_SULFURON, DcMoltenCore::SULFURON_ROOM_RADIUS, kMoltenCoreTrash,
+          false, 0.0f, 0.0f, DcMoltenCore::SULFURON_ROOM_PULLOUT },
+        { DcMoltenCore::MAP_ID, DcMoltenCore::NPC_GOLEMAGG, DcMoltenCore::GOLEMAGG_ROOM_RADIUS, kMoltenCoreTrash,
+          false, 0.0f, 0.0f, DcMoltenCore::GOLEMAGG_ROOM_PULLOUT },
 
         // Scholomance (289) has no row: the Marduk / Vectus students are
         // unattackable props now, so there is no room to clear (see

@@ -19,6 +19,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DireMaulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/MaraudonData.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/MoltenCoreData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenDownsData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/RazorfenKraulData.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/SunkenTempleData.h"
@@ -36,9 +37,11 @@ namespace DcTestDungeonRegistry
 {
     namespace
     {
+        namespace M = DcMoltenCore;
         namespace Z = DcZulGurub;
-        // A per-encounter Zul'Gurub row's budget (overallTimeoutS).
+        // A per-encounter Zul'Gurub row's budget (overallTimeoutS), and a Molten Core one's.
         constexpr std::uint32_t kZgEncounterS = 2700;
+        constexpr std::uint32_t kMoltenCoreEncounterS = 2700;
     }
 
     std::vector<Row> const& All()
@@ -304,10 +307,14 @@ namespace DcTestDungeonRegistry
             // --- RAIDS (raid-support Plan D/E). Entrances are the world-DB
             // areatrigger targets (MC 2886, BWL 3726, Gruul 4535, Kara 4131); no heroic
             // mode (heroicLevel stays 0: a raid's size is its difficulty) except a
-            // rework's raid heroic (Zul'Gurub, difficulty 2); a
+            // rework's raid heroic (Molten Core and Zul'Gurub, difficulty 2); a
             // raid run picks its size via `size=` (default 10 for iteration
             // speed — see the raid-support plan). Classic rows run at 60.
-            { "mc",              "Molten Core",                   409,  1091.89f,  -466.99f, -105.08f, 3.142f, 60, "" },
+            // Molten Core is the rework (mod-dungeon-bosses src/MoltenCore, MoltenCoreData.h): normal and a raid
+            // heroic, both at 60, the raid test profile's comp and gear, three hours for the full clear and the
+            // mc-<boss> scenarios below for one boss at a time.
+            { "mc",              "Molten Core",                   409,  1091.89f,  -466.99f, -105.08f, 3.142f, 60, "",
+              /*heroicLevel*/ 60, nullptr, {}, {}, 0, /*overallTimeoutS*/ 10800 },
             { "bwl",             "Blackwing Lair",                469, -7673.03f, -1106.08f,  396.65f, 0.178f, 60, "" },
             // The other classic raids, from the same table (ZG 3928, AQ20 4008,
             // AQ40 4010, Onyxia 2848). Onyxia runs at 80: the 3.3.5 core ships her
@@ -419,6 +426,44 @@ namespace DcTestDungeonRegistry
             { "zg-hakkar", "Zul'Gurub: Hakkar", 309,
               Z::STAGE_HAKKAR.x, Z::STAGE_HAKKAR.y, Z::STAGE_HAKKAR.z, Z::STAGE_HAKKAR.o, 60, "",
               60, "zg", { Z::NPC_HAKKAR }, {}, 0, kZgEncounterS },
+
+            // Molten Core: one row per boss (HANDOFF section 3.14), the same shape. The raid lands on the boss's
+            // gather spot, or on an earlier checkpoint where that spot stands on a living boss or beside a pack, and
+            // a wiped raid regroups there. Geddon is fought after Shazzrah, whose death starts his walk, so his row
+            // runs both. Majordomo and Ragnaros exist only once the bosses before them are won: the run writes those
+            // slots DONE before it starts (DcRaidTestProfile::ScenarioSlotWrites).
+            { "mc-lucifron", "Molten Core: Lucifron", 409,
+              M::GATHER_LUCIFRON.x, M::GATHER_LUCIFRON.y, M::GATHER_LUCIFRON.z, M::GATHER_LUCIFRON.o, 60, "",
+              60, "mc", { M::NPC_LUCIFRON }, {}, 0, kMoltenCoreEncounterS },
+            { "mc-magmadar", "Molten Core: Magmadar", 409,
+              M::DROP_MAGMADAR.x, M::DROP_MAGMADAR.y, M::DROP_MAGMADAR.z, M::DROP_MAGMADAR.o, 60, "",
+              60, "mc", { M::NPC_MAGMADAR }, {}, 0, kMoltenCoreEncounterS },
+            { "mc-gehennas", "Molten Core: Gehennas", 409,
+              M::GATHER_GEHENNAS.x, M::GATHER_GEHENNAS.y, M::GATHER_GEHENNAS.z, M::GATHER_GEHENNAS.o, 60, "",
+              60, "mc", { M::NPC_GEHENNAS }, {}, 0, kMoltenCoreEncounterS },
+            { "mc-garr", "Molten Core: Garr", 409,
+              M::DROP_GARR.x, M::DROP_GARR.y, M::DROP_GARR.z, M::DROP_GARR.o, 60, "",
+              60, "mc", { M::NPC_GARR }, {}, 0, kMoltenCoreEncounterS },
+            { "mc-shazzrah", "Molten Core: Shazzrah", 409,
+              M::GATHER_SHAZZRAH.x, M::GATHER_SHAZZRAH.y, M::GATHER_SHAZZRAH.z, M::GATHER_SHAZZRAH.o, 60, "",
+              60, "mc", { M::NPC_SHAZZRAH }, {}, 0, kMoltenCoreEncounterS },
+            { "mc-geddon", "Molten Core: Shazzrah and Baron Geddon", 409,
+              M::GATHER_SHAZZRAH.x, M::GATHER_SHAZZRAH.y, M::GATHER_SHAZZRAH.z, M::GATHER_SHAZZRAH.o, 60, "",
+              60, "mc", { M::NPC_SHAZZRAH, M::NPC_GEDDON }, {}, 0, kMoltenCoreEncounterS },
+            { "mc-sulfuron", "Molten Core: Sulfuron Harbinger", 409,
+              M::GATHER_SULFURON.x, M::GATHER_SULFURON.y, M::GATHER_SULFURON.z, M::GATHER_SULFURON.o, 60, "",
+              60, "mc", { M::NPC_SULFURON }, {}, 0, kMoltenCoreEncounterS },
+            { "mc-golemagg", "Molten Core: Golemagg", 409,
+              M::DROP_GOLEMAGG.x, M::DROP_GOLEMAGG.y, M::DROP_GOLEMAGG.z, M::DROP_GOLEMAGG.o, 60, "",
+              60, "mc", { M::NPC_GOLEMAGG }, {}, 0, kMoltenCoreEncounterS },
+            { "mc-majordomo", "Molten Core: Majordomo Executus", 409,
+              M::GATHER_MAJORDOMO.x, M::GATHER_MAJORDOMO.y, M::GATHER_MAJORDOMO.z, M::GATHER_MAJORDOMO.o, 60, "",
+              60, "mc", { BossRosterRegistry::ObjectiveEntry(M::OBJ_MAJORDOMO_MUSTER),
+                          M::NPC_MAJORDOMO }, {}, 0, kMoltenCoreEncounterS },
+            { "mc-ragnaros", "Molten Core: Ragnaros", 409,
+              M::DROP_RAGNAROS.x, M::DROP_RAGNAROS.y, M::DROP_RAGNAROS.z, M::DROP_RAGNAROS.o, 60, "",
+              60, "mc", { BossRosterRegistry::ObjectiveEntry(M::OBJ_SUMMON_RAGNAROS),
+                          M::NPC_RAGNAROS }, {}, 0, kMoltenCoreEncounterS },
         };
         return rows;
     }

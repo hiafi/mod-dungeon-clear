@@ -432,9 +432,9 @@ public:
         static constexpr char const* kUsage =
             "Usage: .dc test start <dungeon> [heroic] [size=N|10|25] [level=N] [seed=N] "
             "[ilvl=N|none] [quality=normal|uncommon|rare|epic|legendary] [testhealth=N] [skip=boss,boss,...] "
-            "[trace=1]\n"
+            "[brands=douse|keep|all] [trace=1]\n"
             "   or: .dc test start <dungeon> party=Tank,Heal,Dps1,Dps2,... [heroic] [testhealth=N] "
-            "[skip=boss,boss,...] [trace=1]";
+            "[skip=boss,boss,...] [brands=douse|keep|all] [trace=1]";
 
         std::string token;
         std::string party;
@@ -444,13 +444,16 @@ public:
         DcTestGearTiers::Spec gear;
         bool heroic = false;
         bool trace = false;  // Pull Lab trace + oracles (lab_traces/<runId>.jsonl)
-        // Raid test profile maps (Zul'Gurub): the boss test health scale for every pull of the run (1-99; 100 =
-        // full health), over the DungeonClear.TestRun.ZulGurub.TestHealth table. 0 = not given.
+        // Raid test profile maps (Zul'Gurub, Molten Core): the boss test health scale for every pull of the run
+        // (1-99; 100 = full health), over the map's DungeonClear.TestRun.<Raid>.TestHealth table. 0 = not given.
         uint32 testHealth = 0;
         // Raid test profile maps: `skip=jeklik,marli` takes those bosses out of the run (focus on the ones not
         // killed yet). Validated against the map's profile once the dungeon token is known.
         std::string skipText;
         bool skipGiven = false;
+        // Molten Core heroic: what the run does with the runes its kills leave burning (default: douse them all).
+        DcRaidTestProfile::Brands brands = DcRaidTestProfile::Brands::Douse;
+        bool brandsGiven = false;
         std::istringstream in{std::string(args)};
         std::string word;
         while (in >> word)
@@ -501,6 +504,17 @@ public:
                 skipText = word.substr(5);
                 skipGiven = true;
             }
+            else if (word.rfind("brands=", 0) == 0)
+            {
+                if (!DcRaidTestProfile::ParseBrands(word.substr(7), &brands))
+                {
+                    handler->SendSysMessage(
+                        "brands must be douse (every rune, the default), keep (five stay, Mohn and Blaz are doused) "
+                        "or all (none is doused: Ragnaros's hard mode).");
+                    return true;
+                }
+                brandsGiven = true;
+            }
             else if (token.empty())
                 token = word;
             // Raid-size presets: a bare 10/25 AFTER the dungeon token reads as
@@ -520,18 +534,31 @@ public:
             return true;
         }
 
+        if (brandsGiven)
+        {
+            DcTestDungeonRegistry::Row const* row = DcTestDungeonRegistry::Find(token);
+            DcRaidTestProfile::Profile const* profile = row ? DcRaidTestProfile::Find(row->mapId) : nullptr;
+            if (!profile || !profile->runes.heldDataId || !heroic)
+            {
+                handler->SendSysMessage("brands= applies only to a heroic Molten Core run (mc heroic).");
+                return true;
+            }
+        }
+
         std::vector<std::size_t> skipBosses;
+        std::string skipAdded;
         if (skipGiven)
         {
             DcTestDungeonRegistry::Row const* row = DcTestDungeonRegistry::Find(token);
             DcRaidTestProfile::Profile const* profile = row ? DcRaidTestProfile::Find(row->mapId) : nullptr;
             if (!profile || !profile->deferOnWipe)
             {
-                handler->SendSysMessage("skip= applies only to a raid test profile map (Zul'Gurub: zg).");
+                handler->SendSysMessage(
+                    "skip= applies only to a raid test profile map (Zul'Gurub: zg, Molten Core: mc).");
                 return true;
             }
             std::string err;
-            if (!DcRaidTestProfile::ParseSkipList(*profile, skipText, &skipBosses, &err))
+            if (!DcRaidTestProfile::ParseSkipList(*profile, skipText, &skipBosses, &err, &skipAdded))
             {
                 handler->SendSysMessage(err);
                 return true;
@@ -573,8 +600,13 @@ public:
                        : std::string(" [testhealth ignored: this map has no raid test profile]");
         if (skipGiven && !runId.empty())
             msg += DcTestRunManager::Instance().SetSkipBosses(runId, skipBosses)
-                       ? " [skipped for the whole run: " + std::to_string(skipBosses.size()) + " boss(es)]"
+                       ? " [skipped for the whole run: " + std::to_string(skipBosses.size()) + " boss(es)" +
+                             (skipAdded.empty() ? "" : ", with " + skipAdded + " (cannot start without them)") + "]"
                        : std::string(" [skip= ignored: this map has no raid test profile]");
+        if (brandsGiven && !runId.empty())
+            msg += DcTestRunManager::Instance().SetBrands(runId, brands)
+                       ? std::string(" [brands=") + DcRaidTestProfile::BrandsName(brands) + "]"
+                       : std::string(" [brands= ignored: this map has no runes]");
         handler->SendSysMessage(msg);
         return true;
     }

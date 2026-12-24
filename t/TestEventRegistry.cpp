@@ -387,6 +387,12 @@ namespace
             // JEKLIK_BOWL_ACTIVATE) of the bowl's ground spot, then stays due
             // through its latch while she is next, idle and out of combat.
             {309, 6},
+            // Molten Core (the rework) "Pull Majordomo's guards": MajordomoPullDue
+            // reads true only with the tank within 48yd (3D,
+            // MAJORDOMO_PULL_ACTIVATE) of his spot, with him next and idle and a
+            // living Elite within 60yd of the tank, so the kill step always has a
+            // body in reach. Repeatable: a wipe stands the guards up again.
+            {409, 5},
             // Wailing Caverns (the rework) "Naralex's ritual (wait for Mutanus)":
             // WailingCavernsRitualDue reads true only with Mutanus the run's next
             // anchor, the awakening at Ritual (it follows the wake event's gossip,
