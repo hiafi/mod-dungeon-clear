@@ -57,7 +57,7 @@ namespace
         return *p;
     }
 
-    struct Run
+    struct RaidRun
     {
         P::Profile const& p = Mc();
         std::vector<P::BossProgress> prog = std::vector<P::BossProgress>(Mc().encounterCount);
@@ -278,13 +278,24 @@ TEST(DcMoltenCoreTest, RoomsAPatrolReachesAreClearedTo110Yards)
 
 TEST(DcMoltenCoreTest, LucifronAndMagmadarRooms)
 {
-    ExpectInRoom(M::NPC_LUCIFRON, M::LUCIFRON,
-                 { { 9, 12101, 1028.5f, -908.0f, -161.4f },
-                   { 11, 11671, 1074.4f, -1017.5f, -185.8f },
-                   { 11, 11671, 1096.8f, -1028.0f, -186.5f },
-                   { 12, 11671, 1105.8f, -990.3f, -186.3f },
-                   { 12, 11671, 1126.8f, -999.5f, -186.1f } },
-                 { { 8, 11668, 966.6f, -893.9f, -173.8f } });
+    // Lucifron's is round the way into his pocket; the bots' gather spot is outside what he pulls.
+    RoomAggroBoss const* luc = RoomAggroRegistry::Find(M::MAP_ID, M::NPC_LUCIFRON);
+    ASSERT_NE(luc, nullptr);
+    ASSERT_TRUE(luc->hasRoomCenter);
+    auto const inLucifronsRoom = [luc](uint32 entry, float x, float y, float z)
+    {
+        float const room = RoomAggroRegistry::RoomDistance(*luc, M::LUCIFRON.x, M::LUCIFRON.y, M::LUCIFRON.z, x, y, z);
+        return RoomAggroRegistry::IsRoomTrashAt(*luc, entry, room, Dist(M::LUCIFRON, x, y, z), 28.0f);
+    };
+    EXPECT_TRUE(inLucifronsRoom(11668, 966.6f, -893.9f, -173.8f));      // pull 8
+    EXPECT_TRUE(inLucifronsRoom(11669, 958.7f, -894.3f, -175.3f));      // its imp nearest to him
+    EXPECT_TRUE(inLucifronsRoom(11669, 954.2f, -878.5f, -173.9f));      // its imp farthest from the center
+    EXPECT_TRUE(inLucifronsRoom(12101, 1028.5f, -908.0f, -161.4f));     // patrol 9
+    EXPECT_TRUE(inLucifronsRoom(12101, 966.8f, -899.8f, -175.7f));      // where it comes nearest to him
+    EXPECT_FALSE(inLucifronsRoom(11669, 1043.4f, -864.5f, -158.8f));    // pull 7
+    EXPECT_FALSE(inLucifronsRoom(12101, 913.8f, -875.5f, -214.2f));     // pull 33's patrol, a level below
+    EXPECT_FALSE(inLucifronsRoom(12076, 891.3f, -988.8f, -197.3f));     // Golemagg's side of the rock
+    EXPECT_GT(Dist(M::LUCIFRON, M::GATHER_LUCIFRON.x, M::GATHER_LUCIFRON.y, M::GATHER_LUCIFRON.z), 60.0f);
     ExpectInRoom(M::NPC_MAGMADAR, M::MAGMADAR,
                  { { 11, 11671, 1074.4f, -1017.5f, -185.8f },
                    { 11, 11671, 1098.8f, -1017.3f, -187.0f },
@@ -404,7 +415,7 @@ TEST(DcMoltenCoreTest, LeadObjectivesBelongToTheirBoss)
 
 TEST(DcMoltenCoreTest, BossesThatDoNotExistYetAreHeld)
 {
-    Run r;
+    RaidRun r;
     for (char const* k : { "lucifron", "magmadar", "gehennas", "garr", "shazzrah", "sulfuron", "golemagg" })
         EXPECT_EQ(r.Of(k), D::Open) << k;
     EXPECT_EQ(r.Of("geddon"), D::Held);
@@ -427,7 +438,7 @@ TEST(DcMoltenCoreTest, BossesThatDoNotExistYetAreHeld)
 TEST(DcMoltenCoreTest, ARetryNeverWaitsForABossThatNeedsIt)
 {
     // Counting Majordomo as "not tried yet" would lock both: Lucifron waits for his turn, he for Lucifron's death.
-    Run r;
+    RaidRun r;
     r.KillFirst(8);
     r.prog[r.Idx("lucifron")] = { false, 1, false };
     EXPECT_EQ(r.Of("lucifron"), D::Open);
@@ -438,7 +449,7 @@ TEST(DcMoltenCoreTest, ARetryNeverWaitsForABossThatNeedsIt)
     EXPECT_EQ(r.Of("golemagg"), D::Open);
 
     // Geddon is not waited for either while Shazzrah holds him back.
-    Run s;
+    RaidRun s;
     s.KillFirst(4);
     s.Kill("sulfuron");
     s.Kill("golemagg");
@@ -451,7 +462,7 @@ TEST(DcMoltenCoreTest, EveryStateOfTheRunHasATargetOrIsOver)
 {
     // No deadlock: over every mix of untried, wiped once, given up and killed, the run ends or offers a boss. The
     // four bosses nothing singles out stand for one another, so one of them (Golemagg) is enough.
-    Run r;
+    RaidRun r;
     r.KillFirst(8);
     std::size_t const mixed[] = { r.Idx("lucifron"), r.Idx("shazzrah"), r.Idx("geddon"),
                                   r.Idx("golemagg"), r.Idx("majordomo"), r.Idx("ragnaros") };
@@ -476,7 +487,7 @@ TEST(DcMoltenCoreTest, EveryStateOfTheRunHasATargetOrIsOver)
 
 TEST(DcMoltenCoreTest, AGivenUpBossBlocksWhatNeedsIt)
 {
-    Run r;
+    RaidRun r;
     r.Wipe("garr");
     r.Wipe("garr");
     EXPECT_EQ(r.Of("garr"), D::GivenUp);
@@ -496,7 +507,7 @@ TEST(DcMoltenCoreTest, AGivenUpBossBlocksWhatNeedsIt)
 
 TEST(DcMoltenCoreTest, SkippingABossSkipsWhatNeedsIt)
 {
-    Run r;
+    RaidRun r;
     std::vector<std::size_t> idx;
     std::string err;
     std::string added;
@@ -543,7 +554,7 @@ TEST(DcMoltenCoreTest, FinaleScenariosWriteTheSlotsBeforeThem)
     EXPECT_TRUE(P::ScenarioSlotWrites(p, { M::NPC_GOLEMAGG }).empty());
 
     // With the rest out of the run, the focus is open from the start.
-    Run r;
+    RaidRun r;
     for (std::size_t i = 0; i < p.encounterCount; ++i)
         r.prog[i].skipped = !P::InFocus(p.encounters[i], { obj | M::OBJ_SUMMON_RAGNAROS, M::NPC_RAGNAROS });
     EXPECT_EQ(r.Of("ragnaros"), D::Open);

@@ -374,11 +374,16 @@ namespace
 
         // Molten Core (409), the rework (MoltenCoreData.h has the numbers and the pulls each row covers). Not script
         // radii: no boss calls the room; the rows clear what the fights would run into, patrols included. Trash
-        // entries only: a boss's own adds come with his pull. Geddon's room is measured round the spot he settles
+        // entries only: a boss's own adds come with his pull. Lucifron's room is measured round the way into
+        // his pocket (packs of other levels stand behind its rock), and Geddon's round the spot he settles
         // on, because he is still walking when he becomes the next boss. Majordomo and Ragnaros have no row: what
         // stands near their fights is dead by then or patrols past on the walk, which the trash pull handles.
         { DcMoltenCore::MAP_ID, DcMoltenCore::NPC_LUCIFRON, DcMoltenCore::LUCIFRON_ROOM_RADIUS, kMoltenCoreTrash,
-          false, 0.0f, 0.0f, DcMoltenCore::LUCIFRON_ROOM_PULLOUT },
+          false, 0.0f, 0.0f, DcMoltenCore::LUCIFRON_ROOM_PULLOUT, /*skirtRadius*/ 0.0f,
+          /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
+          /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
+          /*hasRoomCenter*/ true, DcMoltenCore::LUCIFRON_ROOM_CENTER.x, DcMoltenCore::LUCIFRON_ROOM_CENTER.y,
+          DcMoltenCore::LUCIFRON_ROOM_CENTER.z },
         { DcMoltenCore::MAP_ID, DcMoltenCore::NPC_MAGMADAR, DcMoltenCore::MAGMADAR_ROOM_RADIUS, kMoltenCoreTrash,
           false, 0.0f, 0.0f, DcMoltenCore::MAGMADAR_ROOM_PULLOUT },
         { DcMoltenCore::MAP_ID, DcMoltenCore::NPC_GEHENNAS, DcMoltenCore::GEHENNAS_ROOM_RADIUS, kMoltenCoreTrash,
