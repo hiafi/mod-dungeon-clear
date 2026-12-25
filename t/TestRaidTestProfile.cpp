@@ -326,7 +326,7 @@ namespace
 {
     using D = P::Disposition;
 
-    struct Run
+    struct RaidRun
     {
         P::Profile const& p = Zg();
         std::vector<P::BossProgress> prog = std::vector<P::BossProgress>(Zg().encounterCount);
@@ -354,7 +354,7 @@ namespace
 
 TEST(DcRaidTestProfileTest, DeferralHoldsOnlyHakkarAtTheStart)
 {
-    Run r;
+    RaidRun r;
     EXPECT_TRUE(P::IsFinal(r.p, r.Idx("hakkar")));
     EXPECT_FALSE(P::IsFinal(r.p, r.Idx("mandokir")));
     for (std::size_t i = 0; i < r.p.encounterCount; ++i)
@@ -370,7 +370,7 @@ TEST(DcRaidTestProfileTest, DeferralHoldsOnlyHakkarAtTheStart)
 
 TEST(DcRaidTestProfileTest, FirstRoundWipeDefersAndTheRunGoesOn)
 {
-    Run r;
+    RaidRun r;
     r.Kill("jeklik");
     r.Wipe("venoxis");
     EXPECT_EQ(r.Of("venoxis"), D::Deferred);
@@ -382,7 +382,7 @@ TEST(DcRaidTestProfileTest, FirstRoundWipeDefersAndTheRunGoesOn)
 
 TEST(DcRaidTestProfileTest, RetryReleasesOnlyOnceEveryOtherBossIsResolved)
 {
-    Run r;
+    RaidRun r;
     r.Wipe("venoxis");
     r.Wipe("mandokir");
     r.KillAllBut({ "venoxis", "mandokir", "edge" });
@@ -400,7 +400,7 @@ TEST(DcRaidTestProfileTest, RetryReleasesOnlyOnceEveryOtherBossIsResolved)
 
 TEST(DcRaidTestProfileTest, SecondWipeGivesTheBossUp)
 {
-    Run r;
+    RaidRun r;
     r.KillAllBut({ "mandokir" });
     r.Wipe("mandokir");
     EXPECT_EQ(r.Of("mandokir"), D::Open);       // the last untried boss: its retry is at once
@@ -413,7 +413,7 @@ TEST(DcRaidTestProfileTest, SecondWipeGivesTheBossUp)
 
 TEST(DcRaidTestProfileTest, BossKilledOnItsRetry)
 {
-    Run r;
+    RaidRun r;
     r.Wipe("thekal");
     r.KillAllBut({ "thekal" });
     EXPECT_EQ(r.Of("thekal"), D::Open);
@@ -433,7 +433,7 @@ TEST(DcRaidTestProfileTest, BossKilledOnItsRetry)
 
 TEST(DcRaidTestProfileTest, HakkarGetsHisOwnTwoAttempts)
 {
-    Run r;
+    RaidRun r;
     r.KillAllBut({});
     EXPECT_EQ(r.Of("hakkar"), D::Open);
     r.Wipe("hakkar");
@@ -448,7 +448,7 @@ TEST(DcRaidTestProfileTest, HakkarGetsHisOwnTwoAttempts)
 
 TEST(DcRaidTestProfileTest, HakkarStaysHeldWhileARetryIsLeftEvenAfterAStrayPull)
 {
-    Run r;
+    RaidRun r;
     r.Wipe("arlokk");
     r.Wipe("hakkar");                            // pulled out of turn
     EXPECT_EQ(r.Of("hakkar"), D::Held);
@@ -462,7 +462,7 @@ TEST(DcRaidTestProfileTest, HakkarStaysHeldWhileARetryIsLeftEvenAfterAStrayPull)
 
 TEST(DcRaidTestProfileTest, HakkarKilledWithABossGivenUpFailsAfterTheTail)
 {
-    Run r;
+    RaidRun r;
     r.KillAllBut({ "mandokir" });
     r.Wipe("mandokir");
     r.Wipe("mandokir");
@@ -479,7 +479,7 @@ TEST(DcRaidTestProfileTest, HakkarKilledWithABossGivenUpFailsAfterTheTail)
 
 TEST(DcRaidTestProfileTest, FailReasonNamesEveryBossNotKilled)
 {
-    Run r;
+    RaidRun r;
     r.KillAllBut({ "mandokir", "jindo" });
     r.Wipe("mandokir");
     r.Wipe("mandokir");
@@ -514,7 +514,7 @@ TEST(DcRaidTestProfileTest, ProfileWithoutAFinalBossEndsWhenEverythingIsResolved
 // ---- skip= (`.dc test start zg skip=jeklik,marli,mandokir,edge`) ---------------------------------------------------
 TEST(DcRaidTestProfileTest, SkipListParsesKnownKeysInProfileOrder)
 {
-    Run r;
+    RaidRun r;
     std::vector<std::size_t> idx;
     std::string err;
     ASSERT_TRUE(P::ParseSkipList(r.p, "edge,Jeklik,marli,mandokir,jeklik", &idx, &err)) << err;
@@ -527,7 +527,7 @@ TEST(DcRaidTestProfileTest, SkipListParsesKnownKeysInProfileOrder)
 
 TEST(DcRaidTestProfileTest, SkipListRefusesUnknownNamesListingTheValidKeys)
 {
-    Run r;
+    RaidRun r;
     std::vector<std::size_t> idx{ 7 };
     std::string err;
     EXPECT_FALSE(P::ParseSkipList(r.p, "jeklik,venoxys", &idx, &err));
@@ -553,7 +553,7 @@ TEST(DcRaidTestProfileTest, SkipListRefusesUnknownNamesListingTheValidKeys)
 
 TEST(DcRaidTestProfileTest, SkippedBossesAreOutOfTheRunAndNotFailures)
 {
-    Run r;
+    RaidRun r;
     for (char const* k : { "jeklik", "marli", "mandokir", "edge" })
         r.prog[r.Idx(k)].skipped = true;
     EXPECT_EQ(r.Of("jeklik"), D::Skipped);
@@ -583,7 +583,7 @@ TEST(DcRaidTestProfileTest, SkippedBossesAreOutOfTheRunAndNotFailures)
 
 TEST(DcRaidTestProfileTest, SkippingHakkarEndsOnTheOtherBosses)
 {
-    Run r;
+    RaidRun r;
     r.prog[r.Idx("hakkar")].skipped = true;
     EXPECT_EQ(r.Of("hakkar"), D::Skipped);
     r.KillAllBut({ "thekal" });
@@ -603,7 +603,7 @@ TEST(DcRaidTestProfileTest, SkippingHakkarEndsOnTheOtherBosses)
 // the whole run, and a wipe on it is retried at once instead of being deferred behind bosses nobody will fight.
 TEST(DcRaidTestProfileTest, ScenarioFocusIsTheWholeRun)
 {
-    Run r;
+    RaidRun r;
     std::vector<std::uint32_t> const focus{ Z::NPC_THEKAL };
     for (std::size_t i = 0; i < r.p.encounterCount; ++i)
         r.prog[i].skipped = !P::InFocus(r.p.encounters[i], focus);
@@ -670,7 +670,7 @@ TEST(DcRaidTestProfileTest, MoveOffWaitsUntilNoFightIsLive)
 
 TEST(DcRaidTestProfileTest, FullWipeRecoveredWhileSomethingIsLeftUnderTheCap)
 {
-    Run r;
+    RaidRun r;
     EXPECT_EQ(P::FullWipeRecoveryCap(r.p), 20u);   // 2 attempts x 10 encounters
     EXPECT_TRUE(P::FullWipeRecoverable(r.p, r.prog, 0));
     EXPECT_TRUE(P::FullWipeRecoverable(r.p, r.prog, 19));

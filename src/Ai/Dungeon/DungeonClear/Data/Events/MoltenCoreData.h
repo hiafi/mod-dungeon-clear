@@ -96,7 +96,7 @@ namespace DcMoltenCore
     constexpr Spot ENTRANCE{ 1091.89f, -466.985f, -105.084f, 3.142f };  // areatrigger 2886
 
     // The bosses' homes (acore_world.creature; Majordomo's and Ragnaros's from their scripts).
-    constexpr Spot LUCIFRON{ 1037.02f, -986.342f, -181.516f, 0.f };
+    constexpr Spot LUCIFRON{ 918.69f, -922.555f, -189.669f, 0.f };
     constexpr Spot MAGMADAR{ 1144.63f, -1020.48f, -185.663f, 0.f };
     constexpr Spot GEHENNAS{ 898.074f, -545.87f, -203.405f, 0.f };
     constexpr Spot GARR{ 691.018f, -498.387f, -214.266f, 0.f };
@@ -128,8 +128,12 @@ namespace DcMoltenCore
     // floors are open and patrols cross most rooms, so the radius is 110 yd wherever one does. A pull-out sits under
     // the nearest spawn or patrol point, so a pack is dragged away from the boss and a patrol never drops out of the
     // set by walking close to him (which would read as a cleared room). 0 = the computed aggro sphere (about 28 yd).
-    //   Lucifron: pulls 11 (48.9), 12 (69.0) and the Surger patrol 9 (81.3). Pull 8 (109.8) stays out.
-    constexpr float LUCIFRON_ROOM_RADIUS = 92.0f;
+    //   Lucifron: he stands in a pocket (moved 2026-12-24), so his room is measured round the way in, not round him:
+    //     pull 8 (21.6 to 41) and the Surger patrol 9 (44.9, its path to 60.0). Pull 7 (71 and more) stays out, and so
+    //     do the packs behind the rock, which a sphere round him would take: the ring patrol of pull 33 (87.9 from the
+    //     center, 46 from him) and Golemagg's (128, 72 from him).
+    constexpr Spot LUCIFRON_ROOM_CENTER{ 985.f, -905.f, -172.f, 0.f };
+    constexpr float LUCIFRON_ROOM_RADIUS = 64.0f;
     constexpr float LUCIFRON_ROOM_PULLOUT = 0.0f;
     //   Magmadar: pulls 12 (27.5) and 11 (45.9 to 70.3), the hounds a social pull of his would add.
     constexpr float MAGMADAR_ROOM_RADIUS = 75.0f;
